@@ -22,6 +22,8 @@ export type BizInput = {
   readonly harbour: Harbour;
   /** The downtown's block ids (`port/downtown.ts`): the town's lodging, bar and cafe are always open in them. */
   readonly downtown: readonly number[];
+  /** On a river's estuary, the direction from the downtown's quay out over the water: a bar's trade is drawn for the fronts that look toward it (`pickTrade`). */
+  readonly seaward?: { readonly x: number; readonly z: number };
 };
 
 export type BizCtx = BizInput & {

@@ -27,6 +27,11 @@ const fill = (f: typeof fillWindowInto, areas: ReturnType<typeof planFor>["fill"
   f(areas, x, z);
   return [FILL.v, FILL.dx, FILL.dz];
 };
+/** The box round a plan's fill polygons, a metre or two over. */
+const fillBox = (plan: { fill: readonly { polygon: readonly { x: number; z: number }[] }[] }): { x0: number; x1: number; z0: number; z1: number } => {
+  const pts = plan.fill.flatMap((f) => f.polygon);
+  return { x0: Math.min(...pts.map((q) => q.x)) - 2, x1: Math.max(...pts.map((q) => q.x)) + 2, z0: Math.min(...pts.map((q) => q.z)) - 2, z1: Math.max(...pts.map((q) => q.z)) + 2 };
+};
 const same = (a: Triple, b: Triple): boolean => Object.is(a[0], b[0]) && Object.is(a[1], b[1]) && Object.is(a[2], b[2]);
 
 describe("the kept cover and fill leave the registers as the full bodies do", () => {
@@ -44,8 +49,11 @@ describe("the kept cover and fill leave the registers as the full bodies do", ()
       const reach = reaches[k] as (typeof reaches)[number];
       // Mostly in the reach, some just round it.
       const m = i % 5 === 0 ? 300 : 0;
-      const x = reach.x0 - m + r() * (reach.x1 - reach.x0 + 2 * m);
-      const z = reach.z0 - m + r() * (reach.z1 - reach.z0 + 2 * m);
+      // The fill is a thin strip along the quay on the estuary (25 of 6000 points over the whole reach, two banks wide, were on it; it was 100 and more over the cove's one reach): every third point is drawn inside the fill's own box.
+      const fb = fillBox(plan);
+      const inFill = i % 3 === 1;
+      const x = inFill ? fb.x0 + r() * (fb.x1 - fb.x0) : reach.x0 - m + r() * (reach.x1 - reach.x0 + 2 * m);
+      const z = inFill ? fb.z0 + r() * (fb.z1 - fb.z0) : reach.z0 - m + r() * (reach.z1 - reach.z0 + 2 * m);
       const x2 = x + 3 + r() * 40;
       const z2 = z - 3 - r() * 40;
       const check = (what: string, a: Triple, b: Triple): void => {

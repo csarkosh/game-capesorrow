@@ -50,6 +50,26 @@ describe("the ground's remembered heights", () => {
     expect(m.at(1, 1)).toBe(read(1, 1));
   });
 
+  it("gives a point its own height and not a neighbour's within the millimetre, whatever was asked before it", () => {
+    // Two points in one millimetre's bucket: the height of each is the read of that point, in either order and after the table was emptied.
+    const a: [number, number] = [10.0001, 20.0002];
+    const b: [number, number] = [10.0002, 20.0001];
+    expect(read(...a)).not.toBe(read(...b));
+    for (const order of [[a, b], [b, a]]) {
+      const m = heightMemo(read, 3);
+      for (const p of [...order, ...order, [1, 1], [2, 2], [3, 3], [4, 4], ...order]) expect(m.at(p[0] as number, p[1] as number)).toBe(read(p[0] as number, p[1] as number));
+    }
+  });
+
+  it("is the same twice for the town's ground: a second build over the table the first left reads the very numbers the first did", () => {
+    const g = townGround(20261121);
+    const pts: [number, number][] = [];
+    for (let i = 0; i < 300; i++) pts.push([-250 + i * 1.37 + (i % 2) * 0.0003, 90 - i * 0.61 + (i % 3) * 0.0002], [-250 + i * 1.37, 90 - i * 0.61]);
+    const first = pts.map(([x, z]) => g.heightAt(x, z));
+    for (let i = 0; i < 40000; i++) g.heightAt(500 + i * 0.01, -200 + i * 0.013);
+    expect(pts.map(([x, z]) => g.heightAt(x, z))).toEqual(first);
+  });
+
   it("is bounded for the town's ground, whose heights are the engine's field and the streets' lift", () => {
     expect(HEIGHT_MEMO_CAP).toBe(32768);
     const seed = 20261121;

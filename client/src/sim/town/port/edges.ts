@@ -136,9 +136,10 @@ export function planEdges(inp: EdgeInput): StreetEdge[] {
   for (const st of streets) {
     const len = dist(st.a, st.b);
     const none = (): SideEdge => ({ walk: 0, curb: false, runs: [], verge: 0, ditch: false });
-    const grid = st.kind === "street" || st.kind === "main" || st.kind === "avenue";
-    if (!grid || !(len > 1)) {
-      out.push({ street: st.id, sides: [none(), none()], paving: [{ s0: 0, s1: Math.max(len, 1), decade: 1990, curb: 0, wear: 0.5 }], use: st.kind === "highway" ? 1 : 0.05, era: "edge" });
+    const grid = st.kind === "street" || st.kind === "main" || st.kind === "avenue" || st.kind === "route";
+    // (The road inland has a sidewalk only where shops front it: a stretch with none has the engine's road and its verge, no pour of its own.)
+    if (!grid || !(len > 1) || (st.kind === "route" && st.walk === 0)) {
+      out.push({ street: st.id, sides: [none(), none()], paving: [{ s0: 0, s1: Math.max(len, 1), decade: 1990, curb: 0, wear: 0.5 }], use: st.kind === "highway" || st.kind === "route" ? 1 : 0.05, era: "edge" });
       continue;
     }
     const tx = (st.b.x - st.a.x) / len;
@@ -281,7 +282,7 @@ export function planEdges(inp: EdgeInput): StreetEdge[] {
  * junction or the neighbouring sidewalk run, but not further than `SHOP_WALK_REACH` metres from the frontage. The pours are the street's own
  * (a decade after its plat, its own wear), drawn from the `edges` stream after every street's own draws so that none of those is moved.
  */
-const FRONTS: readonly BuildingKind[] = ["storefront", "tavern", "restaurant", "office", "bank", "hotel", "lodge hall", "depot", "church", "school", "hospital", "courthouse", "customs house", "municipal building", "boarding house", "gas station", "motel", "big-box store", "garage", "warehouse"];
+const FRONTS: readonly BuildingKind[] = ["storefront", "tavern", "restaurant", "office", "bank", "hotel", "lodge hall", "depot", "coast guard station", "church", "school", "hospital", "courthouse", "customs house", "municipal building", "boarding house", "gas station", "motel", "big-box store", "garage", "warehouse"];
 /** How far a shop's sidewalk runs on past its frontage toward a junction or a neighbouring run, metres. AUTHORED, NOT RESEARCHED. */
 export const SHOP_WALK_REACH = SIZING.SHOP_WALK_REACH;
 /** A front is on a street if its middle, 1.5 m out from the wall, is within this of the street's edge, metres. */
@@ -302,7 +303,7 @@ function addShopWalks(edges: StreetEdge[], inp: EdgeInput, platYear: (id: string
     let best: Street | null = null;
     let bestD = FRONT_REACH;
     for (const st of streets) {
-      if (st.kind !== "street" && st.kind !== "main" && st.kind !== "avenue") continue;
+      if (st.kind !== "street" && st.kind !== "main" && st.kind !== "avenue" && st.kind !== "route") continue;
       const d = segDist(mid, st.a, st.b) - st.width / 2;
       if (d < bestD) {
         bestD = d;
@@ -310,27 +311,39 @@ function addShopWalks(edges: StreetEdge[], inp: EdgeInput, platYear: (id: string
       }
     }
     if (best === null) continue;
-    const len = dist(best.a, best.b);
-    if (len < 1) continue;
-    const tx = (best.b.x - best.a.x) / len;
-    const tz = (best.b.z - best.a.z) / len;
-    const station = (p: Vec): number => (p.x - best!.a.x) * tx + (p.z - best!.a.z) * tz;
-    const side: 0 | 1 = -(mid.x - best.a.x) * tz + (mid.z - best.a.z) * tx >= 0 ? 0 : 1;
-    // (The door stands 1.5 m out from the front: a front that turns its back to the street stands with its door along it, so the stretch the doors reach is part of the frontage.)
-    const out1 = { x: f.n.x * 1.5, z: f.n.z * 1.5 };
+    // (The door's own stretch reaches 1.6 m out from the wall, and a little more.)
+    const out1 = { x: f.n.x * 1.7, z: f.n.z * 1.7 };
     const end = { x: f.origin.x + f.t.x * f.width, z: f.origin.z + f.t.z * f.width };
-    const st4 = [station(f.origin), station(end), station({ x: f.origin.x + out1.x, z: f.origin.z + out1.z }), station({ x: end.x + out1.x, z: end.z + out1.z })];
-    const sa = Math.min(...st4);
-    const sb = Math.max(...st4);
-    // A front that stands past the street's end (either end) is served by its last few metres.
-    let s0 = Math.max(0, Math.min(sa, sb));
-    const s1 = Math.max(Math.min(4, len), Math.min(len, Math.max(sa, sb)));
-    if (s1 - s0 < 4) s0 = Math.max(0, s1 - 4);
-    needs.push({ street: best.id, side, s0, s1 });
+    const stretch = (st: Street): void => {
+      const len = dist(st.a, st.b);
+      if (len < 1) return;
+      const tx = (st.b.x - st.a.x) / len;
+      const tz = (st.b.z - st.a.z) / len;
+      const station = (p: Vec): number => (p.x - st.a.x) * tx + (p.z - st.a.z) * tz;
+      const side: 0 | 1 = -(mid.x - st.a.x) * tz + (mid.z - st.a.z) * tx >= 0 ? 0 : 1;
+      // (The door stands 1.5 m out from the front: a front that turns its back to the street stands with its door along it, so the stretch the doors reach is part of the frontage.)
+      const st4 = [station(f.origin), station(end), station({ x: f.origin.x + out1.x, z: f.origin.z + out1.z }), station({ x: end.x + out1.x, z: end.z + out1.z })];
+      const sa = Math.min(...st4);
+      const sb = Math.max(...st4);
+      // A front that stands past the street's end (either end) is served by its last few metres.
+      let s0 = Math.max(0, Math.min(sa, sb));
+      const s1 = Math.max(Math.min(4, len), Math.min(len, Math.max(sa, sb)));
+      if (s1 - s0 < 4) s0 = Math.max(0, s1 - 4);
+      needs.push({ street: st.id, side, s0, s1 });
+    };
+    stretch(best);
+    // The road inland is a chain of short segments: a front that stands across a joint is on both of them.
+    if (best.kind === "route") {
+      const ends = [f.origin, end, { x: f.origin.x + out1.x, z: f.origin.z + out1.z }, { x: end.x + out1.x, z: end.z + out1.z }];
+      for (const st of streets) {
+        if (st.kind !== "route" || st.id === best.id) continue;
+        if (ends.some((q) => segDist(q, st.a, st.b) - st.width / 2 < 0.5)) stretch(st);
+      }
+    }
   }
   const out = edges.slice();
   for (const street of streets) {
-    if (street.kind !== "street" && street.kind !== "main" && street.kind !== "avenue") continue;
+    if (street.kind !== "street" && street.kind !== "main" && street.kind !== "avenue" && street.kind !== "route") continue;
     const mine = needs.filter((n) => n.street === street.id);
     if (mine.length === 0) continue;
     const at = out.findIndex((e) => e.street === street.id);

@@ -49,6 +49,7 @@ import type {
   YardItem,
 } from "../types.js";
 import type { Layout } from "./layout.js";
+import { planEstuaryHarbour } from "./estuary/harbour.js";
 
 /**
  * The depth estimate, from the site's shore alone. The coast's floor is level with the water's edge for the first ~9 m (the
@@ -76,12 +77,12 @@ export const FLOAT_WIDTH = 3;
 export const FINGER_WIDTH = 1.2;
 export const GANGWAY_WIDTH = 1.6;
 /** The slip classes: the pitch between fingers, the finger's length and the longest boat it takes. */
-const SLIP_CLASSES = {
+export const SLIP_CLASSES = {
   small: { pitch: 4.8, finger: 8, boat: 7.5 },
   medium: { pitch: 6.2, finger: 12, boat: 11.5 },
   large: { pitch: 7.6, finger: 16, boat: 15.5 },
 } as const;
-type SlipClass = keyof typeof SLIP_CLASSES;
+export type SlipClass = keyof typeof SLIP_CLASSES;
 
 /** Authored placeholder names for boats, ordinary English, not sourced. */
 export const BOAT_NAMES: readonly string[] = [
@@ -120,7 +121,7 @@ function headlandTips(site: TownSite, coveZ: number): { south: Vec | null; north
   return { south, north };
 }
 
-type Pose = { x: number; z: number; heading: Vec };
+export type Pose = { x: number; z: number; heading: Vec };
 
 /** What `planHarbour` is handed. */
 export type HarbourInput = {
@@ -133,11 +134,11 @@ export type HarbourInput = {
   readonly decks: readonly Deck[];
 };
 
-type Spec = { kind: BoatKind; length: number; beam: number; draft: number };
+export type Spec = { kind: BoatKind; length: number; beam: number; draft: number };
 
-const BEAM_OF: Record<BoatKind, number> = { troller: 0.28, gillnetter: 0.3, crabber: 0.33, tug: 0.36, skiff: 0.38, sailboat: 0.3, pleasure: 0.34 };
-const DRAFT_OF: Record<BoatKind, number> = { troller: 0.12, gillnetter: 0.1, crabber: 0.11, tug: 0.16, skiff: 0.1, sailboat: 0.17, pleasure: 0.09 };
-const LENGTH_OF: Record<BoatKind, [number, number]> = {
+export const BEAM_OF: Record<BoatKind, number> = { troller: 0.28, gillnetter: 0.3, crabber: 0.33, tug: 0.36, skiff: 0.38, sailboat: 0.3, pleasure: 0.34 };
+export const DRAFT_OF: Record<BoatKind, number> = { troller: 0.12, gillnetter: 0.1, crabber: 0.11, tug: 0.16, skiff: 0.1, sailboat: 0.17, pleasure: 0.09 };
+export const LENGTH_OF: Record<BoatKind, [number, number]> = {
   troller: [9, 15.5],
   gillnetter: [8, 11],
   crabber: [14, 20],
@@ -149,7 +150,87 @@ const LENGTH_OF: Record<BoatKind, [number, number]> = {
 
 export type HarbourOut = { harbour: Harbour; decks: Deck[] };
 
+/**
+ * The boats of a harbour, the draws and the rules that are the same on any water: the kinds each slip class and each berth takes (by what the town fishes for), a boat's length, beam and draft, whether it works or is derelict,
+ * one that has sunk at its mooring, and the dolphins' trios. The water (`berthOk`, `ring`) is the caller's: the open cove's by its shore, the estuary's by its record.
+ */
+export function harbourBoats(
+  rng: Rng,
+  fishing: boolean,
+  fill: number,
+  pDerelict: number,
+  boats: Boat[],
+  taken: Poly[],
+  water: { berthOk: (c: Vec, h: Vec, spec: Spec, gap: number) => boolean; ring: (c: Vec, swing: number) => boolean },
+): {
+  spec: (kind: BoatKind, maxLength: number) => Spec;
+  slipKind: (cls: SlipClass, marina: boolean) => BoatKind;
+  pierKind: (fishing: boolean) => BoatKind;
+  anchorKind: () => BoatKind;
+  headingAny: () => Vec;
+  chance: (p: number) => boolean;
+  berthOk: (c: Vec, h: Vec, spec: Spec, gap: number) => boolean;
+  ring: (c: Vec, swing: number) => boolean;
+  add: (spec: Spec, pose: Pose, mooring: Boat["mooring"]) => number;
+  sinkOne: () => void;
+  dolphin: (c: Vec, dir: Vec) => void;
+  dolphins: Piling[];
+} {
+  const dolphins: Piling[] = [];
+  const spec = (kind: BoatKind, maxLength: number): Spec => {
+    const [lo, hi] = LENGTH_OF[kind];
+    const length = Math.round(range(rng, lo, Math.max(lo, Math.min(hi, maxLength))) * 2) / 2;
+    return { kind, length, beam: Math.round(length * BEAM_OF[kind] * 10) / 10, draft: Math.round(length * DRAFT_OF[kind] * 10) / 10 };
+  };
+  const slipKind = (cls: SlipClass, marina: boolean): BoatKind => {
+    if (marina) return cls === "small" ? weighted<BoatKind>(rng, [["skiff", 4], ["pleasure", 5], ["sailboat", 1]]) : weighted<BoatKind>(rng, [["pleasure", 4], ["sailboat", 5], ["troller", 0.5]]);
+    if (cls === "small") return weighted<BoatKind>(rng, [["skiff", 5], ["pleasure", 3], ["gillnetter", fishing ? 2 : 0.5]]);
+    if (cls === "medium")
+      return fishing
+        ? weighted<BoatKind>(rng, [["gillnetter", 4], ["troller", 4], ["sailboat", 1], ["pleasure", 1]])
+        : weighted<BoatKind>(rng, [["troller", 2], ["gillnetter", 1.5], ["sailboat", 3], ["pleasure", 3]]);
+    return fishing
+      ? weighted<BoatKind>(rng, [["troller", 4], ["crabber", 4], ["sailboat", 1], ["pleasure", 1]])
+      : weighted<BoatKind>(rng, [["troller", 2], ["crabber", 1.5], ["sailboat", 3], ["pleasure", 2]]);
+  };
+  const pierKind = (f: boolean): BoatKind => weighted<BoatKind>(rng, f ? [["crabber", 4], ["troller", 4], ["tug", 1], ["gillnetter", 2]] : [["troller", 3], ["crabber", 2], ["tug", 1], ["pleasure", 2], ["sailboat", 2]]);
+  const anchorKind = (): BoatKind => weighted<BoatKind>(rng, [["sailboat", 3], ["troller", 2], ["crabber", 1], ["pleasure", 2]]);
+  const HEADINGS: Vec[] = [{ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: 1 }, { x: 0, z: -1 }, { x: 0.6, z: 0.8 }, { x: 0.6, z: -0.8 }, { x: -0.6, z: 0.8 }, { x: -0.6, z: -0.8 }];
+  const headingAny = (): Vec => pick(rng, HEADINGS);
+  const add = (sp: Spec, pose: Pose, mooring: Boat["mooring"]): number => {
+    const id = boats.length;
+    const state: BoatState = mooring === "terminal" ? "working" : chance(rng, pDerelict) ? "derelict" : "working";
+    boats.push({ id, kind: sp.kind, x: pose.x, z: pose.z, heading: pose.heading, length: sp.length, beam: sp.beam, draft: sp.draft, state, colour: int(rng, 0, 7), name: int(rng, 0, BOAT_NAMES.length - 1), mooring });
+    const c = { x: pose.x, z: pose.z };
+    const ax = pose.heading;
+    taken.push(orient(orientedRect(c, sp.length / 2, sp.beam / 2, ax, { x: ax.z, z: -ax.x })));
+    return id;
+  };
+  // One derelict, if there are several, has gone down at its mooring: only its wheelhouse is above water.
+  const sinkOne = (): void => {
+    const derelicts = boats.filter((b) => b.state === "derelict" && (b.mooring === "slip" || b.mooring === "pier"));
+    if (derelicts.length >= 2 && chance(rng, 0.7)) {
+      const b = derelicts[int(rng, 0, derelicts.length - 1)]!;
+      boats[b.id] = { ...b, state: "sunk" };
+    }
+  };
+  const dolphin = (c: Vec, dir: Vec): void => {
+    for (let k = 0; k < 3; k++) {
+      const a = k === 0 ? 0 : k === 1 ? 0.866 : -0.866;
+      const b = k === 0 ? 1 : -0.5;
+      dolphins.push({ x: c.x + 0.45 * (dir.x * b + -dir.z * a), z: c.z + 0.45 * (dir.z * b + dir.x * a), top: 4.2 + 0.1 * k, lean: { x: -(0.45 * (dir.x * b + -dir.z * a)) * 0.06, z: -(0.45 * (dir.z * b + dir.x * a)) * 0.06 }, radius: 0.22, kind: "dolphin" });
+    }
+  };
+  void fill;
+  return { spec, slipKind, pierKind, anchorKind, headingAny, chance: (p) => chance(rng, p), berthOk: water.berthOk, ring: water.ring, add, sinkOne, dolphin, dolphins };
+}
+
 export function planHarbour(input: HarbourInput, rng: Rng): HarbourOut {
+  if (input.layout.zones !== null) return planEstuaryHarbour(input, rng);
+  return planCoveHarbour(input, rng);
+}
+
+function planCoveHarbour(input: HarbourInput, rng: Rng): HarbourOut {
   const { site, layout, history, buildings } = input;
   const quay = layout.quay;
   const S = quay.seaward;
@@ -208,10 +289,13 @@ export function planHarbour(input: HarbourInput, rng: Rng): HarbourOut {
       if (spot === undefined || deck === undefined) continue;
       const alongLong = b.halfAlong >= b.halfAcross;
       const long = alongLong ? { x: deck.axis.x, z: deck.axis.z } : { x: deck.axis.z, z: -deck.axis.x };
-      const dir = long.x <= 0 ? long : { x: -long.x, z: -long.z };
+      // The pier runs out from the land: seaward of the quay it stands on, or west from the shore at the mill and the terminal.
+      const out = spot.kind === "quay" ? S : { x: -1, z: 0 };
+      const dir = long.x * out.x + long.z * out.z >= 0 ? long : { x: -long.x, z: -long.z };
       const halfLong = alongLong ? b.halfAlong : b.halfAcross;
       const halfWide = alongLong ? b.halfAcross : b.halfAlong;
-      const site2 = layout.meta[spot.block]?.site ?? null;
+      const site1 = layout.meta[spot.block]?.site ?? null;
+      const site2 = site1 === "depot" || site1 === "guard" ? null : site1;
       piers.push({ deck, kind: spot.kind, wharf: false, site: site2, dir, halfLong, halfWide, start: { x: b.centre.x - dir.x * halfLong, z: b.centre.z - dir.z * halfLong } });
     }
   }
@@ -538,7 +622,7 @@ export function planHarbour(input: HarbourInput, rng: Rng): HarbourOut {
       }
     }
   }
-  const terminal: Terminal | null = blockPolys.length > 0 || terminalPiers.length > 0 ? { cargo: handles, idle, yard, barge, spout } : null;
+  const terminal: Terminal | null = blockPolys.length > 0 || terminalPiers.length > 0 ? { cargo: handles, idle, yard, barge, spout, berth: null, gate: null, siding: null, ship: null } : null;
   // A tug for the basin when the terminal has none: at a quay pier or a slip's end.
   if (!boats.some((b) => b.kind === "tug") && chance(rng, 0.6)) {
     const tugSpec = mkSpec("tug", 14);
@@ -834,7 +918,7 @@ export function planHarbour(input: HarbourInput, rng: Rng): HarbourOut {
     }
   }
 
-  const harbour: Harbour = { boats, slips, floats, gangways, pilings, dolphins, logPond, burner, terminal, lights, events };
+  const harbour: Harbour = { boats, slips, floats, gangways, pilings, dolphins, logPond, burner, terminal, fuelFloat: null, travelLifts: [], tanks: [], pads: [], sites: [], jetties: [], jettyNotes: [], lights, events };
   return { harbour, decks };
 }
 
@@ -901,7 +985,7 @@ function pilingField(
   return { origin, year, piles };
 }
 
-const LIGHT_KINDS: readonly Light["kind"][] = ["harbour light", "day beacon", "pier light", "pier lamp", "quay lamp", "float light", "flood mast", "yard light"];
+const LIGHT_KINDS: readonly Light["kind"][] = ["harbour light", "day beacon", "jetty light", "pier light", "pier lamp", "quay lamp", "float light", "flood mast", "yard light"];
 
 /** One line that says what a town's harbour holds: for the map page's list and the tests' report. */
 export function harbourSummary(h: Harbour): string {
@@ -917,6 +1001,6 @@ export function harbourSummary(h: Harbour): string {
     `slips ${h.slips.length} (${h.slips.filter((s) => s.boat === null).length} empty), floats ${h.floats.length}, gangways ${h.gangways.length}, ` +
     `dead piles ${piles}, dolphins ${h.dolphins.length / 3}, ` +
     `pond ${h.logPond === null ? "none" : h.logPond.working ? `working (${h.logPond.logs.length} logs${h.logPond.jackLadder ? ", jack ladder" : ""})` : "empty boom"}, burner ${h.burner ? "yes" : "no"}, ` +
-    `terminal ${t === null ? "none" : `${t.cargo} ${t.idle ? "idle" : `${t.yard.length} items${t.barge ? ", barge" : ", no barge"}`}`}, lights ${h.lights.length} (${LIGHT_KINDS.map((k) => `${h.lights.filter((l) => l.kind === k).length} ${k}`).join(", ")})`
+    `terminal ${t === null ? "none" : `${t.cargo} ${t.idle ? "idle" : `${t.yard.length} items${t.ship ? `, ${t.ship.kind}` : ""}${t.barge ? ", barge" : ", no barge"}`}`}, lights ${h.lights.length} (${LIGHT_KINDS.map((k) => `${h.lights.filter((l) => l.kind === k).length} ${k}`).join(", ")})`
   );
 }

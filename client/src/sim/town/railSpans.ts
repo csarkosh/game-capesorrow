@@ -14,11 +14,13 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only, and the caches are only lookups.
  */
-import { coastGround, roadGradeAt } from "@csarkosh/engine/sim/olympic";
-import { corridorD } from "@csarkosh/engine/sim/road";
+import { coastGround, valleyGroundOver, valleyPadOver } from "@csarkosh/engine/sim/olympic";
+import { corridorOverGround } from "./railCorridor.js";
 import { smootherstepD } from "./fill.js";
 import { townGroundD } from "./ground.js";
 import { railCenterX } from "./rail.js";
+import { regs } from "./regs.js";
+import type { R2 } from "./regs.js";
 
 /** The ground under this height (metres over the sea) at the line's centre is wet: the waves reach it. */
 export const WET_LEVEL = 0.4;
@@ -56,11 +58,15 @@ export type RailSpan = {
   readonly depth: number;
 };
 
-/** The ground at the line's centre as the engine leaves it with no railroad laid: the coast's, the town's, the highway's own corridor over them. */
+/**
+ * The ground at the line's centre as the engine leaves it with no railroad laid, in the order of the engine's stages: the coast's, the valley's, the town's, the
+ * junction's pad, and the highway's own corridor over them (`roadCorridorOverD`, which takes away the corridor's fill under the bridge's span, so the line crosses the river's channel on a trestle).
+ */
 export function groundWithoutRail(seed: number, x: number, z: number): { h: number; dx: number; dz: number } {
   const c = coastGround(seed, x, z);
-  const staged = townGroundD(seed, x, z, c.u, c.uDz, c.ground);
-  return corridorD(c.u, c.uDz, roadGradeAt(seed, z), staged);
+  const valley = valleyGroundOver(seed, x, z, c.u, c.uDz, c.ground);
+  const staged = townGroundD(seed, x, z, c.u, c.uDz, valley);
+  return corridorOverGround(seed, z, c.u, c.uDz, valleyPadOver(seed, x, z, staged));
 }
 
 /** The ground's height at the line's centre at a z, with no railroad laid. */
@@ -204,7 +210,7 @@ function spansNear(seed: number, z: number, reach: number): readonly RailSpan[] 
 }
 
 /** Where `trestleWeightInto` leaves its answer. Read at once, before any other call. */
-export const TRESTLE = { v: 0, dz: 0 };
+export const TRESTLE_R = regs<R2>(2);
 
 /**
  * How much of the bed the trestle takes away at a z: 1 on a trestle's span, falling to 0 over `TRESTLE_RAMP` metres at either end
@@ -213,19 +219,19 @@ export const TRESTLE = { v: 0, dz: 0 };
  */
 export function trestleWeightInto(seed: number, z: number): void {
   if (!trestleNear(seed, z - TRESTLE_RAMP, z + TRESTLE_RAMP)) {
-    TRESTLE.v = 0;
-    TRESTLE.dz = 0;
+    TRESTLE_R[0] = 0;
+    TRESTLE_R[1] = 0;
     return;
   }
   const w = trestleWeightAtFull(seed, z);
-  TRESTLE.v = w.v;
-  TRESTLE.dz = w.dz;
+  TRESTLE_R[0] = w.v;
+  TRESTLE_R[1] = w.dz;
 }
 
 /** `trestleWeightInto`'s answer as a record. */
 export function trestleWeightAt(seed: number, z: number): { v: number; dz: number } {
   trestleWeightInto(seed, z);
-  return { v: TRESTLE.v, dz: TRESTLE.dz };
+  return { v: TRESTLE_R[0], dz: TRESTLE_R[1] };
 }
 
 /** `trestleWeightAt` with the spans listed at every call. */

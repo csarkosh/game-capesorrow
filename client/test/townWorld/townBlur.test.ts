@@ -14,6 +14,7 @@ import type { FillReport } from "../../src/game/town/townTypes.js";
 import { MeshBuilder, SURFACE_FLOATS } from "../../src/game/town/meshBuilder.js";
 import { DOOR_ALPHA } from "../../src/game/town/paint.js";
 import { HAZE_SEED } from "../../src/game/town/roomHaze.js";
+import { POOL_SEED } from "../../src/game/town/hours.js";
 import { BLUR_FROM, BLUR_FULL, BLUR_M, BLUR_M_LOW, BLUR_MAX_PX, BLUR_MAX_PX_LOW, LINE_EASE, LINE_FULL, ROOM_GAIN_LOW, ROOM_GAMMA_LOW, TAPS, TAPS_LOW, townBlurPlugin } from "../../src/game/town/townBlur.js";
 import { townGeometry, townGround, type TownBatch } from "../../src/game/town/townGeometry.js";
 
@@ -25,8 +26,12 @@ const lowSheet = finish(townGeometry(ground, "low", { x: 0, z: 0 }));
 const lowThrough = finish(townGeometry(ground, "low", { x: 0, z: 0 }, undefined, true));
 
 const vertices = (town: readonly TownBatch[], layer: TownBatch["layer"]): number => town.filter((b) => b.layer === layer).reduce((n, b) => n + b.arrays.positions.length / 3, 0);
-/** The seeds of a layer's vertices (a pane's own is 0 to 1; a marked pane's is `THROUGH_SEED` more, the pane of an open doorway's `OPEN_SEED` more). */
-const seedsIn = (town: readonly TownBatch[], layer: TownBatch["layer"]): number[] => town.filter((b) => b.layer === layer).flatMap((b) => Array.from({ length: b.arrays.positions.length / 3 }, (_, i) => b.arrays.surface[i * SURFACE_FLOATS + 2] as number));
+/**
+ * The seeds of a layer's vertices (a pane's own is 0 to 1; a marked pane's is `THROUGH_SEED` more, the pane of an open doorway's `OPEN_SEED` more). The glass layer also holds the lit sheets of the night (a wash of light
+ * on a wall over an open front, a festoon's bulb: `WASH_SEED` and `BULB_SEED`, from `POOL_SEED` up), which are no pane and are left out.
+ */
+const seedsIn = (town: readonly TownBatch[], layer: TownBatch["layer"]): number[] =>
+  town.filter((b) => b.layer === layer).flatMap((b) => Array.from({ length: b.arrays.positions.length / 3 }, (_, i) => b.arrays.surface[i * SURFACE_FLOATS + 2] as number)).filter((s) => s < POOL_SEED - 0.5);
 /** The seed of a pane that is not glass but the opening of a door that swings: `OPEN_SEED` and a pane's own 0 to 1. */
 const isOpen = (seed: number): boolean => seed >= OPEN_SEED - 0.5;
 /** The seed of a chain-link fence's mesh: a sheet in the glass layer that is no pane (`CHAIN_SEED`, `props/fenceGeometry.ts`). */
@@ -39,9 +44,9 @@ describe("the town's geometry where the rooms are read through their glass", () 
     expect(vertices(sheet, "haze")).toBeGreaterThan(0);
     expect(vertices(through, "haze")).toBe(0);
     expect(vertices(through, "solid")).toBeGreaterThan(vertices(sheet, "solid"));
-    // The whole rooms cost what the sheets saved, and no more than six hundredths of the standing layer: 64,375 vertices of 1,143,167
-    // (5.6 percent, about 6 MB) since the downtown stands shop beside shop with rooms 8 to 16 m deep; it was 45,754 of 1,087,681 before.
-    expect(vertices(through, "solid") - vertices(sheet, "solid")).toBeLessThan(vertices(sheet, "solid") * 0.08); // (0.06 before generator 26, whose downtown has more open shops with rooms behind their glass: 88,639 vertices, 7.2 percent)
+    // The whole rooms cost what the sheets saved, and no more than eleven hundredths of the standing layer. The estuary town's downtown stands shop beside shop with rooms 8 to 16 m deep and has 134 open doorways: 195,323 vertices of 1,872,086
+    // (10.43 percent). It was 64,375 of 1,143,167 (5.6 percent) at the coast's old town, held to six hundredths and then to eight.
+    expect(vertices(through, "solid") - vertices(sheet, "solid")).toBeLessThan(vertices(sheet, "solid") * 0.11);
   });
 
   it("marks the panes that have a room behind them, and only there", () => {
@@ -345,14 +350,14 @@ describe("the pane of an open doorway", () => {
     for (let v = 0; v < a.positions.length / 3; v++) expect(isOpen(a.surface[v * SURFACE_FLOATS + 2] as number)).toBe(false);
   });
 
-  it("is all of the through layer's change: its vertices are four to a doorway, the rest as stage 2 left them", () => {
+  it("is all of the through layer's change: its vertices are four to a doorway, and the rest are the windows' and doors' own panes", () => {
     const open = seedsIn(through, "through").filter(isOpen).length;
     expect(open % 4).toBe(0);
-    // (Re-pinned at generator 26, which moved the town: 39 doorways, 976 and 736 other vertices before, 35, 876 and 616 in the first round; the downtown is smaller and its shops fewer.)
-    expect(open / 4).toBe(57);
-    // The layer's other panes are the windows' and the doors' own glass, as many as before.
-    expect(vertices(through, "through") - open).toBe(1300);
-    expect(vertices(lowThrough, "through") - seedsIn(lowThrough, "through").filter(isOpen).length).toBe(984);
+    // (Restated at generator 44, where the town stands beside a river's mouth with its shops side by side: 134 doorways, 2,996 other vertices on the full tier and 2,220 on the low. They were 58, 1,356 and 984 at the branch's first estuary town, and 57, 1,300 and 984 on main's.)
+    expect(open / 4).toBe(134);
+    // The layer's other panes are the windows' and the doors' own glass.
+    expect(vertices(through, "through") - open).toBe(2996);
+    expect(vertices(lowThrough, "through") - seedsIn(lowThrough, "through").filter(isOpen).length).toBe(2220);
     // Nothing of any other layer moved.
     expect(vertices(through, "glass") + vertices(through, "through") - open).toBe(vertices(sheet, "glass"));
   });

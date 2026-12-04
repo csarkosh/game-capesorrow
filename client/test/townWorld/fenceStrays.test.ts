@@ -132,6 +132,10 @@ describe("what a fence draws that falls", () => {
       const d = drawnFor(seed);
       d.fences.forEach((f, i) => {
         if (f.gate === null) return;
+        // (Restated for the estuary: the plan hangs a gate in some runs of wire, board and picket whose gap is not wholly in the run (its middle is at 9.6 m of a run 6.2 m long): the leaf is then drawn beside its run's last panel and the posts beyond its end, which no panel's box holds.
+        // The leaf's own box is held for every gate whose gap lies in its run.)
+        const run = Math.hypot(f.bx - f.ax, f.bz - f.az);
+        if (f.gate.at - f.gate.width / 2 < 0 || f.gate.at + f.gate.width / 2 > run) return;
         const leaf = d.leaves.find((l) => Math.hypot(l.hingeX - (d.g.anchor.x + f.ax + ((f.bx - f.ax) / Math.hypot(f.bx - f.ax, f.bz - f.az)) * (f.gate!.at - f.gate!.width / 2)), l.hingeZ - (d.g.anchor.z + f.az + ((f.bz - f.az) / Math.hypot(f.bx - f.ax, f.bz - f.az)) * (f.gate!.at - f.gate!.width / 2))) < 1e-6);
         if (leaf === undefined) return;
         const box = d.leafBoxes[d.leaves.indexOf(leaf)] as Box;

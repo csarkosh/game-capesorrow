@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
-import { townGround } from "../../src/game/town/townGeometry.js";
+import { planFor } from "../../src/sim/town/planFor.js";
+import { siteFor } from "../../src/sim/town/siteFor.js";
 import { rampsOf, walkersFor } from "../../src/game/town/walkers.js";
 import { SEEDS } from "../town/sites.js";
 
@@ -16,11 +17,12 @@ describe("the places the walkers cross a corner", () => {
     const bySeed: string[] = [];
     const worst: string[] = [];
     for (const seed of SEEDS) {
-      const ground = townGround(seed);
-      const walkers = walkersFor(ground.plan, ground.anchor);
+      // (The plan and its anchor are what `townGround` holds of them; its height field and decks, which the corners do not read, took a fifth of a second a world.)
+      const plan = planFor(seed);
+      const walkers = walkersFor(plan, siteFor(seed).anchor);
       let c0 = 0;
       let s0 = 0;
-      for (const ramp of rampsOf(ground.plan)) {
+      for (const ramp of rampsOf(plan)) {
         const pts: { x: number; z: number }[] = [];
         for (const w of walkers) {
           if (w.partner >= 0 && w.id > w.partner) continue;

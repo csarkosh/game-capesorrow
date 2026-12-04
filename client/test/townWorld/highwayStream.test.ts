@@ -10,6 +10,7 @@ import { seedFromToken } from "@csarkosh/engine/game/seed";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
+import { siteFor } from "../../src/sim/town/siteFor.js";
 import { HIGHWAY_CELL, ROW_STEP, cellInStrip, highwayCell, highwayWorld, type HighwayLod, type HighwayWorld } from "../../src/game/town/highwayCells.js";
 import { highwayGeometry } from "../../src/game/town/highwayGeometry.js";
 import { DASH_ON, DASH_PERIOD, RURAL_EDGE_LINE, RURAL_HALF, SLOT, STRETCH, TAPER, nominalHalf, stretchAt, type HighwayEnv } from "../../src/game/town/highwayLook.js";
@@ -145,6 +146,9 @@ describe("the highway outside the town's strip", () => {
       // Across both ends: the strip's slanted end, the sliver of full width beside it, the taper, and the rural road, past three cells' joins each way.
       for (const [z0, z1] of [[first * HIGHWAY_CELL + 1, strip[0] + 12], [strip[1] - 12, (last + 1) * HIGHWAY_CELL - 1]] as const) {
         for (let z = z0 + 0.0123; z < z1; z += 0.37) {
+          // Not on the bridge over the cove's river: the deck's paving is the bridge's own and the ground under it is the channel's.
+          const bridge = siteFor(seed).estuary!.bridge;
+          if (z > bridge.zA - 8 && z < bridge.zB + 8) continue;
           // Inside the edge by the most the ragged edge goes in (0.2 m), and by a sliver's width more.
           const half = nominalHalf(w.full, z) - 0.25;
           for (let u = -half + 0.0071; u <= half; u += 0.53) {
@@ -318,6 +322,9 @@ describe("the highway outside the town's strip", () => {
   it("has the engine's ground level across the bed, which the cells rely on to read the height of a point of the bed once for its z", () => {
     for (const seed of [GAME_SEED, 1, 6]) {
       for (let z = -4000; z < 4000; z += 7.31) {
+        // Not at the bridge over the cove's river and its approaches, where the engine takes the corridor's fill away under the deck and its blend leaves the bed a micrometre off level.
+        const bridge = siteFor(seed).estuary!.bridge;
+        if (z > bridge.zA - 120 && z < bridge.zB + 120) continue;
         const c = roadCenterX(seed, z);
         const h = elevationSampleAt(seed, c, z).h;
         for (const u of [-ROAD_BED_HALF, -2.7, 2.7, ROAD_BED_HALF]) expect(elevationSampleAt(seed, c + u, z).h, `seed ${seed} z ${z.toFixed(1)}`).toBe(h);

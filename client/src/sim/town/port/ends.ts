@@ -7,6 +7,7 @@
  */
 import { dist, lerpVec, segCross, segDist, type Poly, type Vec } from "../geom.js";
 import { chance, type Rng } from "../rng.js";
+import { inEstuaryWater } from "../land.js";
 import { shoreAt } from "../shore.js";
 import type { TownSite } from "../site.js";
 import type { EndKind, Street, StreetEnd, StreetKind } from "../types.js";
@@ -28,7 +29,7 @@ export const LANDING_REACH = 30;
 /** How near another street's right of way an end must be to be a junction, metres. */
 const TOUCH = 0.6;
 
-type Way = { readonly a: Vec; readonly b: Vec; readonly width: number; readonly kind: StreetKind };
+type Way = { readonly a: Vec; readonly b: Vec; readonly width: number; readonly kind: StreetKind; readonly whole?: boolean };
 
 type Box = { x0: number; z0: number; x1: number; z1: number };
 
@@ -69,7 +70,8 @@ export function pruneStreets<T extends Way>(raw: readonly T[], blocks: readonly 
   for (let pass = 0; pass < 2; pass++) {
     const next: T[] = [];
     for (const st of cur) {
-      if (!GRID.includes(st.kind)) {
+      // (A street marked `whole` is never cut back.)
+      if (!GRID.includes(st.kind) || st.whole === true) {
         next.push(st);
         continue;
       }
@@ -100,11 +102,20 @@ export function pruneStreets<T extends Way>(raw: readonly T[], blocks: readonly 
         if (Number.isNaN(s)) continue;
         const at = lerpVec(st.a, st.b, s / len);
         const reach = hw + o.width / 2 + JUNCTION_REACH + (o.kind === "highway" ? HIGHWAY_APPROACH : 0);
-        let supported = false;
+        // (The road inland of a river's estuary is the town's back street: a street that crosses it is joined to it whatever stands beside the crossing.)
+        let supported = o.kind === "route" || o.whole === true;
         for (let b = 0; b < blocks.length && !supported; b++) if (polyDist(blocks[b] as Poly, boxes[b] as Box, at, reach) <= reach) supported = true;
         if (supported) {
           lo = Math.min(lo, s);
           hi = Math.max(hi, s);
+        }
+      }
+      // A street that starts on the road inland (or another street marked whole) keeps its way to it: a street cut off the road's side would leave the blocks it serves out of the network.
+      if (lo <= hi) {
+        for (const o of cur) {
+          if (o === st || !(o.kind === "route" || o.whole === true)) continue;
+          if (segDist(st.a, o.a, o.b) <= o.width / 2 + TOUCH) lo = 0;
+          if (segDist(st.b, o.a, o.b) <= o.width / 2 + TOUCH) hi = len;
         }
       }
       if (lo > hi) continue;
@@ -139,7 +150,7 @@ function touchesStreet(streets: readonly Street[], skip: number, p: Vec): boolea
  * What each end of each street is. A junction has no end to make. An end within `LANDING_REACH` of the natural shore or of the
  * quay is a landing; any other is made: a turnaround or a barricade, drawn from a stream of its own.
  */
-export function findEnds(streets: readonly Street[], site: TownSite, quay: { a: Vec; b: Vec }, fill: readonly { polygon: Poly }[], rng: Rng): StreetEnd[] {
+export function findEnds(streets: readonly Street[], site: TownSite, quay: { a: Vec; b: Vec }, fill: readonly { polygon: Poly }[], rng: Rng, bridge: { readonly a: Vec; readonly b: Vec } | null = null): StreetEnd[] {
   const ends: StreetEnd[] = [];
   for (const st of streets) {
     if (!GRID.includes(st.kind) && st.kind !== "alley") continue;
@@ -149,8 +160,9 @@ export function findEnds(streets: readonly Street[], site: TownSite, quay: { a: 
       if (touchesStreet(streets, st.id, p)) continue;
       const len = dist(p, q);
       const dir = { x: (p.x - q.x) / len, z: (p.z - q.z) / len };
-      const water = p.x - shoreAt(site, p.z) < LANDING_REACH || segDist(p, quay.a, quay.b) < LANDING_REACH || fill.some((f) => f.polygon.some((c) => dist(c, p) < LANDING_REACH));
-      const kind: EndKind = water ? "landing" : chance(rng, 0.55) ? "turnaround" : "barricade";
+      const water = (site.estuary !== undefined && inEstuaryWater(site, p, LANDING_REACH)) || p.x - shoreAt(site, p.z) < LANDING_REACH || segDist(p, quay.a, quay.b) < LANDING_REACH || fill.some((f) => f.polygon.some((c) => dist(c, p) < LANDING_REACH));
+      // The town bridge's landings are where the deck begins: no end is made there.
+      const kind: EndKind = bridge !== null && (dist(p, bridge.a) < 0.5 || dist(p, bridge.b) < 0.5) ? "bridge" : water ? "landing" : chance(rng, 0.55) ? "turnaround" : "barricade";
       ends.push({ street: st.id, at, x: p.x, z: p.z, dx: dir.x, dz: dir.z, kind });
     }
   }

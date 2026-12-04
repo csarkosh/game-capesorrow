@@ -7,40 +7,60 @@ import { POLE_OFFSET, POLE_SPACING, POLE_STREET_CLEAR, poleAt, polesIn } from ".
 import { segDist } from "../../src/sim/town/geom.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
+import { spurOf } from "../../src/sim/town/railSpur.js";
 
 const SEEDS = [20261121, 1, 7, 424242];
 const SEEDS40 = [20261121, 424242, 123, 99, ...Array.from({ length: 36 }, (_, i) => i + 1)];
 
 describe("the town's crossings of the main line", () => {
-  it("are found on the line and on their own street, from the plan's streets and roads", () => {
+  it("are found on their line (the main line's centre, or the spur's track) and on their own street, from the plan's streets and roads", () => {
+    // (The estuary town lies inland of the highway, so no street crosses the main line there; what crosses is the spur: the coast highway once, the port road, and a street or road the track meets. Four worlds, three crossings each.)
+    let spurs = 0;
     for (const seed of SEEDS) {
       const plan = planFor(seed);
       const a = siteFor(seed).anchor;
       const list = crossingsFor(plan, seed, a);
-      expect(list.length, `seed ${seed}`).toBeGreaterThan(3);
+      expect(list.length, `seed ${seed}`).toBe(plan.rail.crossings.length);
+      if (plan.rail.spurs.length === 0) continue;
+      expect(list.length, `seed ${seed}`).toBeGreaterThan(2);
+      const track = spurOf(seed)!;
       let last = -Infinity;
       for (const c of list) {
-        expect(Math.abs(c.x - railCenterX(seed, c.z))).toBeLessThan(1e-6);
-        // And it is the plan's: within the site samples' own error (under half a metre) of where the plan put it.
+        if (c.line === "main") expect(Math.abs(c.x - railCenterX(seed, c.z))).toBeLessThan(1e-6);
+        else {
+          spurs++;
+          // On the spur's polyline, to a few millimetres.
+          let near = Infinity;
+          for (let i = 1; i < track.points.length; i++) near = Math.min(near, segDist({ x: c.x, z: c.z }, track.points[i - 1]!, track.points[i]!));
+          expect(near, `seed ${seed}: crossing of way ${c.way} is off the spur`).toBeLessThan(0.01);
+        }
         const mine = plan.rail.crossings[list.indexOf(c)] as (typeof plan.rail.crossings)[number];
-        expect(Math.abs(a.x + mine.x - c.x), `seed ${seed}`).toBeLessThan(0.5);
         expect(c.z).toBeCloseTo(a.z + mine.z, 9);
         expect(c.z).toBeGreaterThanOrEqual(last);
         last = c.z;
+        // (A private drive's crossing of the main line is no street's: its `way` is the drive's id, and it is tested in `drives.test.ts`.)
+        if (c.kind === "private") {
+          expect(c.line, `seed ${seed}`).toBe("main");
+          expect(plan.rail.drives.some((d) => d.id === c.way), `seed ${seed}: the drive of a private crossing`).toBe(true);
+          continue;
+        }
         if (!c.road) {
           const st = plan.streets.find((s) => s.id === c.way);
           expect(st, `street ${c.way}`).toBeDefined();
           const s = st as (typeof plan.streets)[number];
-          // On its street to within 5 cm (the crossing is put on the line's own centre, a few centimetres from where the plan found it).
+          // On its street to within 5 cm.
           expect(segDist({ x: c.x - a.x, z: c.z - a.z }, s.a, s.b)).toBeLessThan(0.05);
-          expect(s.kind).not.toBe("highway");
           expect(s.kind).not.toBe("rail");
+          expect(s.kind).not.toBe("wharf");
+          expect(s.kind).not.toBe("alley");
+          // The coast highway is crossed by the spur alone, and the main line runs beside it.
+          if (s.kind === "highway") expect(c.line).toBe("spur");
         }
         expect(Math.hypot(c.dx, c.dz)).toBeCloseTo(1, 9);
-        expect(c.dx).toBeLessThanOrEqual(0);
       }
       expect(CROSSING_MIN_SIN).toBeGreaterThan(0);
     }
+    expect(spurs).toBeGreaterThan(5);
   });
 
   it("are the plan's, for forty seeds: every plan crossing is drawn, and nothing is drawn that the plan does not name", () => {

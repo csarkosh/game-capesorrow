@@ -9,7 +9,8 @@ import { NO_LAYER } from "../../src/game/town/townLayers.js";
 import { townGeometry, townGround } from "../../src/game/town/townGeometry.js";
 import { NEVER_CODE, isHome, porchCode, windowCodes, type WindowWindow } from "../../src/game/town/windowNight.js";
 import { boatCabin } from "../../src/game/town/boatGeometry.js";
-import { isWorkKind, lampKind, lampSites, workLook } from "../../src/game/town/props/lamps.js";
+import { isWorkKind, lampKind, lampSites, pileLamps, workLook } from "../../src/game/town/props/lamps.js";
+import { fixturesOf } from "../../src/game/town/fixtures.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import type { Building, TownPlan } from "../../src/sim/town/types.js";
 
@@ -123,12 +124,17 @@ describe("the evening in the homes", () => {
     // The harbour's: the headland light, the pier light, and each working lamp that is not dead (a dead one throws nothing).
     const harbour = plan.harbour.lights.filter((l) => l.kind !== "day beacon" && !(isWorkKind(l.kind) && workLook(l).dead)).length;
     const cabins = plan.harbour.boats.filter((b) => boatCabin(b) !== null).length;
+    // A shop's window light is a pool on its sidewalk (`poolLight.ts`), not a lamp of the list: it takes no slot.
     const shops = sites.filter((l) => l.hours !== undefined).length;
     let porches = 0;
     for (const b of plan.buildings) if (porchCode(b, plan.uses[b.id]) !== null && plan.uses[b.id]?.door !== null) porches++;
-    expect(sites.length).toBe(street + harbour + porches + cabins + shops);
+    // (G9c: and the wall lamps of the strip's, the port's, the depot's and the station's buildings (`fixtures.ts`) and the lamps on the basin's piles (`pileLamps`).)
+    const fixtures = plan.buildings.reduce((n, b) => n + fixturesOf(ground, b).length, 0);
+    const piles = pileLamps(ground).length;
+    expect(sites.length).toBe(street + harbour + porches + cabins + shops + fixtures + piles);
     expect(harbour).toBeGreaterThan(2);
-    expect(shops).toBeGreaterThan(0);
+    expect(shops).toBe(0);
+    expect(fixtures).toBeGreaterThan(20);
     const dead = plan.props.poles.filter((p) => p.light !== null && lampKind(p.seed) === "dead").length;
     expect(dead).toBeGreaterThanOrEqual(0);
     for (const l of sites) {
@@ -137,6 +143,8 @@ describe("the evening in the homes", () => {
       // A lens hangs above the ground it lights.
       expect(l.y).toBeGreaterThan(ground.heightAt(l.x, l.z));
     }
-    expect(sites.filter((l) => l.range === 5).length).toBe(porches);
+    // (G9c: the lit windows of the depot's waiting room and the station's watch room throw 5 m as a porch light does.)
+    const windows = plan.buildings.reduce((n, b) => n + fixturesOf(ground, b).filter((f) => f.range === 5).length, 0);
+    expect(sites.filter((l) => l.range === 5).length).toBe(porches + windows);
   });
 });

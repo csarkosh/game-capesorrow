@@ -1,7 +1,7 @@
 /**
  * The street film's camera: a slow push along a town street, away from the coast, about 8 m over the film's length, looking at one
- * point far down the street. The candidates are the streets the research found (`street-shot-research.md`), in the title film's
- * world (Thorne's Landing); each is a start, an end and a look-at point in world metres, and every key's height is the ground's under it
+ * point far down the street. The candidates are streets of the town on the river's estuary, in the title film's
+ * world (Port Ashford); each is a start, an end and a look-at point in world metres, and every key's height is the ground's under it
  * plus the eye height, so the engine's clearance limit holds on streets that climb.
  */
 import "../terrain.js";
@@ -26,15 +26,25 @@ export const FOV = 0.9;
 export type StreetShot = { start: readonly [number, number]; end: readonly [number, number]; look: readonly [number, number, number]; creature: number };
 
 /**
- * The candidates, keyed by id. `twelfth` and `thirteenth` run due inland (0 degrees); `frances` and `underhill` run at -12.7 degrees, along the
- * dawn's glow. The creature on 12th stands in the Corbin St crossing, about 100 m off, where the cross street gives it air on both sides; on
- * 13th past that crossing, at the same distance; on Frances and Underhill short of the highway's crossing, about 130 m off.
+ * The candidates, keyed by id, on the town rebuilt on a river's estuary in the title world (the plan's own street names, in world
+ * metres): the river lies south of the old plat, whose streets run north from the quay at z 147, and School Street, the downtown's main street, crosses them
+ * at z 229. The ids are the old candidates' and say nothing of the streets now.
+ * - `twelfth`: School Street eastward from its west end, the roadway down the middle of the downtown's two rows of storefronts and
+ *   apartment blocks; the creature stands about 105 m off, past the second cross street (Frances St, x 414), where the street gives it air on both sides.
+ * - `frances`: Frances Street northward from just above the quay (the river and Bay St are behind the camera), past the downtown's blocks and
+ *   through the School Street crossing, the creature on the street about 107 m off where the houses begin. The street runs due north, so the
+ *   line from the camera to the point looked at leans 4.4 m over its 190 m (the creature's x is read along it): the camera stays in the
+ *   west lane and the creature in the middle of the roadway.
+ * - `thirteenth`: School Street westward from its east end, the same street the other way, the creature about 108 m off in the middle of the downtown.
+ * - `underhill`: Underhill Street southward from the houses north of the alley at z 344, down the old plat's blocks to the quay, where Rowan Wharf runs on
+ *   out over the river along the street's line; the creature on the street about 107 m off, the river's dark water and the wharf beyond it.
+ *   Leaned like `frances` (4 m over 215 m), the camera in the west lane, the creature in the middle.
  */
 export const STREET_SHOTS: Readonly<Record<string, StreetShot>> = {
-  twelfth: { start: [-232.0, -105.7], end: [-224.0, -105.7], look: [-42.0, 12.0, -105.7], creature: -127 },
-  frances: { start: [-404.0, 0.8], end: [-396.2, -1.0], look: [-218.7, 5.5, -40.9], creature: -267.5 },
-  thirteenth: { start: [-217.4, -14.3], end: [-209.4, -14.3], look: [-27.4, 11.5, -14.3], creature: -112 },
-  underhill: { start: [-379.3, 110.8], end: [-371.5, 109.1], look: [-194.0, 5.5, 69.2], creature: -242.7 },
+  twelfth: { start: [332.0, 229.0], end: [340.0, 229.0], look: [520.0, 6.8, 229.0], creature: 444 },
+  frances: { start: [412.6, 160.0], end: [412.785, 167.99], look: [417.0, 8.4, 350.0], creature: 415.3 },
+  thirteenth: { start: [766.0, 229.0], end: [758.0, 229.0], look: [570.0, 6.8, 229.0], creature: 650 },
+  underhill: { start: [502.4, 365.0], end: [502.55, 357.0], look: [506.4, 4.6, 150.0], creature: 504.5 },
 };
 
 /** The nearest the creature may stand to the camera's end, metres along the street: nearer, and it is a man in a costume. */

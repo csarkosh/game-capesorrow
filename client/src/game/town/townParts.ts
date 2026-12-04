@@ -34,14 +34,18 @@ import { PROP_ROUGHNESS } from "@csarkosh/engine/game/propBoxes";
 import { SLICE_READ_UNITS, sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
 import { townStart } from "../../sim/town/start.js";
+import { createBridgeStream, type BridgeStream } from "./bridgeParts.js";
+import { nearestBridgeLamps } from "./bridgeLamps.js";
+import { createJettyStream, type JettyStream } from "./jettyParts.js";
 import { createHighwayStream, type HighwayStream } from "./highwayParts.js";
+import { createInlandStream, type InlandStream } from "./inlandRoadParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
 import { SignAtlas } from "./signAtlas.js";
 import { createPaintSurface, paintRequest } from "./signPaint.js";
 import { townGeometry, townGround, type TownBatch } from "./townGeometry.js";
 import { fleetOf } from "./props/vehicleFleet.js";
 import { createVehicleParts, type VehicleParts } from "./props/vehicleParts.js";
-import { groundAt } from "./props/kit.js";
+import { drivenGround } from "../car/drivenGround.js";
 import { createCarParts, type CarParts } from "../car/carParts.js";
 import { carDebug, type CarDebug, type CarDebugSource, type LampSeen } from "../car/carDebug.js";
 import { headlightsFor, litFor } from "../car/headlights.js";
@@ -101,6 +105,7 @@ import type { Vehicle } from "../../sim/town/types.js";
 import { drawnKnockablesFor, fenceHeightsFor } from "./knockedDrawn.js";
 import { MAX_LAMPS, emptyLampList, fillLamps, type Lamp } from "./lampLight.js";
 import { lampSites } from "./props/lamps.js";
+import { createWaterStreaks, type WaterStreaks } from "./waterStreaks.js";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
 import { PORTASHTON_LOOK, daylightAt, litGainAt } from "../../look.js";
 import { createTownTextures, TOWN_IMAGES, type TownTextures } from "./townTextures.js";
@@ -167,6 +172,7 @@ export const SHADE_ORDER = SEE_THROUGH_ORDER.carShadow - 1;
 /** The dark at the walls' feet is drawn this many depth steps ahead of where it lies: past the flat ground's own (`FLAT_AHEAD_UNITS`) and its highest rank's, which it lies over. */
 export const SHADE_AHEAD_UNITS = FLAT_AHEAD_UNITS + 16 * RANK_UNITS;
 /** How far the eye moves before the lamp list is chosen again, metres. */
+const NO_LAMPS: readonly Lamp[] = [];
 const LAMP_EYE_STEP = 0.25;
 /** The lamps the low tier is lit by (a loop of twelve in each fragment, not twenty-four). */
 const LOW_LAMPS = 12;
@@ -239,6 +245,12 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let rail: RailStream | null = null;
   // The highway outside the town's strip, streamed the same way (`highwayParts.ts`).
   let highway: HighwayStream | null = null;
+  // The road inland outside the town's own drawing, streamed the same way (`inlandRoadParts.ts`).
+  let inland: InlandStream | null = null;
+  // The highway's bridge over a river's mouth, streamed by the camera's place too (`bridgeParts.ts`).
+  let bridge: BridgeStream | null = null;
+  // The jetties at the river's mouth, streamed the same way (`jettyParts.ts`).
+  let jetties: JettyStream | null = null;
   // The parked vehicles that stand as real models (`props/vehicleParts.ts`), on the tiers above low: loaded once the town's geometry is made.
   let vehicles: VehicleParts | null = null;
   // The car the players drive (`../car/carParts.ts`): made with the town, loaded once it stands, posed from the state's cars each frame.
@@ -340,6 +352,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let townHidden = false;
   // The people standing in the open shops (`peopleParts.ts`): loaded with the vehicles, once the town is made, and drawn when near.
   let people: PeopleParts | null = null;
+  // The light of the lamps and the lit fronts on the water (`waterStreaks.ts`): one draw, laid each frame toward the eye.
+  let streaks: WaterStreaks | null = null;
   // The people who walk are made a slice at a time, the scheduler's idle work (`planWalks`), and shown when they are done.
   let walkerList: readonly Walker[] | null = null;
   // The doors the walkers open (`openDoors.ts`), made with the walkers, and whether any was written moving last frame.
@@ -561,13 +575,15 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           }
           people?.setHour(hour);
         }
-        // The lamps' light: the nearest lit lamps to the eye, written when the eye or the hour has moved (and not at all through the day, when no lamp is lit).
+        streaks?.frame(x, y, z, hour, litGainAt(hour, look) * otherGain, performance.now() / 1000);
+        // The lamps' light: the lamps that reach the eye most, written when the eye or the hour has moved (and not at all through the day, when no lamp is lit).
         if (ready !== null && lamps.length > 0) {
           const near = (x - lampEye.x) * (x - lampEye.x) + (z - lampEye.z) * (z - lampEye.z) + (y - lampEye.y) * (y - lampEye.y) < LAMP_EYE_STEP * LAMP_EYE_STEP;
           if (!near || Math.abs(hour - lampHour) > HOUR_STEP) {
             lampEye = { x, y, z };
             lampHour = hour;
-            fillLamps(lamps, x, y, z, hour, lampList, lampMax);
+            // The bridge's lamps enter the list by the four nearest the eye (`bridgeLamps.ts`), and only in the dark.
+            fillLamps(lamps, x, y, z, hour, lampList, lampMax, hour < 7 || hour > 17 ? nearestBridgeLamps(worldSeed, x, y, z) : NO_LAMPS);
             if (lampList.count > 0 || lampsLit) {
               lampsLit = lampList.count > 0;
               writeLamps(ready, lampList, otherGain);
@@ -670,7 +686,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         return m;
       };
       // The lettering's atlas (`signAtlas.ts`): planned while the town is built, made at the height its rows reach once every sign is placed, and painted then.
-      const atlas = new SignAtlas(low ? 2048 : 4096, low ? 1024 : 2048, low ? 36 : 56);
+      const atlas = new SignAtlas(low ? 2048 : 4096, low ? 1152 : 2048, low ? 36 : 56);
       let atlasTexture: ReturnType<typeof createTexture2DArray> | null = null;
       const signMaterial = (tex: NonNullable<typeof atlasTexture>): PbrMaterialProps => {
         const m = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.7, alphaBlend: true, usePhysicalLightFalloff: true });
@@ -694,9 +710,14 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       rail = createRailStream(host, railDraw, worldSeed);
       // The highway's cells share the railroad's flat material (the town's own, with the depth lead of the flat ground) and its draw order.
       highway = createHighwayStream(host, railDraw, worldSeed, low);
+      inland = createInlandStream(host, railDraw, worldSeed, low);
+      bridge = createBridgeStream(host, railDraw, worldSeed, low);
+      jetties = createJettyStream(host, railDraw, worldSeed, low);
 
       const ground = townGround(worldSeed);
-      drawnGround = (x, z) => groundAt(ground, x, z);
+      // The ground a car is drawn on and its camera kept over: the town's, with the decks and spans the simulation drives it over (`drivenGround.ts`).
+      const driven = drivenGround(ground);
+      drawnGround = driven;
       const fleet = low ? [] : fleetOf(ground, "full");
       const joins = createLateJoin(scene, { frame: nextFrame, pipelines: whenPbrPipelinesIdle, after });
       lateJoin = joins;
@@ -708,7 +729,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         }, fleet);
       }
 
-      car = createCarParts({ joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead, marks });
+      car = createCarParts({ joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: driven, ahead, marks });
       damage = createDamageParts({ engine, scene, air, ahead });
       (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar = carDebug({ state: () => (holding ? held : null), pose: (id) => car?.pose(id) ?? null, camera: () => (chasing ? chaseSeen : null), prompt: promptShown, sound: voiceShown, lamp: () => (lampWritten ? lampSeen : null), knocked: () => knocked.list.map((d) => ({ id: d.id, kind: d.kind, x: d.x, z: d.z, angle: fallenBy(d), age: d.age })), struck: () => ({ hits: struck.hits, marks: struck.marks.map((m) => ({ solid: m.solid, x: m.x, y: m.y, z: m.z, size: m.size, age: m.age })), shoves: struck.shoves.map((q) => ({ solid: q.solid, kind: struckSolids(worldSeed)[q.solid]?.kind ?? "", sx: q.sx, sz: q.sz, angle: rockOf(q), since: q.since })) }) });
       // What a measuring tool may read of the people: who is drawn (where their schedule has them), what is being said, and how far a person is moved off their schedule. Copies.
@@ -827,6 +848,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           still: (w) => walkerStill(walkerTimes, w.id),
         },
       );
+      streaks = createWaterStreaks({ engine, scene, air, ahead, aheadUnits: SHADE_AHEAD_UNITS, low }, ground);
       people.setHour(shownHour);
       people.setInside(whereNow);
       people.setNudge((key, yaw, out) => nudgeOf(react, key, yaw, out));
@@ -1116,6 +1138,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       base.side.seen(planes, cover);
       rail?.seen(planes);
       highway?.seen(planes);
+      inland?.seen(planes);
+      bridge?.seen(planes);
+      jetties?.seen(planes);
       vehicles?.seen(planes);
       car?.seen(planes);
       // A stand-in car goes for good the moment its model's meshes are made: out of the scene, its buffers let go, out of this list.
@@ -1168,6 +1193,12 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       rail = null;
       highway?.dispose();
       highway = null;
+      inland?.dispose();
+      inland = null;
+      bridge?.dispose();
+      bridge = null;
+      jetties?.dispose();
+      jetties = null;
       vehicles?.dispose();
       vehicles = null;
       car?.dispose();
@@ -1209,6 +1240,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       people?.dispose();
       splashes?.dispose();
       people = null;
+      streaks?.dispose();
+      streaks = null;
       inside?.dispose();
       inside = null;
       whereNow = 0;

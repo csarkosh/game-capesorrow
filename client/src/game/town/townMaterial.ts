@@ -69,9 +69,10 @@
  * overlay's colour and roughness (no second normal), and its wear noise has two octaves.
  */
 import {
-  ALWAYS_CODE, CODE_BASE, CODE_STRIDE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, HOURS_PER_DAY, NIGHT_BASE, NIGHT_FADE_HOURS, NIGHT_LEAD_HOURS, OFF_FIRST_HOUR, OFF_STEPS, OFF_STEP_HOURS, ON_STEP_HOURS, UNTIL_DAWN,
+  ALWAYS_CODE, CODE_BASE, CODE_STRIDE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, HOURS_PER_DAY, NIGHT_BASE, NIGHT_FADE_HOURS, NIGHT_LEAD_HOURS, OFF_FIRST_HOUR, OFF_STEPS, OFF_STEP_HOURS, ON_STEP_HOURS, SIGN_NIGHT_BASE, SIGN_NIGHT_STRIDE, UNTIL_DAWN,
 } from "./hours.js";
 import { MAX_LAMPS, type LampList } from "./lampLight.js";
+import { BULB_SEED, POOL_DEPTH_UNIT, WASH_SEED } from "./hours.js";
 import { GLOW_STEPS, HEIGHT_PER_UNIT, KIND_PER_UNIT, SEED_STEPS, SURFACE_PACKED_BYTES, TINT_ONE } from "./surfacePack.js";
 import { KNOCK_OVER, KNOCK_UNDER, PAINT_RANKS } from "./paint.js";
 import type { MaterialPlugin, Texture2DArray } from "@babylonjs/lite";
@@ -244,7 +245,8 @@ function wearSlot(amountExpr: string, kindExpr: string, low: boolean, n: string)
  * a blind too fine to see is one evenly shaded panel and does not flicker as the player walks.
  */
 const BLIND_CODE = [
-  "if(tsLayer<0&&tsWearV.z>0.5){",
+  // Not a pool of light's sheet (`POOL_SEED`), whose float 10 is its unit's hours.
+  "if(tsLayer<0&&tsWearV.z>0.5&&tsSurf.z<9.5){",
   "let bpp=tsWearV.z*0.001;let by=input.worldPos.y/bpp;let bw=max(fwidth(by),0.0001);",
   "let ba=by-bw*0.5;let bb=by+bw*0.5;",
   "let bf=floor(bb)*0.62+min(fract(bb),0.62)-floor(ba)*0.62-min(fract(ba),0.62);",
@@ -278,6 +280,9 @@ export const ROOM_LIGHT_CODE = roomLightSource.replace(/\/\*[\s\S]*?\*\//g, "").
 export const DARK_WINDOWS_CODE = darkWindowsSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__NEVER_CODE__", f(NEVER_CODE)).replace("__TINT__", TOWN_TINT_VARYING).replace(/\s*\n\s*/g, "").trim();
 export const WINDOW_LIGHT_CODE = windowLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX)).replace(/\s*\n\s*/g, "").trim();
 
+/** The amber a warm lit window is pushed to in the dark (a pale warm white reads cream once the night's grade has it): times its own colour, by how warm it is. */
+export const WINDOW_AMBER: readonly [number, number, number] = [1.3, 0.85, 0.5];
+
 /** What a film asks of the lit windows: their light's colour (linear rgb) and its gain; none in play (`townWindowLight` stays `(0,0,0,0)`, and the branch is off). */
 export type WindowLight = {
   colour: readonly [number, number, number];
@@ -303,36 +308,109 @@ export function otherLightUniform(w: WindowLight | undefined): [number, number, 
 }
 
 /**
+ * **A room's night gain.** A glow is shown at about 0.86 of its colour at night against 1 or more by day (`look.ts`, `litGainAt` against the grade's exposure), so a room whose lights are as bright
+ * as the day's reads dim from the street at night: the room of a unit that is open takes its glow `1 + ROOM_NIGHT_GAIN` times as bright in the dark, by how dark it is (`material.townDay`), and a
+ * shut room none of it (its share is 0). But the gain keeps the bake's depth and does not flatten it: the baked light is first raised to `ROOM_CONTRAST` about `ROOM_REF` (the bright floor under a
+ * pendant rises, the dim corner beside it falls), and the fill below is for what the bake leaves unlit. Set by eye and by measure (the bar of the downtown's front street from 3 m, at 22:00: in each
+ * lit glass box the 90th percentile of luminance is 2 times the 10th or more, the mean 95 or more, red over blue 1.25 or more).
+ */
+export const ROOM_NIGHT_GAIN = 5.0;
+/** The power an open room's baked light is raised to in the dark, so that the bake's own depth is kept when the gain lifts it: 1 leaves it as it was. */
+export const ROOM_CONTRAST = 3.6;
+/** The tint the power leaves as it is (a surface at it keeps its light; brighter ones rise and dimmer ones fall) and the most it raises one to. */
+export const ROOM_REF = 0.3;
+export const ROOM_PEAK = 2.0;
+/** The amber an open room's light takes in the dark, beside the colour its bake gave it (the bake's pale lights read pink and cold once the night's grade has them): its luminance is the gain's. */
+export const ROOM_AMBER: readonly [number, number, number] = [2.0, 0.72, 0.16];
+/** The warm fill a surface of an open room has in the dark where the bake leaves it unlit, in glow units (the light of the room's other lamps and the bounce of its walls that the bake's few lights miss), times how open the unit is. */
+export const ROOM_FILL: readonly [number, number, number] = [0.28, 0.112, 0.028];
+/** How much of the fill a surface the bake lights gives up (all of it, 1, where the bake's light is a tenth of a glow or more): the lit places keep their own depth and only the dark ones are filled. */
+export const ROOM_FILL_YIELD = 1.0;
+/** The fill is not flat: it is light and shade of the room's own, a soft mottle over a metre or so, `ROOM_MOTTLE[0]` of it at the darkest and that plus `ROOM_MOTTLE[1]` at the brightest (the mean is about 1), so that a wall the bake leaves unlit has depth and not a flat tone. */
+export const ROOM_MOTTLE: readonly [number, number] = [0.05, 1.9];
+
+/** The glow's multiplier on a room's surfaces, as the shader works it out: the unit's share (0 shut to 1 open) times the night's gain by how much of the day there is (`townDay`, 1 by day). */
+export function roomGlowGain(share: number, day: number): number {
+  return share * (1 + ROOM_NIGHT_GAIN * (1 - day));
+}
+
+/**
+ * The statements that leave `nsh` (0 to 1: how lit a night code is at the hour) for the night code the expression `code` holds: `nightShare` of `hours.ts`, from the same constants. A
+ * lamp's lens, a lit window and a festoon's bulb are decoded by it.
+ */
+export function nightShareCode(code: string): string {
+  return [
+    `let nk=${code}-${f(NIGHT_BASE)};let non=floor(nk/${f(OFF_STEPS)});let noff=nk-non*${f(OFF_STEPS)};let nh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
+    `let nt=select(nh+${f(HOURS_PER_DAY)},nh,nh>=12.0);`,
+    `let non_t=${f(DUSK_HOUR - NIGHT_LEAD_HOURS)}+non*${f(ON_STEP_HOURS)};`,
+    `let noff_t=select(${f(OFF_FIRST_HOUR)}+noff*${f(OFF_STEP_HOURS)},${f(DAWN_HOUR + HOURS_PER_DAY)},noff>${f(UNTIL_DAWN - 0.5)});`,
+    `let nin=(nt>=non_t)&&(nt<noff_t);let nd=min(abs(nt-non_t),abs(nt-noff_t));`,
+    `let nsh=clamp(0.5+select(-nd,nd,nin)/${f(2 * NIGHT_FADE_HOURS)},0.0,1.0)*select(0.0,1.0,noff_t>non_t);`,
+  ].join("");
+}
+
+/**
+ * **A lit board.** A fascia or a blade of an open unit is lit as if by gooseneck lamps over it: not its colour glowing (a dark ground times a glow is dark), but a warm light times the board's own
+ * albedo (the ground and the lettering as the atlas paints them, with the few percent that black paint still returns), strongest along the top and falling to the foot of the board by `BOARD_FALL`
+ * (the vertex's `t`, 0 at the top edge to 1 at the foot, `MeshBuilder.polyUv`). Added as a glow, so the night's grade keeps it as bright as it is. The gain is low enough that a board keeps its own paint
+ * (a red ground stays red and a dark one dark, with the lettering light against it: ground 150 or under in luminance, the lettering 1.6 times it either way round) and does not clip to a pale slab.
+ */
+export const BOARD_COLOUR: readonly [number, number, number] = [1, 0.74, 0.42];
+export const BOARD_GAIN = 1.5;
+export const BOARD_FALL = 0.6;
+export const BOARD_FLOOR = 0.035;
+/** What a shut unit's sign hands back to the scene at night (of the glow it has by day): next to nothing, so a shut neon or board is dark glass and paint and never a dim light. */
+export const SIGN_SHUT_NIGHT = 0.05;
+
+/**
+ * The share a unit's hours code `code` (an expression) gives at the hour: the arithmetic of `openShare`, as WGSL statements that leave `hsh` (the distance to the nearer edge of the hours,
+ * which side of it the hour is on, a ramp over `FADE_HOURS` either side). Code `ALWAYS_CODE` is always 1.
+ */
+function hoursShareCode(code: string): string {
+  return [
+    `var hsh=1.0;if(${code}<${f(ALWAYS_CODE - 0.5)}){`,
+    `let hk=${code}-${f(CODE_BASE)};let ho=floor(hk/${f(CODE_STRIDE)});let hz=hk-ho*${f(CODE_STRIDE)};let hh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
+    "let hin=select((hh>=ho)||(hh<hz),(hh>=ho)&&(hh<hz),ho<hz);",
+    `let h1=abs(hh-ho);let h2=abs(hh-hz);let hd=min(min(h1,${f(HOURS_PER_DAY)}-h1),min(h2,${f(HOURS_PER_DAY)}-h2));`,
+    `hsh=clamp(0.5+select(-hd,hd,hin)/${f(2 * FADE_HOURS)},0.0,1.0);}`,
+  ].join("");
+}
+
+/**
  * A room's hours (`hours.ts`): a layered vertex whose spare float 10 is over a half carries its unit's hours code. The glow is kept by how
- * open the unit is at the hour, and the rest of it is lit by the scene (`SHUT_LIGHT`) (`material.townHour`): the arithmetic of `openShare`, written from `hours.ts`'s own constants (the distance to the
- * nearer edge of the hours, which side of it the hour is on, a ramp over `FADE_HOURS` either side). Code `ALWAYS_CODE` is never shut.
+ * open the unit is at the hour, and the rest of it is lit by the scene (`SHUT_LIGHT`) (`material.townHour`): the arithmetic of `openShare`, written from `hours.ts`'s own constants.
+ * A room's glow is also lifted at night (`ROOM_NIGHT_GAIN`). A lit sign's (`sign`: the flat vertices of the sign layer) has a band of its own above the night codes
+ * (`SIGN_NIGHT_BASE`): the unit's hours, in the dark alone, and by day the face is the unlit sign it always was (what is handed back to the scene is all of it, not `SHUT_LIGHT`'s share).
  */
 export function hoursCodeFor(sign: boolean): string {
+  const z = sign ? "hzc" : "tsWearV.z";
   return [
-  `if(${sign ? "" : "tsLayer>=0&&"}tsWearV.z>0.5){`,
-  // A night code (a lamp's lens, a lit window, a porch light): `nightShare` of `hours.ts`. With the share at 0 the surface is what the scene lights, with
-  // none of its own glow; a lens (a glow of 1 or more) is then dull grey glass, its colour kept for the night.
-  `if(tsWearV.z>${f(NIGHT_BASE - 0.5)}){`,
-  `let nk=tsWearV.z-${f(NIGHT_BASE)};let non=floor(nk/${f(OFF_STEPS)});let noff=nk-non*${f(OFF_STEPS)};let nh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
-  `let nt=select(nh+${f(HOURS_PER_DAY)},nh,nh>=12.0);`,
-  `let non_t=${f(DUSK_HOUR - NIGHT_LEAD_HOURS)}+non*${f(ON_STEP_HOURS)};`,
-  `let noff_t=select(${f(OFF_FIRST_HOUR)}+noff*${f(OFF_STEP_HOURS)},${f(DAWN_HOUR + HOURS_PER_DAY)},noff>${f(UNTIL_DAWN - 0.5)});`,
-  `let nin=(nt>=non_t)&&(nt<noff_t);let nd=min(abs(nt-non_t),abs(nt-noff_t));`,
-  `let nsh=clamp(0.5+select(-nd,nd,nin)/${f(2 * NIGHT_FADE_HOURS)},0.0,1.0)*select(0.0,1.0,noff_t>non_t);`,
-  "let nown=townGlowC;townGlowC=nown*nsh;",
-  WINDOW_LIGHT_CODE,
-  "let nbase=nown/max(tsSurf.w,1.0);",
-  "let ndull=mix(nbase,vec3<f32>(dot(nbase,vec3<f32>(0.2126,0.7152,0.0722))*0.6),step(1.0,tsSurf.w));",
-  "baseColor=baseColor+ndull*(1.0-nsh);",
-  "}else{",
-  `var hsh=1.0;if(tsWearV.z<${f(ALWAYS_CODE - 0.5)}){`,
-  `let hk=tsWearV.z-${f(CODE_BASE)};let ho=floor(hk/${f(CODE_STRIDE)});let hz=hk-ho*${f(CODE_STRIDE)};let hh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
-  "let hin=select((hh>=ho)||(hh<hz),(hh>=ho)&&(hh<hz),ho<hz);",
-  `let h1=abs(hh-ho);let h2=abs(hh-hz);let hd=min(min(h1,${f(HOURS_PER_DAY)}-h1),min(h2,${f(HOURS_PER_DAY)}-h2));`,
-  `hsh=clamp(0.5+select(-hd,hd,hin)/${f(2 * FADE_HOURS)},0.0,1.0);}`,
-  `let hown=townGlowC;townGlowC=hown*hsh;${sign ? "" : ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);}`,
-  "}",
-].join("");
+    `if(${sign ? "" : "tsLayer>=0&&"}tsWearV.z>0.5){`,
+    ...(sign ? [`var hzc=tsWearV.z;var hgate=1.0;var hband=0.0;if(hzc>${f(SIGN_NIGHT_BASE - 0.5)}){hzc=(hzc-${f(SIGN_NIGHT_BASE)})*${f(1 / SIGN_NIGHT_STRIDE)};hgate=1.0-material.townDay;hband=1.0;}`] : []),
+    // A night code (a lamp's lens, a lit window, a porch light): `nightShare` of `hours.ts`. With the share at 0 the surface is what the scene lights, with
+    // none of its own glow; a lens (a glow of 1 or more) is then dull grey glass, its colour kept for the night.
+    `if(${z}>${f(NIGHT_BASE - 0.5)}){`,
+    nightShareCode(z),
+    "let nown=townGlowC;townGlowC=nown*nsh;",
+    // A lit window (a glow of `WINDOW_GLOW_MAX` or less) that is warm is pushed to amber (`WINDOW_AMBER`) by how warm it is; a cool one (a television's blue, a cool white) is left as it is.
+    `if(tsSurf.w>0.001&&tsSurf.w<=${f(WINDOW_GLOW_MAX)}){let wwm=clamp((townGlowC.r-townGlowC.b)/(townGlowC.r+townGlowC.b+0.001)*3.0,0.0,1.0);townGlowC=townGlowC*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${WINDOW_AMBER.map(f).join(",")}),wwm);}`,
+    WINDOW_LIGHT_CODE,
+    "let nbase=nown/max(tsSurf.w,1.0);",
+    "let ndull=mix(nbase,vec3<f32>(dot(nbase,vec3<f32>(0.2126,0.7152,0.0722))*0.6),step(1.0,tsSurf.w));",
+    "baseColor=baseColor+ndull*(1.0-nsh);",
+    "}else{",
+    hoursShareCode(z),
+    ...(sign
+      ? [
+          // A board in the night band, or a lit box sign (a glow of 0.9 to 1.5) in the dark, is lit by lamps over it (not a tube: those are 2.1): the board's albedo times a warm light that is strongest along its top.
+          `hsh=hsh*hgate;let hown=townGlowC;let hboard=select(0.0,1.0,(hband>0.5||(tsSurf.w>0.9&&material.townDay<0.5))&&tsSurf.w<1.5);`,
+          `townGlowC=mix(hown,(tsBase0+vec3<f32>(${f(BOARD_FLOOR)}))*vec3<f32>(${BOARD_COLOUR.map(f).join(",")})*(${f(BOARD_GAIN)}*(1.0-${f(BOARD_FALL)}*clamp(tsWearV.x,0.0,1.0))),hboard)*hsh;`,
+          `baseColor=baseColor+hown*mix(vec3<f32>(${f(SIGN_SHUT_NIGHT)}),vec3<f32>(1.0,1.0,1.0),material.townDay)*(1.0-hsh);`,
+        ]
+      : [`let hown=townGlowC;let hcon=mix(hown,min(vec3<f32>(${f(ROOM_PEAK)}),${f(ROOM_REF)}*pow(max(hown,vec3<f32>(0.0))/${f(ROOM_REF)},vec3<f32>(${f(ROOM_CONTRAST)}))),1.0-material.townDay);townGlowC=hcon*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay))*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${ROOM_AMBER.map(f).join(",")}),1.0-material.townDay)+vec3<f32>(${ROOM_FILL.map(f).join(",")})*(hsh*(1.0-material.townDay)*step(0.001,tsSurf.w)*(1.0-${f(ROOM_FILL_YIELD)}*smoothstep(0.004,0.1,dot(hown,vec3<f32>(0.2126,0.7152,0.0722))))*(${f(ROOM_MOTTLE[0])}+${f(ROOM_MOTTLE[1])}*smoothstep(0.3,0.7,townValue(input.worldPos.xyz*vec3<f32>(0.75,1.1,0.75)))));${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
+    "}",
+    "}",
+  ].join("");
 }
 
 /** The hours decode of the layered surfaces (a lit sign's, on the flat vertices of the sign layer, is `hoursCodeFor(true)`). */
@@ -348,19 +426,95 @@ export const HOURS_CODE = hoursCodeFor(false);
 export const LAMP_FULL = 0.25;
 export const LAMP_GAIN = 1.2;
 export const LAMP_WRAP = 0.3;
+/**
+ * **The pool under a lamp.** The lamps' light on the ground is each lamp's range-long fall-off times the ground's own colour, and the street's ground is dark (asphalt returns about a tenth of what falls on it) while the
+ * lamps of a street overlap (a pole every 40 m, a quay lamp every 33 m, each throwing 22 to 24 m from 9 or 10 m up), so what they gave a roadway was an even, faint lift with no pool under any lamp: a lit pole read as a
+ * head and no light. A lamp over the ground also throws a pool of its own, on ground that faces up and lies under it: `LAMP_POOL_REACH` of its range out from its foot (9.6 m for a street lamp), full under it and gone smoothly
+ * at the edge, in its colour and strength, and on the ground's colour lifted by `LAMP_POOL_LIFT` (a pool on dark asphalt is still a pool). Added to the same glow, so the night's grade keeps it, and only for the lamps in the
+ * list, in range.
+ */
+export const LAMP_POOL_REACH = 0.4;
+export const LAMP_POOL_LIFT = 0.16;
+export const LAMP_POOL_GAIN = 2;
+/** How much of a lamp's pool lies `horizontal` metres from its foot, 0 to 1: the shader's own arithmetic. */
+export function lampPoolShare(horizontal: number, range: number): number {
+  const reach = range * LAMP_POOL_REACH;
+  if (!(horizontal < reach)) return 0;
+  const t = 1 - horizontal / reach;
+  return t * t * (3 - 2 * t);
+}
+/**
+ * **What a lamp on a pole does on a wall.** A street lamp hangs 9 to 12 m up and throws down: it lights the ground under it and the wall near it and low, and what it gives a wall falls off along the street and up the wall.
+ * The range-long fall-off alone lit both walls of a cross street to their tops for 40 m, brighter than the same brick in shade at noon. A lamp that is on a pole (`LAMP_POLE_FROM` to `LAMP_POLE_TO` m of range, which are the
+ * street, quay and pier lamps, the yards' posts and the harbour's lights, and not a porch light, a float's or a cabin's) throws a downward lobe: on a surface that does not face up, its term is multiplied by the
+ * share of the way down from the horizontal that the surface lies from the lens (`ld.y` over the distance), to the power `LAMP_DOWN_POWER`, times `LAMP_WALL_GAIN`. A wall at the lamp's own height or above it is lit by nothing, and the ground, which
+ * faces up, takes no lobe at all (the share is blended by `1 - N.y`), so what the ground gets is as it was (`lampDownShare` is the pure form).
+ */
+export const LAMP_DOWN_POWER = 5;
+/** What the lobe is multiplied by on a wall (1 on the ground): a lamp lights the lower wall near it only faintly (the unlit wall's own night level is already about half its noon shade). */
+export const LAMP_WALL_GAIN = 0.25;
+export const LAMP_POLE_FROM = 10;
+export const LAMP_POLE_TO = 16;
+/** The shader's smoothstep, pure. */
+const smoothstep01 = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** The range-long fall-off of a lamp's light at `distance` m: full to `LAMP_FULL` of the range, then smooth to nothing at it. */
+export function lampFall(distance: number, range: number): number {
+  return 1 - smoothstep01(range * LAMP_FULL, range, distance);
+}
+/** How much a surface whose normal makes `facing` (the cosine of the angle to the direction to the lamp, -1 to 1) takes of a lamp: the soft wrap, squared. */
+export function lampWrapShare(facing: number): number {
+  const w = Math.min(1, Math.max(0, (facing + LAMP_WRAP) / (1 + LAMP_WRAP)));
+  return w * w;
+}
+/**
+ * The lobe of a lamp on a pole, 0 to 1, for a surface `elevation` below the lens (the sine of its angle under the horizontal, `ld.y / distance`, 0 where level or above and 1 straight below) whose normal's
+ * height is `normalY`, for a lamp of `range` m: 1 for the ground (`normalY` 1) and for a lamp that is not on a pole.
+ */
+export function lampDownShare(elevation: number, normalY: number, range: number): number {
+  const pole = smoothstep01(LAMP_POLE_FROM, LAMP_POLE_TO, range);
+  const wall = 1 - Math.min(1, Math.max(0, normalY));
+  const e = Math.min(1, Math.max(0, elevation));
+  return 1 + ((e ** LAMP_DOWN_POWER) * LAMP_WALL_GAIN - 1) * pole * wall;
+}
+/**
+ * **A pale ground under a lamp is lit and not blown.** The ground's lamp light is its own colour times the lamps' (and the pool lifts a dark ground by `LAMP_POOL_LIFT`), so asphalt gets a pool and a pale concrete apron, five times as
+ * bright a colour, got five times the light and went white under the quay's lamps. The ground's lamp light is a soft shoulder in luminance, which the colour is scaled by (the lamp's hue is kept): the identity up to
+ * `LAMP_SHOULDER_KNEE` (what a roadway's pool reaches), then bending to an asymptote `LAMP_SHOULDER_SPAN` above it. On a surface that faces up only (blended by `N.y`); a wall takes none.
+ */
+export const LAMP_SHOULDER_KNEE = 0.28;
+export const LAMP_SHOULDER_SPAN = 0.16;
+export function lampGroundShoulder(luminance: number): number {
+  if (luminance <= LAMP_SHOULDER_KNEE) return luminance;
+  const over = luminance - LAMP_SHOULDER_KNEE;
+  return LAMP_SHOULDER_KNEE + over / (1 + over / LAMP_SHOULDER_SPAN);
+}
 export const LAMP_CODE = [
   "if(material.townLamps>0.5&&tsLayer>=0){",
   `var tsLP:array<vec4<f32>,${MAX_LAMPS}>;var tsLC:array<vec4<f32>,${MAX_LAMPS}>;`,
   ...Array.from({ length: MAX_LAMPS }, (_, i) => `tsLP[${i}]=material.lampP${i};tsLC[${i}]=material.lampC${i};`),
-  "var tsLamp=vec3<f32>(0.0);",
+  "var tsLamp=vec3<f32>(0.0);var tsPool=vec3<f32>(0.0);",
+  `let tsLwall=1.0-clamp(N.y,0.0,1.0);`,
   "for(var li:i32=0;li<i32(material.townLamps+0.5);li=li+1){",
   "let lp=tsLP[li];let lc=tsLC[li];let ld=lp.xyz-input.worldPos;let lr=length(ld);",
   "if(lr<lp.w){",
   `let lq=clamp((lr-lp.w*${f(LAMP_FULL)})/(lp.w*${f(1 - LAMP_FULL)}),0.0,1.0);let lf=1.0-lq*lq*(3.0-2.0*lq);`,
   `let lw=clamp((dot(N,ld/max(lr,0.001))+${f(LAMP_WRAP)})/${f(1 + LAMP_WRAP)},0.0,1.0);`,
-  `tsLamp=tsLamp+lc.rgb*(lc.w*lf*lw*lw);}`,
+  // A lamp on a pole throws down: a wall is lit by the share of the way down it lies from the lens, to a power; the ground is not touched.
+  `let lpt=clamp((lp.w-${f(LAMP_POLE_FROM)})/${f(LAMP_POLE_TO - LAMP_POLE_FROM)},0.0,1.0);let tsLelev=clamp(ld.y/max(lr,0.001),0.0,1.0);`,
+  `let tsLdown=1.0+(pow(max(tsLelev,0.0001),${f(LAMP_DOWN_POWER)})*${f(LAMP_WALL_GAIN)}-1.0)*(lpt*lpt*(3.0-2.0*lpt))*tsLwall;`,
+  `tsLamp=tsLamp+lc.rgb*(lc.w*lf*lw*lw*tsLdown);`,
+  // The pool: on ground that faces up, under a lamp that hangs over it, out from its foot by a share of its range.
+  `let lh=length(ld.xz);let lpr=lp.w*${f(LAMP_POOL_REACH)};`,
+  `if(lh<lpr&&ld.y>0.5){let lt=1.0-lh/lpr;tsPool=tsPool+lc.rgb*(lc.w*lt*lt*(3.0-2.0*lt)*clamp(N.y,0.0,1.0));}}`,
   "}",
-  `townGlowC=townGlowC+tsBase0*tsLamp*${f(LAMP_GAIN)};`,
+  // The ground's lamp light takes a soft shoulder in luminance, its hue kept; a wall takes none.
+  `var tsLgl=tsBase0*tsLamp*${f(LAMP_GAIN)}+(tsBase0+vec3<f32>(${f(LAMP_POOL_LIFT)}))*tsPool*${f(LAMP_POOL_GAIN)};`,
+  `let tsLgn=max(dot(tsLgl,vec3<f32>(0.2126,0.7152,0.0722)),0.00001);let tsLov=max(tsLgn-${f(LAMP_SHOULDER_KNEE)},0.0);`,
+  `tsLgl=tsLgl*mix(1.0,(tsLgn-tsLov+tsLov/(1.0+tsLov/${f(LAMP_SHOULDER_SPAN)}))/tsLgn,clamp(N.y,0.0,1.0));`,
+  "townGlowC=townGlowC+tsLgl;",
   "}",
 ].join("");
 
@@ -437,6 +591,27 @@ export const ROOM_NIGHT_CODE = [
   "}",
 ].join("");
 
+/**
+ * **No black holes in the road at night.** Oil, a patch of new asphalt, a puddle, a manhole's cover, a crack's seam and the dark under a car are darker marks laid on the roadway, each by day as dark as its cause makes
+ * it (a soaked patch of the mud layer at 0.32 returns about a fortieth of what falls on it where the road returns a tenth). At night the road is lit by a faint moon and the lamps, and a mark a tenth of the road's own
+ * brightness is a hole: nothing in the dark is that black but what is not there. So the flat ground's colour, in the dark, is lifted to `NIGHT_GROUND_FLOOR` in luminance (0.7 of the roadway's own mean, 0.125), on marks only (a vertex of a rank over the base: `tsWearV.w`, the depth rank of `RANK_CODE`: the roadway's own tiles are rank 0 and keep their dark, so the street does not go flat), by the
+ * colour's own hue and by how dark it is (`material.townDay`, 1 by day: nothing changes then), with a limit on the gain so that a black is not given a hue it has not. Marks stay the darker for it, and no more than a
+ * shade. The pure form is `nightGroundColour`.
+ */
+export const NIGHT_GROUND_FLOOR = 0.09;
+export const NIGHT_GROUND_GAIN_MAX = 12;
+export function nightGroundColour(rgb: readonly [number, number, number], day: number): [number, number, number] {
+  const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  const floor = NIGHT_GROUND_FLOOR * (1 - day);
+  if (!(lum < floor)) return [rgb[0], rgb[1], rgb[2]];
+  const k = Math.min(floor / Math.max(lum, 0.002), NIGHT_GROUND_GAIN_MAX);
+  return [rgb[0] * k, rgb[1] * k, rgb[2] * k];
+}
+const NIGHT_GROUND_CODE = `{let ngl=dot(baseColor,vec3<f32>(0.2126,0.7152,0.0722));let ngf=${f(NIGHT_GROUND_FLOOR)}*(1.0-material.townDay);if(tsWearV.w>0.5&&ngl<ngf){baseColor=baseColor*min(ngf/max(ngl,0.002),${f(NIGHT_GROUND_GAIN_MAX)});}}`;
+
+/** The greatest tint a painted-siding wall has in the dark (a paint's own is 0.5 at the whitest, and the day keeps the station's lift of 1.95: at 1.15 its wall read 67 levels in the picture against 40 to 44 for a white house's; at 0.6 it reads as a white house's). */
+export const NIGHT_PAINT_LIFT = 0.5;
+
 /** The WGSL at `CUSTOM_FRAGMENT_UPDATE_DIFFUSE`: the surface, as the header says. */
 export function townSurfaceCode(low: boolean, sign = false, ranked = false, set: LayerSet = TOWN_SET, night = set !== TOWN_SET): string {
   return [
@@ -452,6 +627,8 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     "var tsN=vec2<f32>(tsData.x*2.0-1.0,tsData.y*2.0-1.0);",
     "var tsRough=tsData.z;var tsAo=clamp(tsData.w*2.0-1.0,0.0,1.0);",
     `var tsRgb=input.${TOWN_TINT_VARYING}.rgb*tsCol;`,
+    // A tint over 1 on the painted-siding layer (the Coast Guard's station, white clapboard lifted by its tint so that it does not read blue-grey in the day's shade) is held to `NIGHT_PAINT_LIFT` in the dark: the lift answers the day's cold shade and at night it made the wall the brightest in the picture.
+    ...(set === TOWN_SET ? [`if(tsLayer==${layerIndex("siding_painted")}){tsRgb=min(input.${TOWN_TINT_VARYING}.rgb,vec3<f32>(mix(${f(NIGHT_PAINT_LIFT)},99.0,material.townDay)))*tsCol;}`] : []),
     "var tsWm=0.0;",
     wearSlot("tsSurf.y", "tsSurf.z", low, "1"),
     wearSlot("tsWearV.x", "tsWearV.y", low, "2"),
@@ -463,6 +640,8 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     "N=normalize(tsT*tsInv*tsN.x+tsB*tsInv*tsN.y+N*tsNz);",
     `baseColor=tsRgb*mix(1.0,tsAo,${f(AO_STRENGTH)});`,
     "roughness=clamp(tsRough,0.05,1.0);",
+    // The flat ground's dark marks are not black holes at night.
+    ...(ranked ? [NIGHT_GROUND_CODE] : []),
     // Bare metal is metal: sheet that is not rusted or painted over shines as the conductor it is, and the wear takes it away.
     ...(set.metal.length === 0 ? [] : [`if(${set.metal.map((i) => `tsLayer==${i}`).join("||")}){metallic=${f(METAL_AMOUNT)}*(1.0-clamp(tsWm*1.6,0.0,1.0));}`]),
     "}",
@@ -507,6 +686,9 @@ export const GLASS_FILM: readonly [number, number, number] = [0.032, 0.038, 0.04
  * The result is the glass's colour and its alpha, which the blend lays over the room: `townGlassC` is the colour as it is (not premultiplied),
  * `townGlassA` how much of the picture it covers. The low tier skips the street's variation and the grime's streaks.
  */
+/** How much of its film a pane keeps in the dark, 0 to 1 (1 by day: the day is as it was). */
+export const GLASS_NIGHT_FILM = 0.35;
+
 /**
  * A chain-link fence's mesh (`fenceGeometry.ts`, a sheet of seed `CHAIN_SEED`): two families of diagonal wires, `CHAIN_GAP` metres apart square
  * to their run and `CHAIN_WIRE` thick, from the sheet's own UV in metres (along the fence, and up). Each wire is filtered by the pixel's own width
@@ -611,6 +793,98 @@ function contactFormCode(): string {
 /** The mean of the air's far colour at an overcast noon, which the pane's reflected sky was authored at: the reflection is the sky's brightness over this. */
 export const NOON_SKY = 0.5;
 
+/**
+ * Three kinds of lit sheet, blended over what they lie on, each black with its light's colour (the sheet's tint) added as a glow and an alpha of the same falloff; each carries its hours in the float a pane
+ * keeps its tilt in, and is lit in the dark alone:
+ *
+ * - **A shop's pool of light on its sidewalk** (`poolLight.ts`, the shade layer, seed `POOL_SEED`): the unit's hours, and a falloff from the glass out over the sidewalk and past the curb (the sheet's UV: across it, 0 to 1, and out from the wall, 0 to 1): flat across the front's glass, soft to nothing at the sides and out.
+ * - **A wash of light on the wall over an open front** (`poolLight.ts`, the glass layer, seed `WASH_SEED`): the same, up the wall (UV: across 0 to 1, up 0 to 1 from where the lamps hang), brightest low and gone at the top.
+ * - **A festoon's bulb** (`festoonGeometry.ts`, the glass layer, seed `BULB_SEED`): a night code, a round soft disc that the vertex stage turns to face the eye (`BILLBOARD_VERTEX`): a small bright core and a halo.
+ */
+export const POOL_ALPHA = 0.3;
+export const POOL_GAIN = 1.5;
+export const POOL_FALLOFF = 2.3;
+/** The share of a pool's width, from its middle, over which it is as bright as at the glass. */
+export const POOL_PLATEAU = 0.3;
+/** How far out from the glass a pool is as bright as at the glass, metres: the pavement from 0.3 to 2 m out lies within a fifth of one level (the fall from the glass began at the wall and left the first metre 1.35 times the level at 1.5 to 2 m). */
+export const POOL_NEAR = 1.3;
+/**
+ * The pool's change over its first metre from the wall, a share of its light at the wall falling by the square to nothing `POOL_FOOT_REACH` metres out (the sheet's size float carries its depth in
+ * units of `POOL_DEPTH_UNIT` metres). The dark at a wall's foot (`footShade.ts`: 0.88 whole for 12 cm, gone at about 1.1 m) is laid over the pool in the same layer and dims the pavement from 0.3 to 0.6 m out to
+ * half of what lies 2 m out; the pool's own light is lifted by up to `POOL_FOOT` at the wall to answer it (the pool itself is flat out to `POOL_NEAR`, so nothing else raises that stretch), which keeps the pavement from
+ * 0.3 to 1 m out at 0.7 or more of its level at 1.5 to 2 m, its highest value in the first metre within 1.2 times that level, and the dark's core (the first 12 cm) under 0.8 of the level at 0.5 m: a dark line at a
+ * lit shopfront's foot is wanted.
+ */
+export const POOL_FOOT = 2.2;
+export const POOL_FOOT_REACH = 1.1;
+export const WASH_ALPHA = 0.4;
+export const WASH_GAIN = 1.3;
+export const WASH_FALLOFF = 1.2;
+/** A bulb's core radius and its halo's least radius, metres, and the halo's share of the distance to the eye (the halo is as wide at 200 m as 0.9 m). */
+export const BULB_CORE = 0.045;
+export const BULB_HALO = 0.3;
+export const BULB_HALO_PER_METRE = 0.0045;
+/** A bulb's core and its halo, linear: warm white (about 2700 K) and the amber round it. */
+export const BULB_CORE_COLOUR: readonly [number, number, number] = [1, 0.76, 0.42];
+export const BULB_HALO_COLOUR: readonly [number, number, number] = [1, 0.55, 0.2];
+const BULB_CORE_GAIN = 1.9;
+const BULB_HALO_GAIN = 0.9;
+
+/**
+ * A festoon's bulb (`BULB_SEED`) is four corners at one point, and the vertex stage unfolds them into a square that faces the eye, `BULB_HALO` metres from its middle to its edge, or `BULB_HALO_PER_METRE`
+ * of the distance to the eye where that is more (a bulb is a bright point at 200 m and wants a halo a few pixels wide): the same translation of the world matrix as a wire's.
+ */
+export const BILLBOARD_VERTEX = `if(townSurface.z>${f(BULB_SEED - 0.5)}&&townSurface.z<${f(BULB_SEED + 0.5)}){let bw0=(finalWorld*vec4<f32>(position,1.0)).xyz;let bs0=max(${f(BULB_HALO)},${BULB_HALO_PER_METRE}*length(bw0-scene.vEyePosition.xyz));let bq0=uv*2.0-vec2<f32>(1.0,1.0);finalWorld[3]=vec4<f32>(finalWorld[3].xyz+(vec3<f32>(scene.view[0][0],scene.view[1][0],scene.view[2][0])*bq0.x+vec3<f32>(scene.view[0][1],scene.view[1][1],scene.view[2][1])*bq0.y)*bs0,finalWorld[3].w);}`;
+/**
+ * The pure form of a pool's light at a place of its sheet: `across` from its middle (-1 to 1: the sheet's u*2-1), `out` metres from the glass, a sheet `depth` metres deep: the share of the pool's strength (1 over the plateau and the
+ * first `POOL_NEAR` metres out, falling smoothly to nothing at the sides and the far end), times the lift at the wall (`POOL_FOOT`). The pixel's grain and the hours are left out.
+ */
+export function poolShare(across: number, out: number, depth: number): number {
+  const ss = (x: number): number => {
+    const t = Math.min(1, Math.max(0, x));
+    return t * t * (3 - 2 * t);
+  };
+  const pra = Math.min(1, Math.max(0, (Math.abs(across) - POOL_PLATEAU) / (1 - POOL_PLATEAU)));
+  const pry = Math.min(1, Math.max(0, Math.max(out - POOL_NEAR, 0) / Math.max(depth - POOL_NEAR, 0.5)));
+  const pf = 1 + POOL_FOOT * Math.pow(1 - Math.min(1, Math.max(0, out / POOL_FOOT_REACH)), 2);
+  return Math.pow(1 - ss(pry), POOL_FALLOFF) * (1 - ss(pra)) * pf;
+}
+
+function poolCode(): string {
+  return [
+    hoursShareCode(`input.${TOWN_WEAR_VARYING}.z`),
+    "let pq=vec2<f32>(input.uv.x*2.0-1.0,input.uv.y);",
+    // The pool's depth in metres (the sheet's size float), and how far out from the glass a pixel is. Across: full over the plateau, then a smooth fall to nothing at the sheet's side, `POOL_SIDE` of the half width wide at least; out: full over the first `POOL_NEAR` metres (the pavement before the glass is as lit at 0.3 to 1 m as at 2 m), then a fall to nothing at the far end.
+    `let pdm=input.${TOWN_WEAR_VARYING}.x*${f(POOL_DEPTH_UNIT)};let pym=pdm*pq.y;`,
+    `let pra=clamp(max(abs(pq.x)-${f(POOL_PLATEAU)},0.0)/${f(1 - POOL_PLATEAU)},0.0,1.0);let pry=clamp(max(pym-${f(POOL_NEAR)},0.0)/max(pdm-${f(POOL_NEAR)},0.5),0.0,1.0);`,
+    `let pk=pow(1.0-smoothstep(0.0,1.0,pry),${f(POOL_FALLOFF)})*(1.0-smoothstep(0.0,1.0,pra))*hsh*(1.0-material.townDay)*(0.93+0.14*townValue(vec3<f32>(input.worldPos.x*16.0,0.0,input.worldPos.z*16.0)));`,
+    `let pf=1.0+${f(POOL_FOOT)}*pow(1.0-clamp(pym/${f(POOL_FOOT_REACH)},0.0,1.0),2.0);`,
+    `townGlowC=input.${TOWN_TINT_VARYING}.rgb*(pk*${f(POOL_GAIN)}*pf);townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=pk*${f(POOL_ALPHA)};`,
+  ].join("");
+}
+function washCode(): string {
+  return [
+    hoursShareCode(`input.${TOWN_WEAR_VARYING}.z`),
+    "let wq=vec2<f32>(input.uv.x*2.0-1.0,input.uv.y);",
+    `let wa=max(abs(wq.x)-0.2,0.0)/0.8;let wr=clamp(length(vec2<f32>(wa,wq.y)),0.0,1.0);`,
+    `let wk=pow(1.0-smoothstep(0.0,1.0,wr),${f(WASH_FALLOFF)})*smoothstep(0.0,0.12,wq.y)*hsh*(1.0-material.townDay);`,
+    `townGlowC=input.${TOWN_TINT_VARYING}.rgb*(wk*${f(WASH_GAIN)});townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=wk*${f(WASH_ALPHA)};`,
+  ].join("");
+}
+function bulbCode(): string {
+  return [
+    "var bz=input.vTownWear.z;",
+    nightShareCode("bz"),
+    "let bp=input.uv*2.0-vec2<f32>(1.0,1.0);let br=length(bp);",
+    `let bd=length(scene.vEyePosition.xyz-input.worldPos);let bs=max(${f(BULB_HALO)},${BULB_HALO_PER_METRE}*bd);let bc=${f(BULB_CORE)}/bs;`,
+    "let bcore=1.0-smoothstep(bc*0.8,bc*1.25,br);",
+    "let bhalo=exp(-br*br*5.0)*(1.0-smoothstep(0.75,1.0,br));",
+    "let bk=nsh*(1.0-material.townDay);",
+    `townGlowC=mix(vec3<f32>(${BULB_HALO_COLOUR.map(f).join(",")})*(bhalo*${f(BULB_HALO_GAIN)}),vec3<f32>(${BULB_CORE_COLOUR.map(f).join(",")})*${f(BULB_CORE_GAIN)},bcore)*bk;`,
+    "townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=clamp(max(bcore,bhalo*(0.5+0.3*smoothstep(30.0,150.0,bd))),0.0,1.0)*bk;",
+  ].join("");
+}
+
 export function townAlphaCode(low = false): string {
   const street = low
     ? "let tsSt=vec3<f32>(0.075,0.078,0.082);"
@@ -642,7 +916,7 @@ export function townAlphaCode(low = false): string {
     // A contact's (`contactShade.ts`, a seed of 3.25): a tight core and a long tail instead of the square, and its two ends faded over the share of its length its dirt says.
     // A box's and a fence's (3.35, 3.45: `contactFormCode`).
     // The opening of a door that swings (`PaneLook.open`, a seed of 6 to 7): no glass at all. It covers nothing and has no colour, so what the blur plugin makes of it is the room as read, with no film, no dirt and no reflection.
-    `else if(tsSeed>5.5){townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=0.0;}else if(tsSeed>3.3&&tsSeed<3.5){${contactFormCode()}}else if(tsSeed>2.5&&tsSeed<3.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;let tsV=clamp(input.uv.y,0.0,1.0);var tsCov=tsV*tsV;if(tsSeed>3.1){tsCov=${f(CONTACT_CORE)}*pow(tsV,5.0)+${f(1 - CONTACT_CORE)}*tsV*tsV;if(tsDirt>0.003){let tsU=clamp(input.uv.x,0.0,1.0);tsCov=tsCov*smoothstep(0.0,tsDirt,tsU)*smoothstep(0.0,tsDirt,1.0-tsU);}}alpha=input.${TOWN_WEAR_VARYING}.w*tsCov;}else if(tsSeed>1.5&&tsSeed<2.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=1.0-tsClear;}else{`,
+    `else if(tsSeed>9.5&&tsSeed<10.5){${poolCode()}}else if(tsSeed>${f(WASH_SEED - 0.5)}&&tsSeed<${f(WASH_SEED + 0.5)}){${washCode()}}else if(tsSeed>${f(BULB_SEED - 0.5)}&&tsSeed<${f(BULB_SEED + 0.5)}){${bulbCode()}}else if(tsSeed>5.5){townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=0.0;}else if(tsSeed>3.3&&tsSeed<3.5){${contactFormCode()}}else if(tsSeed>2.5&&tsSeed<3.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;let tsV=clamp(input.uv.y,0.0,1.0);var tsCov=tsV*tsV;if(tsSeed>3.1){tsCov=${f(CONTACT_CORE)}*pow(tsV,5.0)+${f(1 - CONTACT_CORE)}*tsV*tsV;if(tsDirt>0.003){let tsU=clamp(input.uv.x,0.0,1.0);tsCov=tsCov*smoothstep(0.0,tsDirt,tsU)*smoothstep(0.0,tsDirt,1.0-tsU);}}alpha=input.${TOWN_WEAR_VARYING}.w*tsCov;}else if(tsSeed>1.5&&tsSeed<2.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=1.0-tsClear;}else{`,
     "let tsVe=normalize(scene.vEyePosition.xyz-input.worldPos);",
     "var tsGn=N;",
     "let tsTg=normalize(vec3<f32>(-tsGn.z,0.0,tsGn.x));",
@@ -661,7 +935,8 @@ export function townAlphaCode(low = false): string {
     "let tsRk=clamp(mix(0.04,0.12,tsUp)+(tsFr-0.04),0.0,0.97);",
     grime,
     "let tsDirtC=vec3<f32>(0.2,0.18,0.15)*tsDay;",
-    "let tsAb=(1.0-tsClear)*(1.0-tsRk);",
+    // The film a pane keeps back is the day's grey; at night it is what is left of it (`GLASS_NIGHT_FILM`), so a lit room is seen through the glass and not through a dark veil.
+    `let tsAb=(1.0-tsClear)*(1.0-tsRk)*mix(${f(GLASS_NIGHT_FILM)},1.0,smoothstep(0.25,0.7,tsDay));`,
     "let tsAt=clamp(tsAb+tsRk+tsGk*(1.0-tsRk),0.0,0.985);",
     // What the glass keeps back of the room is not black: it is the film on the pane in daylight (`GLASS_FILM`), pale over what stands behind it.
     `townGlassC=(tsRc*tsRk+vec3<f32>(${GLASS_FILM.map((c) => c.toFixed(3)).join(",")})*tsDay*tsAb+tsDirtC*tsGk*(1.0-tsRk))/max(tsAt,0.001);`,
@@ -899,7 +1174,7 @@ export function townSurfacePlugin(textures: TownTextureSet, ready: TownReady, lo
     getCustomCode: (stage) =>
       stage === "fragment"
         ? { CUSTOM_FRAGMENT_DEFINITIONS: definitions, CUSTOM_FRAGMENT_UPDATE_DIFFUSE: surface, CUSTOM_FRAGMENT_BEFORE_LIGHTS: townAlphaCode(low) + (signAtlas === undefined ? "" : "alpha=alpha*townSignA;"), CUSTOM_FRAGMENT_LIGHT: TOWN_LIGHT_CODE, CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: TOWN_COMPOSE_CODE }
-        : { CUSTOM_VERTEX_MAIN_BEGIN: TOWN_UNPACK, CUSTOM_VERTEX_UPDATE_WORLDPOS: WIRE_VERTEX + (ranked ? "" : DOOR_VERTEX + KNOCK_VERTEX), CUSTOM_VERTEX_MAIN_END: `out.${TOWN_VARYING}=${TOWN_ATTRIBUTE};out.${TOWN_TINT_VARYING}=${TOWN_TINT_ATTRIBUTE};out.${TOWN_WEAR_VARYING}=${TOWN_WEAR_ATTRIBUTE};${ranked ? RANK_CODE : PAINT_CODE + DOOR_UNPAINT + KNOCK_UNPAINT}` },
+        : { CUSTOM_VERTEX_MAIN_BEGIN: TOWN_UNPACK, CUSTOM_VERTEX_UPDATE_WORLDPOS: WIRE_VERTEX + BILLBOARD_VERTEX + (ranked ? "" : DOOR_VERTEX + KNOCK_VERTEX), CUSTOM_VERTEX_MAIN_END: `out.${TOWN_VARYING}=${TOWN_ATTRIBUTE};out.${TOWN_TINT_VARYING}=${TOWN_TINT_ATTRIBUTE};out.${TOWN_WEAR_VARYING}=${TOWN_WEAR_ATTRIBUTE};${ranked ? RANK_CODE : PAINT_CODE + DOOR_UNPAINT + KNOCK_UNPAINT}` },
     getVertexAttributes: () => [
       // Sixteen bytes a vertex (`surfacePack.ts`), unpacked at the top of the vertex stage (`TOWN_UNPACK`).
       { name: TOWN_PACK_HALVES, type: "vec2<f32>", format: "float16x2", stride: SURFACE_PACKED_BYTES, offset: 0 },

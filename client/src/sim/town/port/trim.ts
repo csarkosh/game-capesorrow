@@ -36,8 +36,8 @@ const TOUCH = 0.6;
 
 const TRIMMED: readonly Street["kind"][] = ["street", "main", "avenue", "alley"];
 
-/** A street the trimming leaves alone: the plats' seam (the old plat's edge, where the two grids meet) stays whole, for what is recorded of it. */
-const whole = (st: Street): boolean => st.seam === true;
+/** A street the trimming leaves alone: the plats' seam (the old plat's edge, where the two grids meet) stays whole, for what is recorded of it, and so does a street marked `whole` (the ways to the town bridge's landings, the back street of a bank with no road inland). */
+const whole = (st: Street): boolean => st.seam === true || st.whole === true;
 
 type Rect = { readonly poly: Poly; readonly c: Vec; readonly r: number };
 
@@ -76,7 +76,54 @@ export function served(rects: readonly Rect[], p: Vec): boolean {
   return false;
 }
 
+/**
+ * `served` for many points: the rectangles binned by 40 m cells, each into every cell its reach (its circle's radius and `SERVE`) touches, so that a point
+ * is asked only the rectangles that could answer it. The answer is the same as `served(rects, p)`: a rectangle `served` passes over for being out of reach is in
+ * no cell the point is in (the cell lists keep the rectangles' order), and a point outside every cell is out of reach of all.
+ */
+function servedIndex(rects: readonly Rect[]): (p: Vec) => boolean {
+  if (rects.length === 0) return () => false;
+  const CELL = 40;
+  const SLACK = 1e-6;
+  let x0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let z1 = -Infinity;
+  for (const q of rects) {
+    const e = q.r + SERVE + SLACK;
+    x0 = Math.min(x0, q.c.x - e);
+    z0 = Math.min(z0, q.c.z - e);
+    x1 = Math.max(x1, q.c.x + e);
+    z1 = Math.max(z1, q.c.z + e);
+  }
+  const nx = Math.floor((x1 - x0) / CELL) + 1;
+  const nz = Math.floor((z1 - z0) / CELL) + 1;
+  const cells: Rect[][] = [];
+  for (let i = 0; i < nx * nz; i++) cells.push([]);
+  for (const q of rects) {
+    const e = q.r + SERVE + SLACK;
+    const ix1 = Math.floor((q.c.x + e - x0) / CELL);
+    const iz1 = Math.floor((q.c.z + e - z0) / CELL);
+    for (let ix = Math.floor((q.c.x - e - x0) / CELL); ix <= ix1; ix++) {
+      for (let iz = Math.floor((q.c.z - e - z0) / CELL); iz <= iz1; iz++) (cells[ix * nz + iz] as Rect[]).push(q);
+    }
+  }
+  return (p) => {
+    const ix = Math.floor((p.x - x0) / CELL);
+    const iz = Math.floor((p.z - z0) / CELL);
+    if (ix < 0 || iz < 0 || ix >= nx || iz >= nz) return false;
+    return served(cells[ix * nz + iz] as Rect[], p);
+  };
+}
+
 type Cur = { st: Street; a: Vec; b: Vec };
+
+/** A street's bounding box, grown by its right of way's half width and what touching allows: nothing farther from it than that can be on it or touch it. */
+type Box = { x0: number; z0: number; x1: number; z1: number };
+function boxOf(c: Cur): Box {
+  const e = c.st.width / 2 + TOUCH + 1e-6;
+  return { x0: Math.min(c.a.x, c.b.x) - e, z0: Math.min(c.a.z, c.b.z) - e, x1: Math.max(c.a.x, c.b.x) + e, z1: Math.max(c.a.z, c.b.z) + e };
+}
 
 /** Whether two streets' rights of way touch. */
 function touch(p: Cur, q: Cur): boolean {
@@ -89,14 +136,20 @@ function reach(cur: readonly (Cur | null)[]): number {
   for (const c of cur) if (c !== null && c.st.kind !== "alley") live.push(c);
   if (live.length === 0) return 0;
   const seen: boolean[] = live.map(() => false);
+  // Two streets whose boxes (each grown by its half width and `TOUCH`) are apart do not touch: the distance between two segments is not less than the distance between their boxes.
+  const boxes = live.map((c) => boxOf(c));
   const root = live.findIndex((c) => c.st.kind === "highway");
   const start = root >= 0 ? root : 0;
   const queue = [start];
   seen[start] = true;
   for (let h = 0; h < queue.length; h++) {
     const p = live[queue[h] as number] as Cur;
+    const pb = boxes[queue[h] as number] as Box;
     for (let j = 0; j < live.length; j++) {
       if (seen[j] === true) continue;
+      const qb = boxes[j] as Box;
+      // (Both boxes are grown by their own half width, so the two together are grown by more than the sum touching allows: apart even so, and apart for good.)
+      if (pb.x1 < qb.x0 || qb.x1 < pb.x0 || pb.z1 < qb.z0 || qb.z1 < pb.z0) continue;
       if (touch(p, live[j] as Cur)) {
         seen[j] = true;
         queue.push(j);
@@ -165,6 +218,7 @@ export function trimStreets(streets: readonly Street[], buildings: readonly Buil
 /** `trimStreets`' work: the stretches within reach of a `forced` polygon count as served as well. */
 function trim(streets: readonly Street[], buildings: readonly Building[], lots: readonly Lot[], forced: readonly Poly[]): { streets: Street[]; map: number[] } {
   const rects = buildings.filter((b) => b.kind !== "pier").map((b) => rectOf(b, lots));
+  const isServed = servedIndex(rects);
   const near = (p: Vec, hw: number): boolean => {
     for (const poly of forced) for (let k = 0; k < poly.length; k++) if (segDist(p, poly[k] as Vec, poly[(k + 1) % poly.length] as Vec) <= hw + TOUCH) return true;
     return false;
@@ -173,6 +227,8 @@ function trim(streets: readonly Street[], buildings: readonly Building[], lots: 
   for (let pass = 0; pass < 5; pass++) {
     let changed = false;
     const next: (Cur | null)[] = cur.slice();
+    // Where each street stands as the pass begins, for the stations that look for the streets that meet them.
+    const boxes = cur.map((c) => (c === null || c === undefined ? null : boxOf(c)));
     for (let i = 0; i < cur.length; i++) {
       const c = cur[i];
       if (c === null || c === undefined || !TRIMMED.includes(c.st.kind) || whole(c.st)) continue;
@@ -182,7 +238,7 @@ function trim(streets: readonly Street[], buildings: readonly Building[], lots: 
       const hit: boolean[] = [];
       let count = 0;
       for (let k = 0; k <= n; k++) {
-        const h = served(rects, at(k)) || (forced.length > 0 && near(at(k), c.st.width / 2));
+        const h = isServed(at(k)) || (forced.length > 0 && near(at(k), c.st.width / 2));
         hit.push(h);
         if (h) count++;
       }
@@ -201,6 +257,8 @@ function trim(streets: readonly Street[], buildings: readonly Building[], lots: 
         for (let j = 0; j < cur.length && !m; j++) {
           const o = cur[j];
           if (j === i || o === null || o === undefined || o.st.kind === "alley") continue;
+          const ob = boxes[j] as Box;
+          if (p.x < ob.x0 || p.x > ob.x1 || p.z < ob.z0 || p.z > ob.z1) continue;
           // (A station is a junction where it stands on the other street's right of way, as `findEnds` has it: not merely near it.)
           if (segDist(p, o.a, o.b) <= o.st.width / 2 + TOUCH) m = true;
         }
@@ -234,7 +292,7 @@ function trim(streets: readonly Street[], buildings: readonly Building[], lots: 
       if (c === null || c === undefined || !TRIMMED.includes(c.st.kind) || c.st.kind === "alley" || whole(c.st)) continue;
       const n = Math.max(1, -Math.floor(-dist(c.a, c.b) / STEP));
       let any = false;
-      for (let k = 0; k <= n && !any; k++) any = served(rects, lerpVec(c.a, c.b, k / n)) || (forced.length > 0 && near(lerpVec(c.a, c.b, k / n), c.st.width / 2));
+      for (let k = 0; k <= n && !any; k++) any = isServed(lerpVec(c.a, c.b, k / n)) || (forced.length > 0 && near(lerpVec(c.a, c.b, k / n), c.st.width / 2));
       if (!any) idle.push(i);
     }
     idle.sort((p, q) => dist((cur[q] as Cur).a, (cur[q] as Cur).b) - dist((cur[p] as Cur).a, (cur[p] as Cur).b) || p - q);

@@ -12,7 +12,9 @@ import { deckGeometry } from "../../src/game/town/pileGeometry.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
 import { DECK } from "../../src/game/town/palette.js";
 import { townGround } from "../../src/game/town/townGeometry.js";
+import { bridgeTopAt, withBridges } from "../../src/sim/town/bridgeDeck.js";
 import { trestleTopAt } from "../../src/sim/town/railDeck.js";
+import { jettyTopAt } from "../../src/sim/town/jettyDeck.js";
 import { WORLD_SEEDS, groundOf, planFor, siteFor, worldFor } from "./world.js";
 
 const cmd = (seq: number, moveX: number, moveZ: number, yaw: number, buttons = 0): InputCommand => ({ seq, moveX, moveZ, yaw, pitch: 0, buttons });
@@ -101,8 +103,8 @@ describe("decks as ground", () => {
       for (let k = 0; k < 3000; k++) {
         const x = anchor.x - 250 + rand() * 500;
         const z = anchor.z - 400 + rand() * 800;
-        // Nor a trestle's: the main line's, or the town's own spur's, whose decks are ground too.
-        if (deckTopAt(seed, x, z) !== null || trestleTopAt(seed, x, z) !== null) continue;
+        // Nor a trestle's: the main line's, or the town's own spur's, whose decks are ground too; nor the highway bridge's, nor a jetty's mound (the river mouth's, restated for them).
+        if (deckTopAt(seed, x, z) !== null || trestleTopAt(seed, x, z) !== null || bridgeTopAt(seed, x, z) !== null || jettyTopAt(seed, x, z) !== null) continue;
         off++;
         expect(field.heightAt(x, z)).toBe(base.heightAt(x, z));
         const a = { x: 0, y: 0, z: 0 };
@@ -148,7 +150,8 @@ describe("decks as ground", () => {
         expect(groundOf(host).heightAt(x, z)).toBe(groundOf(client).heightAt(x, z));
       }
       expect(buildDecks(seed)).toEqual(townDecks(seed));
-      expect(withDecks(withStreets(baseGround(seed), seed), seed).heightAt(anchor.x, anchor.z)).toBe(groundOf(host).heightAt(anchor.x, anchor.z));
+      // (The anchor stands on the river's mouth, under the highway's bridge: the walked ground has the bridge's deck over it.)
+      expect(withBridges(withDecks(withStreets(baseGround(seed), seed), seed), seed).heightAt(anchor.x, anchor.z)).toBe(groundOf(host).heightAt(anchor.x, anchor.z));
     }
   });
 
@@ -198,9 +201,10 @@ describe("walking the harbour", () => {
         const ax = alongLong ? d.axis.x : d.axis.z;
         const az = alongLong ? d.axis.z : -d.axis.x;
         const half = alongLong ? d.halfAlong : d.halfAcross;
-        // Out to the sea: the direction with a negative x.
-        const sx = ax < 0 ? ax : -ax;
-        const sz = ax < 0 ? az : -az;
+        // Out over the water: on the estuary a pier from a bank runs toward the axis (a compass line along z), and the Coast Guard's from the beach seaward (the direction with a negative x).
+        const toAxis = Math.abs(az) > Math.abs(ax) ? Math.sign(siteFor(seed).estuary!.axisZ - d.centre.z) : 0;
+        const sx = toAxis === 0 ? (ax < 0 ? ax : -ax) : ax * 0;
+        const sz = toAxis === 0 ? (ax < 0 ? az : -az) : toAxis;
         void seaward;
         const cx = anchor.x + d.centre.x;
         const cz = anchor.z + d.centre.z;
@@ -262,6 +266,14 @@ describe("walking the harbour", () => {
           const z = ez + r.nz * back;
           const top = deckTopAt(seed, x, z);
           if (top === null || !(top > base.heightAt(x, z) + 0.5)) continue;
+          // The walker is put at the ground's height and the deck's field lifts it on to the deck, which it can only do from inside: a start within a hull's radius of a deck's edge is a hull below the deck's level at a rail, and that is held outside it
+          // (as a swimmer is), so the start must stand a hull's radius and a little more inside some deck that holds it. (A finger float is 1.2 m across: the point 2 to 5 m in from a rail of the next may fall on the very edge of this one.)
+          const settles = townDecks(seed).decks.some((d) => {
+            const dx = x - d.cx;
+            const dz = z - d.cz;
+            return Math.min(d.hu - Math.abs(dx * d.ux + dz * d.uz), d.hv - Math.abs(dx * d.uz - dz * d.ux)) >= HULL_RADIUS + 0.05;
+          });
+          if (!settles) continue;
           // Not beside a building's wall or another rail's end: the deck's own middle of that edge.
           const player = place(world, x, z);
           if (townDecks(seed).rails.some((o) => o !== r && Math.hypot((o.ax + o.bx) / 2 - ex, (o.az + o.bz) / 2 - ez) < 1.5 && o.deck !== r.deck)) {
@@ -345,13 +357,19 @@ describe("walking the harbour", () => {
       const { anchor } = siteFor(seed);
       // The apron's inner edge is open: no rail of an apron lies along it.
       for (const d of plan.decks.filter((q) => q.kind === "apron")) {
-        const inner = { x: anchor.x + d.centre.x - plan.quay.seaward.x * d.halfAcross, z: anchor.z + d.centre.z - plan.quay.seaward.z * d.halfAcross };
+        // (An apron's seaward side is the one that faces the estuary's axis: the downtown's quay, the terminal's berth and each basin's apron have each their own.)
+        const nz = d.axis.x;
+        const nx = -d.axis.z;
+        const sg = (siteFor(seed).estuary!.axisZ - d.centre.z) * nz >= 0 ? 1 : -1;
+        const seaX = nx * sg;
+        const seaZ = nz * sg;
+        const inner = { x: anchor.x + d.centre.x - seaX * d.halfAcross, z: anchor.z + d.centre.z - seaZ * d.halfAcross };
         for (const r of town.rails.filter((q) => q.deck === d.id)) {
           const mx = (r.ax + r.bx) / 2;
           const mz = (r.az + r.bz) / 2;
           // A rail of the apron is on its seaward edge or an end, never on its landward edge.
-          const off = (mx - inner.x) * plan.quay.seaward.x + (mz - inner.z) * plan.quay.seaward.z;
-          const along = Math.abs((r.bx - r.ax) * -plan.quay.seaward.z + (r.bz - r.az) * plan.quay.seaward.x);
+          const off = (mx - inner.x) * seaX + (mz - inner.z) * seaZ;
+          const along = Math.abs((r.bx - r.ax) * -seaZ + (r.bz - r.az) * seaX);
           if (along > 1) expect(off).toBeGreaterThan(d.halfAcross * 2 - 0.6);
         }
       }
@@ -365,7 +383,12 @@ describe("walking the harbour", () => {
       const plan = planFor(seed);
       const { anchor } = siteFor(seed);
       for (const shed of plan.buildings.filter((b) => b.lot === -1 && b.kind !== "pier")) {
-        const pierDeck = plan.decks.find((d) => d.kind === "pier" && d.building !== null && Math.hypot((plan.buildings[d.building as number] as { centre: { x: number } }).centre.x - shed.centre.x, (plan.buildings[d.building as number] as { centre: { z: number } }).centre.z - shed.centre.z) < 40);
+        // (A shed stands at the end of a pier, in line with it: a boatyard's boat shed stands beside its pier, and is held by its wall like any building.)
+        const inLine = plan.decks.some((d) => d.kind === "pier" && d.building !== null && Math.abs(((plan.buildings[d.building] as { centre: { x: number; z: number } }).centre.x - shed.centre.x) * Math.abs(d.axis.z) + ((plan.buildings[d.building] as { centre: { x: number; z: number } }).centre.z - shed.centre.z) * Math.abs(d.axis.x)) < 0.5);
+        if (!inLine) continue;
+        // (The pier nearest the shed: on the estuary the docks stand close side by side.)
+        const near = (d: (typeof plan.decks)[number]): number => Math.hypot((plan.buildings[d.building as number] as { centre: { x: number } }).centre.x - shed.centre.x, (plan.buildings[d.building as number] as { centre: { z: number } }).centre.z - shed.centre.z);
+        const pierDeck = plan.decks.filter((d) => d.kind === "pier" && d.building !== null && near(d) < 40).sort((p, q) => near(p) - near(q))[0];
         if (!pierDeck) continue;
         const pier = plan.buildings[pierDeck.building as number]!;
         // Along the pier's line from the pier's far end back toward land: the shed sits at the seaward end.

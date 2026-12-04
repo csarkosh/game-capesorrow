@@ -20,9 +20,9 @@ function unit(a: Vec, b: Vec): { u: Vec; len: number } {
 }
 
 /** The points of the arc about `c` from `e` to `x` (both on it, `r` from `c`), ends included. */
-function arc(c: Vec, e: Vec, x: Vec, r: number): Vec[] {
+function arc(c: Vec, e: Vec, x: Vec, r: number, bisections: number): Vec[] {
   const pts: Vec[] = [e, x];
-  for (let level = 0; level < ARC_BISECTIONS; level++) {
+  for (let level = 0; level < bisections; level++) {
     const next: Vec[] = [];
     for (let i = 0; i < pts.length - 1; i++) {
       const p = pts[i] as Vec;
@@ -40,7 +40,7 @@ function arc(c: Vec, e: Vec, x: Vec, r: number): Vec[] {
 }
 
 /** The waypoints joined by straight legs, every corner rounded with an arc of `radius` (or straightened where the legs are too short). */
-export function roundedPath(waypoints: readonly Vec[], radius = SPUR_RADIUS): Vec[] {
+export function roundedPath(waypoints: readonly Vec[], radius = SPUR_RADIUS, bisections = ARC_BISECTIONS): Vec[] {
   const out: Vec[] = [waypoints[0] as Vec];
   // The distance already used up at the start of each leg by the previous corner's arc.
   let used = 0;
@@ -80,7 +80,7 @@ export function roundedPath(waypoints: readonly Vec[], radius = SPUR_RADIUS): Ve
     // The centre lies on the inside of the turn, `radius` from the entry along the leg's normal.
     const side = cross > 0 ? 1 : -1;
     const c = { x: e.x - l1.u.z * radius * side, z: e.z + l1.u.x * radius * side };
-    out.push(...arc(c, e, x, radius));
+    out.push(...arc(c, e, x, radius, bisections));
     used = t;
   }
   out.push(waypoints[waypoints.length - 1] as Vec);
@@ -136,11 +136,14 @@ export function densify(points: readonly Vec[], step: number): Vec[] {
   return out;
 }
 
-/** The circumradius of three points (Infinity where they lie on a line). */
-function circum(a: Vec, b: Vec, c: Vec): number {
-  const cross = Math.abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x));
+/** The circumradius of three points (Infinity where they lie on a line), from their coordinates: `circum`'s arithmetic, term for term. */
+function circumOf(ax: number, az: number, bx: number, bz: number, cx: number, cz: number): number {
+  const cross = Math.abs((bx - ax) * (cz - az) - (bz - az) * (cx - ax));
   if (cross < 1e-9) return Infinity;
-  return (dist(a, b) * dist(b, c) * dist(c, a)) / (2 * cross);
+  const ab = Math.sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
+  const bc = Math.sqrt((bx - cx) * (bx - cx) + (bz - cz) * (bz - cz));
+  const ca = Math.sqrt((cx - ax) * (cx - ax) + (cz - az) * (cz - az));
+  return (ab * bc * ca) / (2 * cross);
 }
 
 /**
@@ -149,30 +152,43 @@ function circum(a: Vec, b: Vec, c: Vec): number {
  * `SPUR_SMOOTH_PASSES` passes are spent). The first `keepStart` points and the last are held, so the turnout's tangent and the end stand.
  */
 export function relaxed(points: readonly Vec[], minRadius: number, keepStart: number): Vec[] {
-  let cur = points.map((p) => ({ x: p.x, z: p.z }));
+  // The points as two flat arrays, a pass writing into a second pair and the two swapped: the same arithmetic as drawing each tight point toward its neighbours' average, with none of
+  // the objects a pass would make (3,000 passes over a few hundred points).
+  const n = points.length;
+  let curX = new Float64Array(n);
+  let curZ = new Float64Array(n);
+  let nextX = new Float64Array(n);
+  let nextZ = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    curX[i] = (points[i] as Vec).x;
+    curZ[i] = (points[i] as Vec).z;
+  }
+  const tight = new Uint8Array(n);
   for (let pass = 0; pass < SPUR_SMOOTH_PASSES; pass++) {
-    const tight: boolean[] = cur.map(() => false);
+    tight.fill(0);
     let any = false;
-    for (let i = 1; i < cur.length - 1; i++) {
-      if (circum(cur[i - 1] as Vec, cur[i] as Vec, cur[i + 1] as Vec) < minRadius) {
+    for (let i = 1; i < n - 1; i++) {
+      if (circumOf(curX[i - 1] as number, curZ[i - 1] as number, curX[i] as number, curZ[i] as number, curX[i + 1] as number, curZ[i + 1] as number) < minRadius) {
         any = true;
-        tight[i - 1] = true;
-        tight[i] = true;
-        tight[i + 1] = true;
+        tight[i - 1] = 1;
+        tight[i] = 1;
+        tight[i + 1] = 1;
       }
     }
     if (!any) break;
-    const next = cur.map((p) => ({ x: p.x, z: p.z }));
-    for (let i = keepStart; i < cur.length - 1; i++) {
-      if (!tight[i]) continue;
-      const a = cur[i - 1] as Vec;
-      const b = cur[i] as Vec;
-      const c = cur[i + 1] as Vec;
-      next[i] = { x: 0.5 * b.x + 0.25 * (a.x + c.x), z: 0.5 * b.z + 0.25 * (a.z + c.z) };
+    nextX.set(curX);
+    nextZ.set(curZ);
+    for (let i = keepStart; i < n - 1; i++) {
+      if (tight[i] === 0) continue;
+      nextX[i] = 0.5 * (curX[i] as number) + 0.25 * ((curX[i - 1] as number) + (curX[i + 1] as number));
+      nextZ[i] = 0.5 * (curZ[i] as number) + 0.25 * ((curZ[i - 1] as number) + (curZ[i + 1] as number));
     }
-    cur = next;
+    [curX, nextX] = [nextX, curX];
+    [curZ, nextZ] = [nextZ, curZ];
   }
-  return cur;
+  const out: Vec[] = [];
+  for (let i = 0; i < n; i++) out.push({ x: curX[i] as number, z: curZ[i] as number });
+  return out;
 }
 
 /** The most passes of `relaxed`. */

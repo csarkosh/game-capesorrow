@@ -9,8 +9,9 @@
  * the clearing as any block's do. Lots and buildings stand on the compass axes, facing the highway or the road they are beside.
  */
 import { COMPASS } from "../bearings.js";
-import { buildableAt, type Land } from "../land.js";
+import { buildableAt, onEstuaryWater, type Land } from "../land.js";
 import { RAIL_OFFSET, RAIL_CORRIDOR_HALF } from "../rail.js";
+import { lineShapeDist } from "../railKeepOut.js";
 import { chance, pick, range, weighted, type Rng } from "../rng.js";
 import { roadAt, shoreAt } from "../shore.js";
 import type { TownSite } from "../site.js";
@@ -39,6 +40,8 @@ const INSET = 2.5;
 /** A lot beside the highway stands this far off its centre line on the east side (just off the bed), and this much seaward of the rail's corridor on the west. */
 const EAST_EDGE = 14;
 const WEST_EDGE = RAIL_OFFSET + RAIL_CORRIDOR_HALF + 4;
+/** A lot keeps this far from the spur's centre line (the bed, its bench and a cut's bank), metres. */
+const OUT_TRACK_CLEAR = 34;
 
 /** The places a lot is tried at when the ground does not take it: how far along the highway it is shifted, metres, and its size as a share of the draw. */
 const TRIES: readonly (readonly [number, number])[] = [[0, 1], [22, 1], [-22, 1], [0, 0.8], [30, 0.8], [-30, 0.8]];
@@ -77,6 +80,8 @@ export type OutskirtsInput = {
   readonly roads: readonly Road[];
   /** The town's streets (the highway is the lot's own side, kept by its offset). */
   readonly streets: readonly Street[];
+  /** The town's own tracks (the spur's points): no lot stands within `OUT_TRACK_CLEAR` of one. */
+  readonly tracks?: readonly (readonly Vec[])[];
   /** The next ids to hand out. */
   readonly nextBlock: number;
   readonly nextLot: number;
@@ -142,6 +147,8 @@ export function planOutskirts(input: OutskirtsInput, rng: Rng): OutskirtsOut {
 
   const fits = (lot: Poly): boolean => {
     if (!groundOk(land, site, lot)) return false;
+    // Never on a river's water or its channel.
+    if (onEstuaryWater(site, lot)) return false;
     for (const b of blocks) if (polyGap(lot, b.polygon) < OUT_BLOCK_CLEAR) return false;
     for (const st of streets) {
       if (st.kind === "highway") continue;
@@ -150,6 +157,7 @@ export function planOutskirts(input: OutskirtsInput, rng: Rng): OutskirtsOut {
       for (const e of [st.a, st.b]) if (e.x > lot[0]!.x - 6 && e.x < lot[2]!.x + 6 && e.z > lot[0]!.z - 6 && e.z < lot[2]!.z + 6) return false;
     }
     for (const t of taken) if (rectGap(lot, t) < OUT_LOT_CLEAR) return false;
+    for (const tr of input.tracks ?? []) if (lineShapeDist(tr, lot) < OUT_TRACK_CLEAR) return false;
     // A road out: no point of its line (every 6 m) comes within the clear distance of the lot.
     for (const road of roads) {
       for (let i = 1; i < road.points.length; i++) {

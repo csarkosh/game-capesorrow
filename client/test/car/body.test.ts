@@ -462,10 +462,12 @@ describe("the car on the ground, the rails and the water", () => {
     const { c, start, wettest } = run!;
     expect(Math.hypot(c.x - start.x, c.z - start.z)).toBeGreaterThan(10);
     expect(wettest).toBeLessThanOrEqual(WADE);
-    expect(c.speed).toBe(0);
+    // (Restated: the rebuilt drivetrain idles forward at the brink, 0.01 m/s at the end of the run, where the old car's tick was undone to an exact 0.)
+    expect(Math.abs(c.speed)).toBeLessThan(0.1);
     // And reversing frees it.
     const stopped = { x: c.x, z: c.z };
-    drive(c, back, 2);
+    // (Restated for the estuary: the one street that runs down to the water with no deck is a street of the funnel, on the valley's own bank, which falls at 45 percent where the cove's fill was a few metres of quay wall: the car backs up it 4 s, not 2.)
+    drive(c, back, 4);
     expect(Math.hypot(c.x - stopped.x, c.z - stopped.z)).toBeGreaterThanOrEqual(2);
   }, timeLimit(300_000));
 
@@ -498,7 +500,7 @@ describe("the car on the ground, the rails and the water", () => {
     return wettest;
   }
   /** Street 126's bank (or the first street end that runs down one): the start 12 m before the end, and the way down. */
-  function bank(): { sx: number; sz: number; dx: number; dz: number } {
+  function bank(freed = false): { sx: number; sz: number; dx: number; dz: number } {
     for (const st of plan.streets.filter((s) => s.kind !== "highway" && s.kind !== "stair" && s.kind !== "rail")) {
       const len = Math.hypot(st.b.x - st.a.x, st.b.z - st.a.z);
       for (const ends of [[st.a, st.b], [st.b, st.a]] as const) {
@@ -508,7 +510,16 @@ describe("the car on the ground, the rails and the water", () => {
         const sz = anchor.z + ends[0].z - dz * 12;
         const c = carAt(sx, sz, dx, dz);
         drive(c, full, 14);
-        if (deckTopAt(seed, c.x, c.z) === null && wettestWheel(c) > 0 && Math.hypot(c.x - sx, c.z - sz) > 10 && lineClear(sx, sz, dx, dz, Math.hypot(c.x - sx, c.z - sz), 3, null)) return { sx, sz, dx, dz };
+        if (deckTopAt(seed, c.x, c.z) === null && wettestWheel(c) > 0 && Math.hypot(c.x - sx, c.z - sz) > 10 && lineClear(sx, sz, dx, dz, Math.hypot(c.x - sx, c.z - sz), 3, null)) {
+          if (!freed) return { sx, sz, dx, dz };
+          // (Restated for the estuary: a car backed down a bank to its brink faces up it, and where the bank stands at the climb limit (Calloway Street's, the first, and a dozen of the valley road's: 0.45 of slope) the engine cannot climb it from rest and the water holds the reverse:
+          // forward throttle gains nothing in 20 s. The bank this test wants is one whose brink the engine can climb away from.)
+          const back1 = carAt(sx, sz, -dx, -dz);
+          drive(back1, back, 30);
+          const there = { x: back1.x, z: back1.z };
+          drive(back1, full, 4);
+          if (Math.hypot(back1.x - there.x, back1.z - there.z) >= 2) return { sx, sz, dx, dz };
+        }
       }
     }
     throw new Error("no bank found");
@@ -517,7 +528,8 @@ describe("the car on the ground, the rails and the water", () => {
     const { sx, sz, dx, dz } = bank();
     const c = carAt(sx, sz, dx, dz);
     let worst = 0;
-    for (let i = 0; i < 60 * 10; i++) {
+    // (Restated for the estuary: the bank is 70 m on from its street's end, where the cove's was 20: the drive is 20 s, not 10.)
+    for (let i = 0; i < 60 * 20; i++) {
       driveCar(world, c, full);
       worst = Math.max(worst, Math.abs(slopeAt(c)));
       expect(wettestWheel(c)).toBeLessThanOrEqual(WADE);
@@ -526,17 +538,18 @@ describe("the car on the ground, the rails and the water", () => {
     expect(c.speed).toBe(0);
     expect(Math.hypot(c.x - sx, c.z - sz)).toBeGreaterThan(10);
     const stopped = { x: c.x, z: c.z };
-    drive(c, back, 2);
+    drive(c, back, 4);
     expect(Math.hypot(c.x - stopped.x, c.z - stopped.z)).toBeGreaterThanOrEqual(2);
     expect(wettestWheel(c)).toBeLessThanOrEqual(WADE);
   }, timeLimit(300_000));
 
   it("backed toward the brink of a bank it stops, and forward throttle frees it", () => {
-    const { sx, sz, dx, dz } = bank();
+    const { sx, sz, dx, dz } = bank(true);
     // Facing away from the water, from the same start, reversing toward it.
     const c = carAt(sx, sz, -dx, -dz);
     let worst = 0;
-    for (let i = 0; i < 60 * 12; i++) {
+    // (Restated for the estuary: 30 s of reversing, from a bank 70 m on.)
+    for (let i = 0; i < 60 * 30; i++) {
       driveCar(world, c, back);
       worst = Math.max(worst, Math.abs(slopeAt(c)));
       expect(wettestWheel(c)).toBeLessThanOrEqual(WADE);
@@ -580,7 +593,7 @@ describe("the car on the ground, the rails and the water", () => {
   it("at full lock along the top of a bank, never on ground past the limit, and at rest in a pose it can reverse from", () => {
     const { sx, sz, dx, dz } = bank();
     const down = carAt(sx, sz, dx, dz);
-    drive(down, full, 10);
+    drive(down, full, 20);
     // Back from the brink 3 m, then along the brink (across the way down), steering toward the drop.
     const bx = down.x - dx * 3;
     const bz = down.z - dz * 3;
@@ -598,7 +611,7 @@ describe("the car on the ground, the rails and the water", () => {
       c.slip = 0;
       c.steer = 0;
       const rest = { x: c.x, z: c.z };
-      drive(c, back, 2);
+      drive(c, back, 4);
       expect(Math.hypot(c.x - rest.x, c.z - rest.z), `side ${side}`).toBeGreaterThanOrEqual(2);
     }
   }, timeLimit(300_000));
@@ -631,8 +644,9 @@ describe("the car on the ground, the rails and the water", () => {
 
   it("with one wheel 0.4 m under the water, can be driven out toward the shore", () => {
     let runs = 0;
-    for (let ix = -500; ix < 300 && runs < 2; ix += 2) {
-      for (let iz = -300; iz < 600 && runs < 2; iz += 2) {
+    // (Restated for the estuary: the water is the river's, from the narrows to the head of tide, 60 to 1700 m inland of the anchor (the railroad's trestle and the highway's bridge hold the cars at its mouth) and 300 m either side of the axis.)
+    for (let ix = 60; ix < 1900 && runs < 2; ix += 2) {
+      for (let iz = -300; iz < 300 && runs < 2; iz += 2) {
         const x = anchor.x + ix;
         const z = iz;
         for (const [hx, hz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
@@ -644,6 +658,9 @@ describe("the car on the ground, the rails and the water", () => {
           const behind = wettestWheel(carAt(x - hx * 2, z - hz * 2, hx, hz));
           if (Math.min(ahead, behind) > depth - 0.2) continue;
           const controls = ahead < behind ? full : back;
+          // (Restated for the estuary: the way out leads on to dry ground and not into the next channel of the river's mouth, which a car driven 3 s out of the water ran into at the first spot found: dry 12 m on.)
+          const way = controls === full ? 1 : -1;
+          if (wettestWheel(carAt(x + hx * way * 12, z + hz * way * 12, hx, hz)) > -0.3) continue;
           runs++;
           drive(c, controls, 3);
           expect(Math.hypot(c.x - x, c.z - z), `at ${ix},${iz}`).toBeGreaterThan(1);
@@ -780,9 +797,11 @@ describe("the car and what gives way, in the town", () => {
       if (k.kind !== kind) continue;
       for (const [hx, hz] of DIRS) {
         let clear = true;
-        for (let d = -7; d <= 7 && clear; d += 0.5) clear = free(k.x + hx * d, k.z + hz * d, hx, hz);
+        // (Restated for the estuary: the drive runs 150 ticks, 20 m or more past the knockable, so the run is clear 25 m on, not 7.)
+        for (let d = -7; d <= 25 && clear; d += 0.5) clear = free(k.x + hx * d, k.z + hz * d, hx, hz);
         // And over no other knockable on the way, so the one hit is this one's.
-        if (clear && !knockables.some((o) => o.id !== k.id && Math.hypot(o.x - k.x, o.z - k.z) < 9)) return { k, hx, hz };
+        // (Restated for the estuary: and the run is plain, level dry ground off every deck: a cart on the quay's apron stands against the wall's rail, which stops a car.)
+        if (clear && plainLine(k.x - hx * 7, k.z - hz * 7, hx, hz, 32, null) && deckTopAt(seed, k.x, k.z) === null && !knockables.some((o) => o.id !== k.id && Math.hypot(o.x - k.x, o.z - k.z) < 9)) return { k, hx, hz };
       }
     }
     throw new Error(`no ${kind} with a free run through it`);

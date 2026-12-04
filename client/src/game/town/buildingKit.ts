@@ -111,7 +111,7 @@ export function flightContacts(w: WallRef, s0: number, s1: number, steps: readon
 }
 
 /** A flight's measures are the simulation's, which walks on what is laid here (`sim/town/steps/`). */
-export { STEP_END_CLEAR, STEP_LANDING, STEP_MOST, STEP_NONE, STEP_RISE, STEP_TREAD, STEP_WIDER, joinSpans } from "../../sim/town/steps/entries.js";
+export { STEP_CLEAR, STEP_END_CLEAR, STEP_LANDING, STEP_MOST, STEP_NONE, STEP_RISE, STEP_TREAD, STEP_WIDER, joinSpans } from "../../sim/town/steps/entries.js";
 const STEP_FACE: Rgb = [0.46, 0.45, 0.42];
 const STEP_TOP: Rgb = [0.5, 0.49, 0.46];
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OWNER_SURNAMES } from "../../src/sim/town/names.js";
+import { OWNER_SURNAMES, portOf } from "../../src/sim/town/names.js";
 import { GROUPS, MARINE, OSM_GROUP_COUNT, OSM_TOTAL, TRADES, tradeDef } from "../../src/sim/town/port/business/trades.js";
 import { STAGE } from "../../src/sim/town/rng.js";
 import type { BuildingUse, Furnishing, Trade, TownPlan, Unit } from "../../src/sim/town/types.js";
@@ -166,8 +166,8 @@ describe("trades follow the town's history", () => {
         expect(found, `seed ${plan.seed}`).toContain("marine supply");
       } else expect(found, `seed ${plan.seed}: no fishing, no marine trade`).toEqual([]);
     }
-    expect(fishing, "some towns fish and some do not").toBeGreaterThan(5);
-    expect(fishing).toBeLessThan(40);
+    // (On the estuary every port has its fish dock with a fish plant and its basin of boats, so every town fishes: the cove's "some towns do not" is its open form. The no-fishing branch above holds of any town that does not.)
+    expect(fishing, "the towns fish").toBeGreaterThan(5);
   });
 
   it("has a union hall in a mill town (founded for the mill, or its mill still working) and in no other", () => {
@@ -361,7 +361,7 @@ describe("signs", () => {
         if (b.kind === "fire hall") expect(use.signs.some((s) => /FIRE DISTRICT No\. \d+/.test(s.lines.join(" ")))).toBe(true);
         if (b.kind === "port terminal shed" && b.lot >= 0) {
           terminal++;
-          expect(use.signs.some((s) => s.lines.some((l) => l.startsWith("PORT OF")) && s.lines.some((l) => l.startsWith("TENANT:")))).toBe(true);
+          expect(use.signs.some((s) => s.lines.some((l) => l === portOf(plan.name).toUpperCase()) && s.lines.some((l) => l.startsWith("TENANT:")))).toBe(true);
         }
         if (b.kind === "gas station") {
           for (const u of use.units) {

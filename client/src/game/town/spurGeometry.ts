@@ -12,11 +12,17 @@
  *   piece of it is in the batch of the place it stands.
  */
 import { CELL } from "./townGeometry.js";
-import { BALLAST_TOP, BALLAST_TOP_HALF, TIE_PITCH, frameAlong, resample, runLength, type Frame } from "./railConstants.js";
-import { railPair, trestleOver } from "./railGeometry.js";
-import { dipAt, JOINT, bedGrid, jointBars, spill, tieAt, weedsAt, type Look } from "./trackLook.js";
+import { BALLAST_TOP, BALLAST_TOP_HALF, RAIL_TOP, TIE_PITCH, frameAlong, resample, runLength, type Frame } from "./railConstants.js";
+import { CROSSBUCK_POST, crossingOn, railPair, trestleOver } from "./railGeometry.js";
+import { SPUR_PAVING_LIFT } from "../../sim/town/spurBed.js";
+import { crossingsFor } from "../../sim/town/railCrossings.js";
+import { roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { dipAt, JOINT, bedGrid, jointBars, spill, tieAt, tieBar, weedsAt, type Look } from "./trackLook.js";
 import { MeshBuilder, scaled, type Rgb } from "./meshBuilder.js";
 import { withMat } from "./materials.js";
+import { withContact } from "./contactShade.js";
+import { UNTIL_DAWN, nightCode } from "./hours.js";
+import { columnFeet, standing } from "./props/propShade.js";
 import { RAIL, TIMBER_WEATHERED } from "./palette.js";
 import { spurOf, type SpurTrack } from "../../sim/town/railSpur.js";
 import type { Detail, Sink, TownGround } from "./townTypes.js";
@@ -27,8 +33,17 @@ export const STEP = 4;
 export const TURNOUT_LENGTH = 28;
 export const SWITCH_AT = 6;
 export const SWITCH_BESIDE = 2.4;
+/** Within this far of the highway's centre the spur's rails lie in the paving (`railSpur.ts`'s `SPUR_FLUSH_HALF` and the bed's shoulder), metres. */
+const HIGHWAY_WINDOW = 7.5;
 /** How deep the spur's ballast skirt goes under its bed, metres. */
 export const SPUR_SKIRT = 1.6;
+
+/** The full tier draws the track in full within this far of a crossing and for this far from the main line, metres; the stage's budget at the full tier, vertices of the town's batches. */
+export const FULL_REACH = 22;
+export const FULL_START = 36;
+export const SPUR_FULL_BUDGET = 40000;
+/** The plain stretches of the full tier carry their ties as flat bars (`tieBar`, four vertices each): at most this many of them in all, so that they add no more than 11,600 vertices; where the plain track is longer the bars are farther apart than a real tie's pitch. */
+export const MAX_TIE_BARS = 2900;
 
 /** The cut of the spur's bed grid at the full tier, metres. */
 const BED_STEP_SPUR = 1.6;
@@ -100,7 +115,7 @@ function byCell(frames: readonly Frame[]): Frame[][] {
   return out;
 }
 
-export function spurGeometry(g: TownGround, solid: Sink, detail: Detail): void {
+export function spurGeometry(g: TownGround, solid: Sink, detail: Detail, flat?: Sink, shade?: Sink): void {
   const track = spurOf(g.seed);
   if (track === null) return;
   const { frames: bed, at } = spurFrames(track);
@@ -108,6 +123,8 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail): void {
   // a face a few millimetres from theirs: the bed is lifted so that its top stands `BALLAST_OVER` over the highest flat ground there.
   const frames = bed.map((f, i): Frame => {
     if (onTrestleAt(track, at[i] as number)) return f;
+    // In the highway's bed the rails are flush with the paving: the bed is not lifted over it (`railSpur.ts` pins its height there).
+    if (Math.abs(f.x - roadCenterX(g.seed, f.z)) <= HIGHWAY_WINDOW) return f;
     let need = f.g;
     for (const side of [-BALLAST_TOP_HALF, 0, BALLAST_TOP_HALF]) {
       const ground = g.heightAt(f.x + f.nx * side, f.z + f.nz * side);
@@ -126,40 +143,101 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail): void {
     }
     return false;
   };
-  const land: Frame[][] = [];
+  // The full tier draws the track in full (every tie an individual, the rails' heads and webs, plates, weeds) only where it is looked at close: within `FULL_REACH` metres of a crossing and for the first `FULL_START` metres from the main line.
+  // The rest of it is the low tier's textured, crowned bed with plain rails, so that a spur of a kilometre and a half is no more than the stage's budget of the town's batches (`SPUR_FULL_BUDGET`).
+  const crossAt: number[] = [];
+  const roadSpan: number[] = [];
+  for (const c of crossingsFor(g.plan, g.seed, g.anchor)) {
+    if (c.line !== "spur") continue;
+    let k = 0;
+    let best = Infinity;
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i] as Frame;
+      const d = (f.x - c.x) * (f.x - c.x) + (f.z - c.z) * (f.z - c.z);
+      if (d < best) {
+        best = d;
+        k = i;
+      }
+    }
+    crossAt.push(at[k] as number);
+    // The stretch of track under the way (its right of way across the track), where no bed is laid: the way's paving is there, and the panel; the rails alone run over it.
+    const f = frames[k] as Frame;
+    const tx = -f.nz;
+    const tz = f.nx;
+    const sin = Math.max(0.3, Math.abs(c.dx * tz - c.dz * tx));
+    const hw = !c.road && g.plan.streets[c.way]?.kind === "highway" ? 5.6 : c.width / 2;
+    roadSpan.push(hw / sin + 2.5);
+  }
+  const near = (d: number): boolean => detail === "full" && (d < FULL_START || crossAt.some((q) => Math.abs(q - d) < FULL_REACH));
+  const onRoad = (d: number): boolean => crossAt.some((q, i) => Math.abs(q - d) < (roadSpan[i] as number));
+  type Run = { frames: Frame[]; near: boolean; road: boolean };
+  const land: Run[] = [];
   const wet: Frame[][] = [];
   let run: Frame[] = [];
   let isWet = false;
+  let isNear = false;
+  let isRoad = false;
   for (let i = 0; i < frames.length; i++) {
-    const w = onTrestle(at[i] as number);
-    if (i > 0 && w !== isWet) {
+    const d = at[i] as number;
+    const w = onTrestle(d);
+    const n = near(d);
+    const rd = !w && onRoad(d);
+    if (i > 0 && (w !== isWet || (!w && (n !== isNear || rd !== isRoad)))) {
       // The change's frame ends one run and begins the next.
       run.push(frames[i] as Frame);
-      (isWet ? wet : land).push(run);
+      if (isWet) wet.push(run);
+      else land.push({ frames: run, near: isNear, road: isRoad });
       run = [];
     }
     isWet = w;
+    isNear = n;
+    isRoad = rd;
     run.push(frames[i] as Frame);
   }
-  if (run.length > 1) (isWet ? wet : land).push(run);
+  if (run.length > 1) {
+    if (isWet) wet.push(run);
+    else land.push({ frames: run, near: isNear, road: isRoad });
+  }
 
   const look: Look = { seed: g.seed, spur: true };
   const low = detail === "low";
-  for (const r of land) {
+  // How far along the track each frame is (the bed's texture runs along it by this), and the pitch of the plain stretches' tie bars.
+  const alongOf = new Map<Frame, number>();
+  frames.forEach((f, i) => alongOf.set(f, at[i] as number));
+  let plainLength = 0;
+  if (!low) for (const rr of land) if (!rr.near && !rr.road) plainLength += runLength(rr.frames);
+  const barPitch = Math.max(TIE_PITCH, plainLength / MAX_TIE_BARS);
+  for (const rr of land) {
+    const r = rr.frames;
+    // (The plain rails and the bed alone where the track is not looked at close; the whole of it at the low tier.)
+    const plain = low || !rr.near;
     for (const part of byCell(r)) {
       if (part.length < 2) continue;
       const mid = frameAlong(part, runLength(part) / 2);
       const b = solid(mid.x, mid.z);
       // The bed, one crowned grid: displaced at the full tier, coarse (the same outline and tone) at the low.
-      const dense = resample(part, low ? STEP : BED_STEP_SPUR);
-      bedGrid(b, dense, look, low ? 1 : 0, SPUR_SKIRT);
+      // (None under a way that crosses: its paving and the crossing's panel are there, and the rails run over them.)
+      if (!rr.road) {
+        const dense = resample(part, plain ? STEP : BED_STEP_SPUR);
+        bedGrid(b, dense, look, plain ? 1 : 0, SPUR_SKIRT, alongOf.get(part[0] as Frame));
+        // The ties of a plain stretch, as flat bars on the bed (the real ones are within reach of a crossing and of the main line).
+        if (!low && !rr.near) {
+          // (Laid along the bed's own rows: the bed is straight between them, so a bar's height is the bed's there to the millimetre; the part's own frames lie between them and differ by a centimetre where the track is lifted.)
+          const n = Math.floor(runLength(dense) / barPitch);
+          for (let j = 0; j < n; j++) {
+            const f = frameAlong(dense, (j + 0.5) * barPitch);
+            if (Math.abs(f.x - roadCenterX(g.seed, f.z)) <= HIGHWAY_WINDOW) continue;
+            tieBar(b, look, f);
+          }
+        }
+      }
       // The rails: jointed every `JOINT` m, a few millimetres low at some joints, with fish plates at the full tier.
       const railFrames = part;
       const start = Math.round((mid.x + mid.z) * 3);
       const marks = railFrames.map((_, i) => runAt(railFrames, i));
       const dips = marks.map((s) => dipAt(look, s, start));
-      railPair(b, railFrames, look, low ? 1 : 0, (i) => dips[i] as number);
-      if (low) continue;
+      railPair(b, railFrames, look, plain ? 1 : 0, (i) => dips[i] as number);
+      if (plain || rr.road) continue;
       const len = runLength(part);
       // Fish plates at each joint, at the height the rail has there (its dips are laid at the frames, the rail between them straight).
       for (let k = 1; k * JOINT < len - 0.4; k++) {
@@ -176,6 +254,7 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail): void {
       const n = Math.floor(len / TIE_PITCH);
       for (let j = 0; j < n; j++) {
         const f = frameAlong(part, (j + 0.5) * TIE_PITCH);
+        if (Math.abs(f.x - roadCenterX(g.seed, f.z)) <= HIGHWAY_WINDOW) continue;
         tieAt(b, look, f, true);
         weedsAt(b, look, f, j, true);
         if (j % 8 === 0) spill(b, look, f, j, g.heightAt);
@@ -193,6 +272,52 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail): void {
     });
   }
   turnout(frames, solid);
+  if (flat !== undefined) crossings(g, frames, at, solid, flat, low, shade);
+}
+
+/** The ways that cross the spur, drawn on its frames: each street's panel and crossbucks, and the coast highway's flush crossing with its flashers. */
+function crossings(g: TownGround, frames: readonly Frame[], at: readonly number[], solid: Sink, flat: Sink, low: boolean, shade?: Sink): void {
+  const env = { gradeAt: (x: number, z: number): number => g.heightAt(x, z), heightAt: (x: number, z: number): number => g.heightAt(x, z) };
+  // On the highway the rails lie in the paving at the pinned heights, which differ from the ground mesh's by a few millimetres that wander: the flush panels follow the rails (the grade line the rails imply, from the nearest frame of the track), not the mesh.
+  const railGrade = (x: number, z: number): number => {
+    let best = Infinity;
+    let h = 0;
+    for (const f of frames) {
+      const d = (f.x - x) * (f.x - x) + (f.z - z) * (f.z - z);
+      if (d < best) {
+        best = d;
+        h = f.g;
+      }
+    }
+    return h + RAIL_TOP - SPUR_PAVING_LIFT;
+  };
+  const flushEnv = { gradeAt: railGrade, heightAt: (x: number, z: number): number => g.heightAt(x, z) };
+  for (const c of crossingsFor(g.plan, g.seed, g.anchor)) {
+    if (c.line !== "spur") continue;
+    let k = 0;
+    let best = Infinity;
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i] as Frame;
+      const d = (f.x - c.x) * (f.x - c.x) + (f.z - c.z) * (f.z - c.z);
+      if (d < best) {
+        best = d;
+        k = i;
+      }
+    }
+    const f = frameAlong(frames, at[k] as number);
+    const onHighway = !c.road && g.plan.streets[c.way]?.kind === "highway";
+    // The track about the crossing, every metre along the way's right of way (and 2.5 m beyond), for the panel to follow.
+    const span = (onHighway ? 5.6 : c.width / 2) / Math.max(0.3, Math.abs(c.dx * f.nx + c.dz * f.nz)) + 2.5;
+    const track: Frame[] = [];
+    const dc = at[k] as number;
+    for (let d = dc - span + 0.3; d <= dc + span - 0.3 + 1e-6; d += 1) track.push(frameAlong(frames, Math.max(0, Math.min(at[at.length - 1] as number, d))));
+    const b = solid(c.x, c.z);
+    // A crossbuck's post stands in the soft dark at its foot, as the town's poles and lamp posts do.
+    // Every crossing of the spur is a public one: flashers on its crossbucks, lit all night by a code of the crossing's own.
+    const code = nightCode(6 + (Math.abs(Math.floor(c.x * 7 + c.z * 3)) % 8), UNTIL_DAWN);
+    const foot = (x: number, z: number, base: number, fn: () => void): void => withContact(shade?.(x, z), () => standing(g, b, x, z, 1, 0, base, columnFeet(0.05, CROSSBUCK_POST), fn));
+    crossingOn(onHighway ? flushEnv : env, { ...f, x: c.x, z: c.z }, b, flat(c.x, c.z), c, low ? 1 : 0, onHighway ? { flush: true, flashers: true, foot, code } : { lower: 0.012, track, foot, flashers: true, code });
+  }
 }
 
 /** The switch stand at the turnout's heel: a low post with a lever and a target, beside the track on the side away from the spur's curve. */

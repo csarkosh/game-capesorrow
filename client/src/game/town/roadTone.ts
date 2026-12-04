@@ -23,7 +23,7 @@ import type { Rgb } from "./meshBuilder.js";
 const PALE: Rgb = [0.19, 0.19, 0.2];
 import { PARKING_LANE, ROADWAY_LIFT, roadwayLook } from "./streetGeometry.js";
 import { withOver } from "./groundSurfaces.js";
-import type { P2 } from "./surface.js";
+import { claimGround, type P2 } from "./surface.js";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import type { RoadWearContext } from "./roadWear.js";
 
@@ -171,6 +171,8 @@ export function roadTone(ctx: RoadWearContext): void {
                         // One convex polygon of six corners: the band's two ends are each three corners on a line (edge, middle, edge).
             const pts = [at(s0, c0 + d), at(s0, c0 + d + w), at(s1, c0 + d + w), at(s1, c0 + d), at(s1, c0 + d - w), at(s0, c0 + d - w)];
             if (pts.some((q) => Math.abs(q[0] - ctx.g.roadX(q[1])) < ROAD_BED_HALF + 0.6)) continue;
+            // Not over a band already laid (a street that meets this one at a slant has its own bands over the junction): the first keeps its ground.
+            if (!claimGround(ctx.g, pts)) continue;
             const verts = pts.map((q): [number, number, number] => [q[0], ctx.g.heightAt(q[0], q[1]) + ROADWAY_LIFT + 0.0012, q[1]]);
             const cs: Rgb[] = [col(f0), edgeCol, edgeCol, col(f1), edgeCol, edgeCol];
             surf.sink((pts[0]![0] + pts[3]![0]) / 2, (pts[0]![1] + pts[3]![1]) / 2).poly(verts, [0, 1, 0], cs, surface, { rank: TRACK_RANK });

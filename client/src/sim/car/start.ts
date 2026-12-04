@@ -7,6 +7,9 @@
 import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { baseGround, withDecks } from "../town/decks.js";
 import { planFor } from "../town/planFor.js";
+import { withBridges } from "../town/bridgeDeck.js";
+import { withTownBridge } from "../town/townBridgeDeck.js";
+import { withJetties } from "../town/jettyDeck.js";
 import { withTrestles } from "../town/railDeck.js";
 import { siteFor } from "../town/siteFor.js";
 import { constrainCircle } from "../town/solid.js";
@@ -25,24 +28,35 @@ const sqrt = Math.sqrt;
 const CURB_INSET = 1.2;
 /** The steps along the street that are tried, metres, and how far either way. */
 const STEP = 6.5, REACH = 78;
+/** How much room the spawning player has from the car's footprint, past the hull's radius, metres: a few strides to walk before the car's side. */
+const SPAWN_ROOM = 3;
 
-/** The ground the game is walked on: the engine's with the streets' trough filled, the harbour's decks and the railroad's trestles laid over it. */
+/** The ground the game is walked on: the engine's with the streets' trough filled, the harbour's decks, the railroad's trestles, the river mouth's jetties, the highway's bridge and the town bridge laid over it. */
 export function walkGround(seed: number): GroundField {
-  return withTrestles(withDecks(withStreets(baseGround(seed), seed), seed), seed);
+  return withSpans(withStreets(baseGround(seed), seed), seed);
+}
+
+/**
+ * The decks and spans of a world laid over a ground: the harbour's decks, the railroad's trestles, the river mouth's jetties, the highway's
+ * bridge and the town bridge. The one list of them: the ground the game is walked and driven on is made with it, and so is the ground a
+ * car is drawn on (`game/car/drivenGround.ts`), so that a car is never drawn under a deck the simulation has it on.
+ */
+export function withSpans(base: GroundField, seed: number): GroundField {
+  return withTownBridge(withBridges(withJetties(withTrestles(withDecks(base, seed), seed), seed), seed), seed);
 }
 
 const WHEELS = new Float64Array(8);
 const POS = { x: 0, y: 0, z: 0 };
 const VEL = { x: 0, y: 0, z: 0 };
 
-/** Whether the car's three circles at (x, z) heading (hx, hz) touch no building and no prop, and its footprint stays a hull's radius from the spawn at (spawnX, spawnZ). */
+/** Whether the car's three circles at (x, z) heading (hx, hz) touch no building and no prop, and its footprint stays a hull's radius and `SPAWN_ROOM` from the spawn at (spawnX, spawnZ). */
 function clear(seed: number, x: number, z: number, hx: number, hz: number, spawnX: number, spawnZ: number): boolean {
   // The spawn in the car's own axes: along the heading, and to the right of it ((hz, -hx)).
   const dx = spawnX - x;
   const dz = spawnZ - z;
   const eu = max(0, abs(dx * hx + dz * hz) - CAR_LENGTH / 2);
   const ev = max(0, abs(dx * hz - dz * hx) - CAR_WIDTH / 2);
-  if (eu * eu + ev * ev < HULL_RADIUS * HULL_RADIUS) return false;
+  if (eu * eu + ev * ev < (HULL_RADIUS + SPAWN_ROOM) * (HULL_RADIUS + SPAWN_ROOM)) return false;
   for (let i = 0; i < 3; i++) {
     const along = CAR_CIRCLES[i] as number;
     POS.x = x + hx * along;
@@ -60,7 +74,7 @@ function clear(seed: number, x: number, z: number, hx: number, hz: number, spawn
  * Where the car starts, in the world: at the curb nearest the plan's spawn. It lies along the nearest street of kind main,
  * street or avenue, 1.2 m inside the curb on the spawn's side, facing so that the curb is on its right. The places tried are
  * along the street from the spawn's foot, at 0, +6.5, -6.5, +13, -13 ... to 78 m either way: the first where the car's three
- * circles touch no building and no prop and whose footprint stays a hull's radius from the spawn. If none, the spawn's foot on the street's centre line.
+ * circles touch no building and no prop and whose footprint stays a hull's radius and `SPAWN_ROOM` from the spawn. If none, the spawn's foot on the street's centre line.
  */
 export function carStart(seed: number): { x: number; z: number; hx: number; hz: number } {
   const { anchor } = siteFor(seed);

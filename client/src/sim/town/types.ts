@@ -99,7 +99,11 @@ export type Plat = {
   readonly avenue: { readonly line: number; readonly width: number } | null;
 };
 
-export type StreetKind = "highway" | "avenue" | "main" | "street" | "alley" | "wharf" | "rail" | "stair";
+/**
+ * What a street is. `route` is the road inland of a river's estuary, the engine's own road laid in the plan as the downtown's back street: its polyline is the engine's stations, it is never cut back
+ * (`ends.ts`, `trim.ts`), its grade is the engine's (the ground is not cut for it) and town streets meet it as ordinary junctions that stop for it.
+ */
+export type StreetKind = "highway" | "avenue" | "main" | "street" | "alley" | "wharf" | "rail" | "stair" | "route";
 
 export type Street = {
   readonly id: number;
@@ -115,6 +119,8 @@ export type Street = {
   readonly name: string;
   /** True for the street that runs along the seam between two plats. */
   readonly seam?: boolean;
+  /** True for a street that is never cut back though no building stands beside part of it: the ways to the town bridge's landings on a river's estuary (and the port road that reaches them), and the back street of a bank with no road inland, which runs on to the highway. */
+  readonly whole?: boolean;
 };
 
 /**
@@ -186,7 +192,7 @@ export type Yard = {
 };
 
 /** What a street's end made by the plan is: a turnaround (a gravel bulb to turn in), a barricade, or a landing at the water. */
-export type EndKind = "turnaround" | "barricade" | "landing";
+export type EndKind = "turnaround" | "barricade" | "landing" | "bridge";
 
 /** A street's end that is no junction: where it is, which way it points (out of the street) and what is made there. */
 export type StreetEnd = {
@@ -286,6 +292,7 @@ export type BuildingKind =
   | "tavern"
   | "boarding house"
   | "depot"
+  | "coast guard station"
   | "customs house"
   | "silo"
   | "garage"
@@ -293,6 +300,14 @@ export type BuildingKind =
   | "fire hall"
   | "shake mill"
   | "junkyard"
+  | "ice house"
+  | "net shed"
+  | "boat shed"
+  | "harbour office"
+  | "freight depot"
+  | "machine shop"
+  | "marine supply"
+  | "substation"
   | "pier";
 
 export type Roof = "flat" | "gable" | "hip" | "shed";
@@ -333,6 +348,7 @@ export type LandmarkRole =
   | "courthouse"
   | "tsunami refuge"
   | "depot"
+  | "coast guard"
   | "customs house"
   | "cannery"
   | "bank"
@@ -454,6 +470,8 @@ export type LogPond = {
   readonly logs: readonly FloatingLog[];
   /** The jack ladder, a ramp from the water up to the mill, ending in a house; null if no place for one was found. */
   readonly jackLadder: { readonly a: Vec; readonly b: Vec; readonly bottom: number; readonly top: number; readonly width: number } | null;
+  /** The unit vector from the water to the land, where the shore runs along x (an estuary's bank): the piles are then listed in order round the boom, from one landward corner to the other, and the sticks chain one pile to the next. Absent on the open cove (the land lies toward +x). */
+  readonly land?: Vec;
 };
 
 /** The rusting cone of a wigwam burner on a closed mill's site. */
@@ -463,7 +481,7 @@ export type CargoKind = "logs" | "grain" | "seafood" | "autos" | "general cargo"
 
 /** Something on the terminal's yard: a deck of logs, a chip pile, a silo, a row of cargo or of parked cars, on compass axes. */
 export type YardItem = {
-  readonly kind: "log stack" | "chip pile" | "silo" | "bulk shed" | "containers" | "cars";
+  readonly kind: "log stack" | "chip pile" | "silo" | "bulk shed" | "containers" | "cars" | "elevator" | "tank" | "lumber stack" | "pallets";
   readonly x: number;
   readonly z: number;
   /** Half extents along x and along z (a cone or a silo's radius is in both). */
@@ -476,8 +494,52 @@ export type YardItem = {
 
 export type Barge = { readonly x: number; readonly z: number; readonly heading: Vec; readonly length: number; readonly beam: number; readonly cargo: "logs" | "chips" | "containers" | "vehicles" | "grain" };
 
+/** A ship at the terminal's berth, moored with its side to the quay: a hull drawn simply. `kind` follows what the port handles. */
+export type Ship = {
+  readonly kind: "bulker" | "log ship" | "container ship" | "car carrier" | "reefer";
+  readonly x: number;
+  readonly z: number;
+  /** The unit vector from stern to bow. */
+  readonly heading: Vec;
+  readonly length: number;
+  readonly beam: number;
+  readonly draft: number;
+  readonly colour: number;
+};
+
+/** A level pad the ground is to hold under a yard or a site: a rectangle of the town's frame and its height (the made ground reads it). */
+export type Pad = {
+  readonly use: "terminal yard" | "mill yard" | "tank farm";
+  readonly x0: number;
+  readonly x1: number;
+  readonly z0: number;
+  readonly z1: number;
+  readonly level: number;
+};
+
+/** A site kept for what a later stage builds (the passenger depot, the beach park) or a plain one (the Coast Guard's): a rectangle of the frame. */
+export type SiteMark = { readonly use: "passenger depot" | "beach park" | "coast guard" | "marina shore" | "boatyard"; readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number };
+
+/**
+ * A rubble-mound jetty from a cove strip's shore out to sea (`port/estuary/jetties.ts`): its root where the ground falls to the cap's height, its tip, the cap's `top` (a height in the world), the cap's half width
+ * and its length; the line runs along x. The harbour's light stands on the tip. (The jetties of an open coast's harbour have no cap and no mound of their own: those fields are the estuary's.)
+ */
+export type Jetty = { readonly bank: 1 | -1; readonly root: Vec; readonly tip: Vec; readonly top: number; readonly halfCap: number; readonly length: number };
+
+/** Why a bank of the river's mouth has no jetty. */
+export type JettyNote = { readonly bank: 1 | -1; readonly why: "no land at the highway" | "the shore is off the line" | "too near the highway" | "too shallow" | "too deep" | "the channel is too close" | "blocked by rock" };
+
+/** A travel lift (a boatyard's gantry over a slip, which runs along `axis`) at the head of a pier. */
+export type TravelLift = { readonly x: number; readonly z: number; readonly axis: Vec; readonly span: number; readonly length: number; readonly height: number };
+
 export type Terminal = {
   readonly cargo: CargoKind;
+  /** The berth's quay line, the gate on the port road and the siding's line (track is a later stage's), and the elevator's spout where there is one: records of the zones. */
+  readonly berth: { readonly a: Vec; readonly b: Vec } | null;
+  readonly gate: Vec | null;
+  readonly siding: { readonly a: Vec; readonly b: Vec } | null;
+  /** A ship moored at the berth (the port is alive), or null. */
+  readonly ship: Ship | null;
   /** The history says it stands idle: an empty yard and no barge. */
   readonly idle: boolean;
   readonly yard: readonly YardItem[];
@@ -493,13 +555,15 @@ export type Terminal = {
  * for which are dead, which are white and when each comes on.
  */
 export type Light = {
-  readonly kind: "harbour light" | "day beacon" | "pier light" | "pier lamp" | "quay lamp" | "float light" | "flood mast" | "yard light";
+  readonly kind: "harbour light" | "day beacon" | "jetty light" | "pier light" | "pier lamp" | "quay lamp" | "float light" | "flood mast" | "yard light";
   readonly x: number;
   readonly z: number;
   readonly height: number;
   readonly dx?: number;
   readonly dz?: number;
   readonly seed?: number;
+  /** The colour a jetty's light shows (`jetty light`): red to the right entering from the sea, green to the left. */
+  readonly hue?: "red" | "green";
 };
 
 /** What a working harbour has, as plan data in the town's frame. The floats and gangways are decks (`plan.decks`). */
@@ -514,6 +578,16 @@ export type Harbour = {
   readonly logPond: LogPond | null;
   readonly burner: Burner | null;
   readonly terminal: Terminal | null;
+  /** The harbour's fuel float, and the pier it is reached from: the deck ids of the float and its gangway, and the tank's place on it. */
+  readonly fuelFloat: { readonly float: number; readonly gangway: number; readonly tank: Vec } | null;
+  readonly travelLifts: readonly TravelLift[];
+  /** The tank farm's tanks (yard items of kind "tank"), standing on its pad. */
+  readonly tanks: readonly YardItem[];
+  readonly pads: readonly Pad[];
+  readonly sites: readonly SiteMark[];
+  readonly jetties: readonly Jetty[];
+  /** The banks of a river's mouth that got no jetty, with the reason (empty on an open coast). */
+  readonly jettyNotes: readonly JettyNote[];
   readonly lights: readonly Light[];
   /** The sentences that say what is there, with their years: they join the history's list. */
   readonly events: readonly HistoryEvent[];
@@ -531,6 +605,11 @@ export type Spur = {
   readonly serves: readonly ("mill" | "quay" | "terminal")[];
   /** The stretches of it that cross open water (indices of the first and last point, inclusive): they are carried on a trestle. */
   readonly wet: readonly { readonly from: number; readonly to: number }[];
+  /**
+   * On a river's estuary the spur's bed is graded into the ground (`spurGround.ts`): the height of the bed at each point (the sea 0), and how far it stands over the plan's guess of the natural ground there (negative: a cut), which sets
+   * the width of its banks. Both are as long as `points`. Absent on the open coast, where the bed follows the made ground.
+   */
+  readonly bed?: { readonly heights: readonly number[]; readonly offs: readonly number[] };
 };
 
 /**
@@ -539,6 +618,10 @@ export type Spur = {
  * positive), its roadway and whole right of way, and whether it is paved. The drawing (`railCrossings.ts`) reads these.
  */
 export type RailCrossing = {
+  /** Which line it crosses: the main line (`rail.ts`) or the town's own spur. Absent: the main line. */
+  readonly line?: "main" | "spur";
+  /** A way of the town (absent, `street`: `way` indexes `plan.streets`, or `plan.roads` when `road`) or a private drive's crossing of the main line (`private`: `way` is the drive's id in `plan.rail.drives`; no street, no junction). */
+  readonly kind?: "street" | "private";
   readonly x: number;
   readonly z: number;
   readonly way: number;
@@ -551,8 +634,30 @@ export type RailCrossing = {
 };
 
 /** What the plan says of the railroad (the main line itself, `rail.ts`, is the world's): the streets that cross it and the town's own spur. */
+/**
+ * A private gravel drive from the highway's edge to a yard across the main line (`port/estuary/drives.ts`): the Coast Guard's station's and the passenger depot's. `points` is its centre line, each with the bed's height (the sea 0), `offs` how far each bed height
+ * stands over the plan's estimate of the ground there; `apron` the paved apron on the highway's edge, `yard` the gravel yard, `crossing` the point on the main line's centre where it crosses and its seaward direction.
+ */
+export type Drive = {
+  readonly id: number;
+  readonly serves: "coast guard" | "depot";
+  readonly block: number;
+  readonly points: readonly { readonly x: number; readonly z: number; readonly h: number }[];
+  readonly offs: readonly number[];
+  readonly width: number;
+  readonly apron: Poly;
+  readonly yard: Poly;
+  readonly crossing: { readonly x: number; readonly z: number; readonly dx: number; readonly dz: number };
+};
+/** Why a station or depot has no drive: the land gives no line for one. */
+export type DriveNote = { readonly serves: "coast guard" | "depot"; readonly why: string };
+
 export type TownRail = {
+  /** The streets' and roads' crossings of the line and the spur's, ordered by z, then any private drive's after them (`kind: "private"`). */
   readonly crossings: readonly RailCrossing[];
+  /** The private drives to the station and the depot, and why a block has none. */
+  readonly drives: readonly Drive[];
+  readonly driveNotes: readonly DriveNote[];
   readonly spurs: readonly Spur[];
   /** The main line's centre in the town's frame, from the south of the site to the north (the highway's line shifted `RAIL_OFFSET` seaward): what the props keep clear of. */
   readonly main: readonly Vec[];
@@ -860,6 +965,8 @@ export type Unit = {
   readonly remodel: { readonly decade: number; readonly what: "widened window" | "bricked window" | "dropped fascia" | "new door" } | null;
   readonly interior: Interior;
   readonly signs: readonly Sign[];
+  /** True for a unit whose front looks at the water from the downtown's front street, the quay's: its eating places keep late hours (`game/town/hours.ts`). Absent for every other unit. */
+  readonly onFront?: true;
 };
 
 export type UpperUse = {
@@ -1008,8 +1115,25 @@ export type LitterKind = "can" | "cup" | "box" | "bottle" | "paper" | "bag" | "b
 export type Litter = { readonly x: number; readonly z: number; readonly hx: number; readonly hz: number; readonly kind: LitterKind; readonly seed: number };
 
 /** What stands in the streets, yards and docks: decided from the history in `port/props/`, drawn by `game/town/props/`. */
+/**
+ * The beach park on the south cove strip's site (`port/props/park.ts`): a lawn, a path from the highway side to the beach, a low sign by it, a small gravel lot where the strip has room off the highway, and the picnic
+ * tables and benches (their boxes are in `solids`). All in the town's frame.
+ */
+export type Park = {
+  readonly lawn: readonly Vec[];
+  readonly path: readonly Vec[];
+  readonly pathWidth: number;
+  readonly lot: readonly Vec[] | null;
+  readonly sign: { readonly x: number; readonly z: number; readonly hx: number; readonly hz: number };
+  readonly tables: readonly { readonly x: number; readonly z: number; readonly hx: number; readonly hz: number }[];
+  /** The benches by the path's end, looking out to sea: the park's own (boxes in `solids`), not the street's furniture, which the town's people sit on and which the park therefore leaves alone. */
+  readonly benches: readonly { readonly x: number; readonly z: number; readonly hx: number; readonly hz: number }[];
+};
+
 export type PlanProps = {
   readonly vehicles: readonly Vehicle[];
+  /** The beach park, where the plan has its site. */
+  readonly parks: readonly Park[];
   readonly trailers: readonly BoatTrailer[];
   readonly poles: readonly Pole[];
   readonly drops: readonly Drop[];
@@ -1068,8 +1192,12 @@ export type TownPlan = {
   readonly props: PlanProps;
   /** The made ground the old plat stands on: convex counter-clockwise polygons between the quay and the natural shore. */
   readonly fill: readonly { readonly polygon: Poly }[];
-  /** The quay: the straight edge of the made ground along the old plat, seaward of it the harbour. */
+  /** The quay: the straight edge of the made ground along the old plat, seaward of it the harbour. It is `quays[0]`. */
   readonly quay: Quay;
+  /** Every quay: the downtown's first, then (on a river's estuary) the terminal's berth as a record. */
+  readonly quays: readonly Quay[];
+  /** The low town bridge's place at the harbour's head on a river's estuary, or null: its landings and span as a record (the span is not built), `length` and `waterHalf` in metres, its deck 6 m. */
+  readonly townBridge: { readonly x: number; readonly a: Vec; readonly b: Vec; readonly length: number; readonly waterHalf: number; readonly deck: number } | null;
   /** Every deck a person can walk on over the water: aprons, piers, the wharf, sheds' platforms, floats and gangways. */
   readonly decks: readonly Deck[];
   /** The boat basin, boats, pilings, the mill's water, the terminal's yard and barge, and the lights. */

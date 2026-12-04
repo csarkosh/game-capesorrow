@@ -31,6 +31,8 @@ import type { Xf } from "./roomGeometry.js";
 import type { Shade, Surface } from "./townSurface.js";
 import type { Detail, TownGround } from "./townTypes.js";
 import { footprintPoints, footprintTaken, noteHouse, takeSpots, type HouseSeam } from "./houseSeam.js";
+import { worksParts } from "./buildingWorks.js";
+import { fixtureParts } from "./fixtureGeometry.js";
 
 export type PartsIn = {
   readonly g: TownGround;
@@ -96,6 +98,7 @@ export function partsGeometry(i: PartsIn): void {
   if (dwelling) housePart(i, full);
   else if (b.roof === "flat" || i.roofKind === "flat") flatRoofParts(i, full);
   kindParts(i, full, role);
+  fixtureParts(i);
   if (full) gutters(i);
   if (full && !dwelling) attachmentsGeometry(i);
 }
@@ -274,7 +277,10 @@ function housePart(i: PartsIn, full: boolean): void {
         for (let tries = 0; tries < 12 && !clear(s); tries++) s += 0.1;
         // Where no place along the wall is clear (an addition stands over it), there is no heat pump.
         const pumpAt = footprintPoints(w, s - 0.45, s + 0.45, 0.25, 0.75);
-        if (clear(s) && !footprintTaken(seam, i.g, pumpAt)) {
+        // Nor where the ground climbs a bank past its foot: the yard's soil would lie over its top.
+        const pumpFoot = wat(w, s, 0, 0.5);
+        const pumpBase = i.g.heightAt(pumpFoot[0], pumpFoot[2]);
+        if (clear(s) && !footprintTaken(seam, i.g, pumpAt) && pumpAt.every((q) => Math.abs(i.g.heightAt(q.x, q.z) - pumpBase) < 0.3)) {
           seam.occupied.push({ k: side, s0: s - 0.7, s1: s + 0.7 });
           takeSpots(seam, pumpAt);
           const p = wat(w, s, 0, 0.5);
@@ -693,6 +699,8 @@ export function porticoAt(b: Building, role: LandmarkRole | null, hasXf: boolean
 
 function kindParts(i: PartsIn, full: boolean, role: LandmarkRole | null): void {
   const { b, out, refs, frontAt } = i;
+  // The working port's own (an ice house's tower and chute, a net shed's racks, a transit shed's doors): what a trade puts on its building.
+  worksParts(i, full);
   const front = refs[frontAt] as WallRef;
   switch (b.kind) {
     case "gas station": gasStation(i); break;

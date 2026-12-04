@@ -79,13 +79,19 @@ describe("the finder of faces whose backs show nothing", () => {
   });
 });
 
+/**
+ * What the five full-tier seeds are given, ms. The finder is one synchronous run of rays over the faces of five towns, which the test runner cannot interrupt: it is judged late, by the time it took. It took 530 to 748 s on the cloud
+ * runners and 1,026 to 1,105 s on a slower one (the plan's own timing test ran 1.3 to 1.5 times slower there too), against 900 s, with the cross streets' fronts (`flankGeometry.ts`: 1.7 percent more faces) added: so the limit is 1,500 s.
+ */
+const FIVE_SEEDS_MS = 1_500_000;
+
 describe("no face of the town shows nothing from behind", () => {
   it("has no open back above the least area, on five seeds on the full tier", () => {
     for (const seed of FULL_SEEDS) {
       const r = lines(seed, "full", townGround(seed));
       expect(r.length, r.join("\n")).toBe(0);
     }
-  }, 900_000);
+  }, FIVE_SEEDS_MS);
   it("has none on the low tier either", () => {
     const r = lines(20261121, "low", townGround(20261121));
     expect(r.length, r.join("\n")).toBe(0);

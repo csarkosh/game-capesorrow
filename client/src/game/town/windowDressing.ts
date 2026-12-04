@@ -62,7 +62,8 @@ export function slatBlinds(b: Behind, sa: number, sb: number, top: number, drop:
     const tone = scaled(warm, 0.9);
     const ybot = y0 - n * pitch;
     // Behind the glass and clear of every face the wall's own builders have noted (`faceLedger.ts`): a transom bar or a frame's face is never within 2.45 cm of it.
-    const lowest = ybot + Math.min(bl0, br0);
+    // (The pull cord and the bottom rail hang 3 cm below the slats, and stand in their plane: a sign laid in the glass over them is kept clear of them too.)
+    const lowest = ybot + Math.min(bl0, br0) - 0.04;
     const oa = wat(w, sa, 0, off);
     const ob = wat(w, sb, 0, off);
     const face = off - standOff(w.nx, w.nz, oa[0], oa[2], ob[0], ob[2], lowest, y0, -1);
@@ -71,7 +72,7 @@ export function slatBlinds(b: Behind, sa: number, sb: number, top: number, drop:
     const bottom = y0 - n * pitch;
     const bl = sag > 0 ? -Math.abs(sag) : 0;
     const br = sag > 0 ? 0 : -Math.abs(sag);
-    out.poly([wat(w, sa, bottom + bl - 0.03, off), wat(w, sb, bottom + br - 0.03, off), wat(w, sb, bottom + br, off), wat(w, sa, bottom + bl, off)], [w.nx, 0, w.nz], scaled(warm, 0.62), undefined, { glow });
+    out.poly([wat(w, sa, bottom + bl - 0.03, face), wat(w, sb, bottom + br - 0.03, face), wat(w, sb, bottom + br, face), wat(w, sa, bottom + bl, face)], [w.nx, 0, w.nz], scaled(warm, 0.62), undefined, { glow });
   });
 }
 

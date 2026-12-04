@@ -87,7 +87,7 @@ const MIN_LEG = 3;
 /** Two streets whose directions' cosine exceeds this lie nearly one along the other (about 26 degrees). */
 const PARALLEL_COS = 0.9;
 
-const GRID: readonly StreetKind[] = ["street", "avenue", "main"];
+const GRID: readonly StreetKind[] = ["street", "avenue", "main", "route"];
 
 type Pt = { x: number; z: number };
 
@@ -99,6 +99,7 @@ function isGrid(k: StreetKind): boolean {
 function weight(kind: StreetKind | "road"): number {
   switch (kind) {
     case "highway":
+    case "route":
       return 5;
     case "main":
       return 4;
@@ -407,6 +408,10 @@ export function findJunctions(inp: JunctionInput): Junction[] {
         if (a === undefined || b === undefined) continue;
         const dot = Math.abs(a.dx * b.dx + a.dz * b.dz);
         if (dot <= PARALLEL_COS) continue;
+        // Two streets that end where they meet, in one line (one street laid in two pieces: the highway strip's stretch from the highway to the company street, and the rest of its line), do not cross: neither lies along the other.
+        const ua = la.filter((l) => l.to - l.from > 1e-6);
+        const ub = lb.filter((l) => l.to - l.from > 1e-6);
+        if (a.kind !== "route" && b.kind !== "route" && ua.length === 1 && ub.length === 1 && (ua[0] as RawLeg).dx * (ub[0] as RawLeg).dx + (ua[0] as RawLeg).dz * (ub[0] as RawLeg).dz < -PARALLEL_COS) continue;
         const total = (x: RawLeg[]): number => x.reduce((sum, l) => sum + Math.max(0, l.to - l.from), 0);
         const lesser = weight(a.kind) !== weight(b.kind) ? (weight(a.kind) < weight(b.kind) ? la : lb) : total(la) <= total(lb) ? la : lb;
         const other = lesser === la ? a : b;
@@ -441,8 +446,10 @@ export function findJunctions(inp: JunctionInput): Junction[] {
       }
       if (legs.length < 2) return null;
       solved = solveWith(legs, false);
-      // A leg shorter than its mouth is a stub the pavement covers.
-      const short = legs.findIndex((l, i) => !l.engine && (solved as Solved).mouth[i]! > l.to - MIN_STRIP * 0.5 && l.to - l.from < (solved as Solved).mouth[i]! + MIN_STRIP);
+      // A leg shorter than its mouth is a stub the pavement covers. (Not the two legs of the road inland when both are: a short segment of the road is no stub, the road runs on
+      // into the next, and a street that crosses it without them has nothing to meet: it was laid straight over the road's roadway, its curbs and sidewalks across it.)
+      const isShort = (l: RawLeg, i: number): boolean => !l.engine && (solved as Solved).mouth[i]! > l.to - MIN_STRIP * 0.5 && l.to - l.from < (solved as Solved).mouth[i]! + MIN_STRIP;
+      const short = legs.findIndex((l, i) => isShort(l, i) && !(l.kind === "route" && legs.filter((o) => o.street === l.street).length === 2 && legs.every((o, k) => o.street !== l.street || isShort(o, k))));
       if (short >= 0 && legs.length > 2) {
         const drop = legs[short] as RawLeg;
         legs = legs.filter((l) => l !== drop);
@@ -626,13 +633,14 @@ export function findJunctions(inp: JunctionInput): Junction[] {
 
   // ---- Records.
   const core = coreOf(inp);
+  const strip = stripOf(inp);
   const civic = civicSpots(inp);
   const out: Junction[] = [];
   type Pre = { x: number; z: number; legs: JunctionLeg[]; corners: JunctionCorner[]; closed: JunctionLeg[]; streets: number[]; kind: JunctionKind; stem: number; skew: number; legacy: "planter" | null; core: boolean; civic: boolean; weight: number; hasEngine: boolean; tight: boolean };
   const pres: Pre[] = [];
   for (const b of built) {
     if (b === null) continue;
-    pres.push(finish(b, inp, core, civic));
+    pres.push(finish(b, inp, core, civic, strip));
   }
 
   // Decide control, marks, ramps; all-way stops at the busiest corners of the core.
@@ -663,6 +671,17 @@ function dist2(p: Pt, q: Pt): number {
 /** Where the core of the town is, as polygons: the blocks of the core and the civic blocks. */
 function coreOf(inp: JunctionInput): readonly (readonly Vec[])[] {
   return inp.blocks.filter((b) => b.district === "core" || b.district === "civic").map((b) => b.polygon);
+}
+
+/** How near a highway strip's block a junction stands to be the strip's: a strip block keeps its distance from the highway's centre line, where its streets meet it. */
+const STRIP_REACH = 26;
+
+/**
+ * The highway strip's blocks, as polygons: its motels, restaurants and gas stations stand either side of the road a guest crosses on foot, so its streets' meetings with the highway are marked
+ * crosswalks, as the core's were on the cove's highway.
+ */
+function stripOf(inp: JunctionInput): readonly (readonly Vec[])[] {
+  return inp.blocks.filter((b) => b.district === "highway strip").map((b) => b.polygon);
 }
 
 function coreMiddle(inp: JunctionInput): Pt {
@@ -697,7 +716,7 @@ function civicSpots(inp: JunctionInput): Vec[] {
 }
 
 /** A cluster's records: the shaped legs, the corners, the kind and the angle. */
-function finish(b: Built, inp: JunctionInput, core: readonly (readonly Vec[])[], civic: readonly Vec[]): {
+function finish(b: Built, inp: JunctionInput, core: readonly (readonly Vec[])[], civic: readonly Vec[], strip: readonly (readonly Vec[])[]): {
   x: number; z: number; legs: JunctionLeg[]; corners: JunctionCorner[]; closed: JunctionLeg[]; streets: number[]; kind: JunctionKind; stem: number; skew: number; legacy: "planter" | null; core: boolean; civic: boolean; weight: number; hasEngine: boolean; tight: boolean;
 } {
   const raw = b.raw;
@@ -723,7 +742,9 @@ function finish(b: Built, inp: JunctionInput, core: readonly (readonly Vec[])[],
   const cutLegs: JunctionLeg[] = b.cuts.map((c) => ({ ...legPlain(c.leg), mouth: c.mouth, bandLeft: c.mouth, bandRight: c.mouth, closed: true }));
   const legs: JunctionLeg[] = raw.map((l, i) => {
     const mouth = solved.mouth[i] as number;
-    return { ...legPlain(l), mouth, bandLeft: solved.bandLeft[i] as number, bandRight: solved.bandRight[i] as number, ...sidesOf(inp, l, mouth) };
+    // (A leg of the road inland that was kept as no stub, its segment ending inside the pavement, runs on into the road's next segment: it ends `MIN_STRIP` past its mouth.)
+    const to = l.kind === "route" && mouth > l.to - MIN_STRIP * 0.5 ? mouth + MIN_STRIP : l.to;
+    return { ...legPlain(l), to, mouth, bandLeft: solved.bandLeft[i] as number, bandRight: solved.bandRight[i] as number, ...sidesOf(inp, l, mouth) };
   });
   // A corner has its curb return and its sidewalk only where both legs it joins have them on the sides that meet there; else the pavement turns in a plain radius into gravel.
   const corners = solved.corners.map((k): JunctionCorner => {
@@ -746,7 +767,7 @@ function finish(b: Built, inp: JunctionInput, core: readonly (readonly Vec[])[],
       }
     }
   }
-  const inCore = core.some((p) => nearPoly(p, { x, z }, 14));
+  const inCore = core.some((p) => nearPoly(p, { x, z }, 14)) || (b.hasEngine && strip.some((p) => nearPoly(p, { x, z }, STRIP_REACH)));
   const near = civic.some((c) => dist2(c, { x, z }) < 45 * 45);
   const weightSum = raw.reduce((s, l) => s + (l.engine ? 0 : weight(l.kind)), 0);
   const streetsIds = b.streets.slice();
@@ -857,7 +878,7 @@ function markDeadEnds(out: Junction[], inp: JunctionInput, byId: (id: number) =>
       const fwd = l.dx * g.tx + l.dz * g.tz > 0;
       const farEnd = fwd ? "b" : "a";
       const end = inp.ends.find((e) => e.street === l.street && e.at === farEnd);
-      if (end === undefined || end.kind === "landing") return l;
+      if (end === undefined || end.kind === "landing" || end.kind === "bridge") return l;
       const so = (l.x - g.ax) * g.tx + (l.z - g.az) * g.tz;
       for (let c = 0; c < out.length; c++) {
         if (c === a) continue;

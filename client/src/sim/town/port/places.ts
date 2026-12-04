@@ -25,13 +25,17 @@ export function ensureMunicipal(downtown: readonly number[], lots: Lot[], buildi
 /** Where a visitor takes a room for the night. A rooming house (by the week and the month) is not one: the business stage makes one the town's inn where there is no hotel or motel. */
 const LODGING: readonly Trade[] = ["hotel", "motel", "inn"];
 
-/** How much a unit is wanted as the town's restaurant: one at least 7 m wide is preferred (the room's booths and its tables of four want the width). */
-export function restaurantScore(_b: Building, u: Unit): number {
-  return u.s1 - u.s0 >= 7 ? 1 : 0;
+/** How much a building is wanted as seaward: on a river's estuary a unit whose front looks toward the water is preferred (the front street's own). */
+const waterFacing = (b: Building, seaward?: { readonly x: number; readonly z: number }): number =>
+  seaward !== undefined && b.front !== null && b.front.x * seaward.x + b.front.z * seaward.z > 0.5 ? 2 : 0;
+
+/** How much a unit is wanted as the town's restaurant: one at least 7 m wide is preferred (the room's booths and its tables of four want the width), and on a river's estuary one whose front looks toward the water. */
+export function restaurantScore(b: Building, u: Unit, seaward?: { readonly x: number; readonly z: number }): number {
+  return (u.s1 - u.s0 >= 7 ? 1 : 0) + waterFacing(b, seaward);
 }
 
-/** Finds the five places in the finished plan: the first open unit of the trade in the downtown (the landmark hotel first, then a hotel, then a motel or the inn; a tavern building for the bar), the municipal building as the office, and the restaurant (a diner where the downtown has no restaurant). */
-export function placesOf(downtown: readonly number[], lots: readonly Lot[], buildings: readonly Building[], uses: readonly BuildingUse[], landmarks: readonly Landmark[]): Places {
+/** Finds the five places in the finished plan: the first open unit of the trade in the downtown (the landmark hotel first, then a hotel, then a motel or the inn; a tavern building for the bar), the municipal building as the office, and the restaurant (a diner where the downtown has no restaurant). On a river's estuary `seaward` is the direction of the water: the bar and the restaurant prefer a front that looks at it. */
+export function placesOf(downtown: readonly number[], lots: readonly Lot[], buildings: readonly Building[], uses: readonly BuildingUse[], landmarks: readonly Landmark[], seaward?: { readonly x: number; readonly z: number }): Places {
   const find = (trades: readonly Trade[], prefer: (b: Building, u: Unit) => number): Place | null => {
     let best: { place: Place; score: number } | null = null;
     for (const use of uses) {
@@ -55,8 +59,9 @@ export function placesOf(downtown: readonly number[], lots: readonly Lot[], buil
   return {
     office: { building: hall.building, unit: null, door: { s: Math.round(((uses[hall.building]!.frame?.width ?? 0) / 2) * 100) / 100, width: MUNICIPAL_DOOR_WIDTH } },
     lodging: must(find(LODGING, (b) => (hotel.includes(b.id) ? 2 : b.kind === "hotel" ? 1 : 0)), "hotel"),
-    bar: must(find(["tavern"], (b) => (b.kind === "tavern" ? 1 : 0)), "tavern"),
+    // On an estuary the bar is one of the front street's: a tavern whose front looks toward the water is preferred.
+    bar: must(find(["tavern"], (b) => (b.kind === "tavern" ? 1 : 0) + waterFacing(b, seaward)), "tavern"),
     cafe: must(find(["cafe"], () => 0), "cafe"),
-    restaurant: must(find(["restaurant"], restaurantScore) ?? find(["diner"], restaurantScore), "restaurant or diner"),
+    restaurant: must(find(["restaurant"], (b, u) => restaurantScore(b, u, seaward)) ?? find(["diner"], (b, u) => restaurantScore(b, u, seaward)), "restaurant or diner"),
   };
 }

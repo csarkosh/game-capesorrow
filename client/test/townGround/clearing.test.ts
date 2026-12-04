@@ -62,6 +62,27 @@ function distanceToBlocks(plan: TownPlan, p: { x: number; z: number }): number {
   return d;
 }
 
+/** The props of a chunk this file looks at (a tree's trunk, a cliff's box, a rock), by the middle of their box, in the world's frame. */
+type Kept = { material: string; x: number; z: number };
+const KEPT_MATERIALS: readonly string[] = ["trunk", CLIFF_MATERIAL, "rock"];
+const CHUNKS = new Map<string, Kept[]>();
+/**
+ * What a chunk holds of those, made once for the file: generating a chunk is the engine's whole forest pass, which the trunks' test and the cliffs' test both ran over the
+ * same chunks of the same worlds (about 1,400 for each world, of which the cliffs' test asks for about half).
+ */
+function keptIn(seed: number, cx: number, cz: number): Kept[] {
+  const key = `${seed},${cx},${cz}`;
+  let kept = CHUNKS.get(key);
+  if (kept === undefined) {
+    kept = [];
+    for (const prop of generateChunk(seed, cx, cz).props) {
+      if (KEPT_MATERIALS.includes(prop.material)) kept.push({ material: prop.material, x: (prop.box.min.x + prop.box.max.x) / 2, z: (prop.box.min.z + prop.box.max.z) / 2 });
+    }
+    CHUNKS.set(key, kept);
+  }
+  return kept;
+}
+
 /** Every tree trunk of every chunk of the town and a margin round it, in the plan's frame. */
 function trunksOf(seed: number): { x: number; z: number }[] {
   const site = siteFor(seed);
@@ -74,9 +95,9 @@ function trunksOf(seed: number): { x: number; z: number }[] {
   const out: { x: number; z: number }[] = [];
   for (let cx = cx0; cx <= cx1; cx++) {
     for (let cz = cz0; cz <= cz1; cz++) {
-      for (const prop of generateChunk(seed, cx, cz).props) {
+      for (const prop of keptIn(seed, cx, cz)) {
         if (prop.material !== "trunk") continue;
-        out.push({ x: (prop.box.min.x + prop.box.max.x) / 2 - site.anchor.x, z: (prop.box.min.z + prop.box.max.z) / 2 - site.anchor.z });
+        out.push({ x: prop.x - site.anchor.x, z: prop.z - site.anchor.z });
       }
     }
   }
@@ -89,6 +110,7 @@ describe("the forest by the lot", () => {
     for (const seed of [...SEEDS, CORNER_SEED]) {
       const plan = planFor(seed);
       const trunks = trunksOf(seed);
+      const circles = plan.buildings.filter((b) => b.lot !== -1).map((b) => ({ id: b.id, x: b.centre.x, z: b.centre.z, r: Math.sqrt(b.halfAlong * b.halfAlong + b.halfAcross * b.halfAcross) }));
       const lotHasBuilding = new Set<number>();
       for (const b of plan.buildings) if (b.lot !== -1) lotHasBuilding.add(b.lot);
       let nearBuilding = 0;
@@ -100,8 +122,9 @@ describe("the forest by the lot", () => {
       let corners = 0;
       let closest = Infinity;
       for (const t of trunks) {
-        for (const b of plan.buildings) {
-          if (b.lot === -1) continue;
+        for (const b of circles) {
+          // (A building whose circle is farther off than the nearest so far and than the clearance has a footprint that is too.)
+          if (Math.hypot(t.x - b.x, t.z - b.z) - b.r - 1e-6 >= Math.max(closest, TREE_BUILDING_CLEAR)) continue;
           const d = toFootprint(plan, b.id, t.x, t.z);
           closest = Math.min(closest, d);
           if (d < TREE_BUILDING_CLEAR) nearBuilding++;
@@ -134,6 +157,8 @@ describe("the forest by the lot", () => {
       const site = siteFor(seed);
       const plan = planFor(seed);
       const found = { grass: 0, bush: 0, shrub: 0, rock: 0, wood: 0, onStreet: 0, nearBuilding: 0, paved: 0, yardGrass: 0 };
+      // Each building's circle, which holds its footprint: a point farther from the circle than a limit is farther from the footprint than that, and is not looked at again for this building.
+      const circles = plan.buildings.filter((b) => b.lot !== -1).map((b) => ({ id: b.id, x: b.centre.x, z: b.centre.z, r: Math.sqrt(b.halfAlong * b.halfAlong + b.halfAcross * b.halfAcross), yard: standsInYard(plan, b) }));
       for (const [cls, key] of [[CLUTTER_GRASS, "grass"], [CLUTTER_BUSH, "bush"], [CLUTTER_SHRUB, "shrub"], [CLUTTER_ROCK, "rock"], [CLUTTER_DRIFTWOOD, "wood"]] as const) {
         for (let z = plan.bounds.z0 + 60; z < plan.bounds.z1 - 60; z += 128) {
           const lo = site.anchor.x + plan.bounds.x0;
@@ -146,7 +171,11 @@ describe("the forest by the lot", () => {
             }
             found[key]++;
             if (toPavement(plan, p.x, p.z) < CLUTTER_STREET_CLEAR) found.onStreet++;
-            for (const b of plan.buildings) if (b.lot !== -1 && toFootprint(plan, b.id, p.x, p.z) < (standsInYard(plan, b) ? standClear(cls) : CLUTTER_BUILDING_CLEAR)) found.nearBuilding++;
+            for (const b of circles) {
+              const limit = b.yard ? standClear(cls) : CLUTTER_BUILDING_CLEAR;
+              if (Math.hypot(p.x - b.x, p.z - b.z) - b.r - 1e-6 >= limit) continue;
+              if (toFootprint(plan, b.id, p.x, p.z) < limit) found.nearBuilding++;
+            }
             const block = plan.blocks.find((bl) => contains(bl.polygon, p, 0));
             if (block !== undefined) {
               if (isPaved(block.district)) found.paved++;
@@ -174,9 +203,9 @@ describe("the forest by the lot", () => {
       let outside = 0;
       for (let cx = Math.floor((site.anchor.x - 150) / CHUNK_SIZE); cx <= Math.floor((site.anchor.x + 700) / CHUNK_SIZE); cx++) {
         for (let cz = Math.floor((COVE_Z - TOWN_Z_HALF - 96) / CHUNK_SIZE); cz <= Math.floor((COVE_Z + TOWN_Z_HALF + 96) / CHUNK_SIZE); cz++) {
-          for (const prop of generateChunk(seed, cx, cz).props) {
-            const x = (prop.box.min.x + prop.box.max.x) / 2;
-            const z = (prop.box.min.z + prop.box.max.z) / 2;
+          for (const prop of keptIn(seed, cx, cz)) {
+            const x = prop.x;
+            const z = prop.z;
             const inside = Math.abs(z - COVE_Z) < TOWN_Z_HALF && x - roadCenterX(seed, z) < TOWN_INLAND && x - roadCenterX(seed, z) > -150;
             if (prop.material === CLIFF_MATERIAL && inside) cliffsIn++;
             if (prop.material === "trunk" && !inside) outside++;
@@ -191,7 +220,7 @@ describe("the forest by the lot", () => {
     let found = 0;
     for (let cx = Math.floor((road - 100) / CHUNK_SIZE); cx <= Math.floor((road + 700) / CHUNK_SIZE); cx++) {
       for (let cz = Math.floor(1700 / CHUNK_SIZE); cz <= Math.floor(2100 / CHUNK_SIZE); cz++) {
-        for (const prop of generateChunk(seed, cx, cz).props) if (prop.material === CLIFF_MATERIAL || prop.material === "rock") found++;
+        for (const prop of keptIn(seed, cx, cz)) if (prop.material === CLIFF_MATERIAL || prop.material === "rock") found++;
       }
     }
     expect(found).toBeGreaterThan(0);

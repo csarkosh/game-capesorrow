@@ -32,7 +32,7 @@ const DARK: Rgb = [0.025, 0.025, 0.03];
 /** How far a crawl-space hatch's frame stands off the foundation's face, metres: a real thing, not paint (its door is a step, 3 cm, further out). */
 const HATCH_OFF = 0.03;
 /** The ranks of paint a foundation's marks are in (`paint.ts`), over the foundation's own face and one over the next: the stretches of its pours and the skirt's dark, then the lines (courses, cracks, the vent, a skirt's boards), then algae, then the splash of mud. They lie flush, 2 mm a rank. */
-const L = { base: 1, line: 2, algae: 3, mud: 4 } as const;
+const L = { base: 1, line: 2, algae: 3, mud: 4, vent: 5 } as const;
 
 type Kind = "concrete" | "block" | "brick" | "pier";
 
@@ -231,7 +231,7 @@ function foundation(g: TownGround, h: HouseSeam, out: MeshBuilder, neg: number):
         // A vent: a dark grille a hand above the ground.
         const vs = w.length * (0.2 + 0.6 * hash01(key, 2200));
         const g0 = groundAt(g, w, vs);
-        if (top - g0 > 0.35 && !inGap(vs, vs + 0.4)) out.poly([wat(w, vs, g0 + 0.17, lie(L.line)), wat(w, vs + 0.4, g0 + 0.17, lie(L.line)), wat(w, vs + 0.4, g0 + 0.33, lie(L.line)), wat(w, vs, g0 + 0.33, lie(L.line))], [w.nx, 0, w.nz], [0.04, 0.04, 0.04], "steel", { paint: L.line });
+        if (top - g0 > 0.35 && !inGap(vs, vs + 0.4)) out.poly([wat(w, vs, g0 + 0.17, lie(L.vent)), wat(w, vs + 0.4, g0 + 0.17, lie(L.vent)), wat(w, vs + 0.4, g0 + 0.33, lie(L.vent)), wat(w, vs, g0 + 0.33, lie(L.vent))], [w.nx, 0, w.nz], [0.04, 0.04, 0.04], "steel", { paint: L.vent });
       }
     }
     // Algae climbs the foundation in uneven columns on the shaded walls and the neglected, and the splash of mud goes up from the ground, higher in some places than others.
@@ -399,7 +399,8 @@ function place(g: TownGround, h: HouseSeam, out: MeshBuilder, kind: string, at: 
     stand(c, disc(0.2, 0.1), () => withMat("rubber", () => out.cylinder(c[0], c[2], c[1], 0.2, 0.1, 8, [0.06, 0.2, 0.1], [0.05, 0.16, 0.08], 0.17)));
     withMat("rubber", () => out.prism([bib[0] + w.nx * 0.05, bib[1] - 0.02, bib[2] + w.nz * 0.05], [c[0] - w.tx * 0.1, c[1] + 0.1, c[2] - w.tz * 0.1], 0.014, 4, [0.06, 0.2, 0.1], [0.06, 0.2, 0.1]));
     const e = ctr(s + 0.9 + 1.4 * hs(1), 0.9 + 1.6 * hs(2));
-    withMat("rubber", () => out.prism([c[0] + w.tx * 0.15, c[1] + 0.04, c[2] + w.tz * 0.15], [e[0], e[1] + 0.03, e[2]], 0.014, 4, [0.06, 0.2, 0.1], [0.06, 0.2, 0.1]));
+    // (It lies a hand over the ground, over the splash's soil: a hose on the grass, not in the soil's plane.)
+    withMat("rubber", () => out.prism([c[0] + w.tx * 0.15, c[1] + 0.085, c[2] + w.tz * 0.15], [e[0], e[1] + 0.085, e[2]], 0.014, 4, [0.06, 0.2, 0.1], [0.06, 0.2, 0.1]));
   } else if (kind === "drain") {
     // A splash block under the downspout, or a pipe that leads the water off across the lawn.
     const c = ctr(s + 0.3, 0.38);

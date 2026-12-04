@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
-import { COVE_Z, HEAD_HALF_WIDTH, SEA_LEVEL, coastGround, coveFor, roadCenterX, roadCorridorOverD, roadGradeAt } from "@csarkosh/engine/sim/olympic";
+import { COVE_Z, HEAD_HALF_WIDTH, inlandRoadAt, SEA_LEVEL, coastGround, coveFor, roadCenterX, roadCorridorOverD, roadGradeAt, valleyPadOver } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt, type TerrainSample } from "@csarkosh/engine/sim/terrain";
+import { estuaryPlaneD } from "../../src/sim/town/estuaryPlane.js";
+import { ESTUARY_DP, ESTUARY_F, estuaryGroundOf, estuaryWindowInto } from "../../src/sim/town/estuaryGround.js";
 import { RAIL_REACH } from "../../src/sim/town/railGround.js";
 import { railCenterX } from "../../src/sim/town/rail.js";
-import { BANK, EDGE, FAR_FROM, HILL_EXTRA, HILL_FROM, HILL_GRADE, HILL_TO, OWN_FLATS, OWN_HILL, QUAY, QUAY_JOIN, RELIEF_LIMIT, TOWN_INLAND, TOWN_Z_HALF, bankD, madePlaneD, townGroundD } from "../../src/sim/town/ground.js";
+import { BANK, EDGE, FAR_FROM, HILL_EXTRA, HILL_FROM, HILL_GRADE, HILL_TO, QUAY, QUAY_JOIN, RELIEF_LIMIT, TOWN_INLAND, TOWN_Z_HALF, bankD, madePlaneD, townGroundD } from "../../src/sim/town/ground.js";
 import { COVER_FADE, COVER_HOLD, coverD } from "../../src/sim/town/cover.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { fillWindowD, townFillFor } from "../../src/sim/town/fill.js";
 import { shoreSplineOf, shoreXAt } from "../../src/sim/town/shoreSpline.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
+import { coast, nearInlandRoad, planeWhole } from "./estuaryTest.js";
 import { TEN_SEEDS } from "./seeds.js";
 import { madeGround } from "./made.js";
 
@@ -24,7 +27,7 @@ function lcg(seed: number): () => number {
 
 /** The made ground alone, over the coast's, at a world point (what the coast hands the overlay, and the overlay's answer). */
 function made(seed: number, x: number, z: number): TerrainSample {
-  const { u, uDz, ground } = coastGround(seed, x, z);
+  const { u, uDz, ground } = coast(seed, x, z);
   return townGroundD(seed, x, z, u, uDz, ground);
 }
 
@@ -34,6 +37,14 @@ function planeAt(seed: number, x: number, z: number): TerrainSample {
   const plane = madePlaneD(seed, x, z, u, uDz);
   if (plane === null) throw new Error("no plane here");
   return plane;
+}
+
+/** The valley window and the estuary plane's dry window at a world point. */
+function estuaryWindowAt(seed: number, x: number, z: number): { f: number; dp: number } {
+  const site = siteFor(seed);
+  const { u, uDz } = coastGround(seed, x, z);
+  estuaryWindowInto(estuaryGroundOf(site)!, x - site.anchor.x, z - COVE_Z, u, uDz);
+  return { f: ESTUARY_F.v, dp: ESTUARY_DP.v };
 }
 
 /** The town's cover at a world point, as the made ground reads it (the outlying lots level nothing: their ground is the land's own). */
@@ -180,9 +191,15 @@ describe("the town's made ground", () => {
 
   it("changes from the flats' grade to the hill's by an ease, not a crease: the slope is continuous and monotone across the highway", () => {
     let step = 0;
+    let used = 0;
     for (const seed of [20261121, 1, 424242]) {
-      for (const z of [-300, 0, 200]) {
+      // Where there is a plane (not at the river's mouth, where the shore stands at the highway) and its flats' grade is the gentler (the highway's grade line stands high on the bridge's approach, and where it is
+      // steeper than the hill's the plane's slope falls across the highway and does not rise).
+      for (const z of [-450, -400, -300, -200, 200, 300, 400, 450]) {
         const road = roadCenterX(seed, z);
+        const here = madePlaneD(seed, road + HILL_FROM - 6, z, coastGround(seed, road + HILL_FROM - 6, z).u, coastGround(seed, road + HILL_FROM - 6, z).uDz);
+        if (here === null || !(here.dx < HILL_GRADE / 2)) continue;
+        used++;
         let last = planeAt(seed, road + HILL_FROM - 6, z).dx;
         const first = last;
         for (let u = HILL_FROM - 6; u <= HILL_TO + 6; u += 0.25) {
@@ -196,30 +213,36 @@ describe("the town's made ground", () => {
         expect(last).toBeCloseTo(HILL_GRADE, 12);
       }
     }
+    expect(used).toBeGreaterThanOrEqual(5);
     // A quintic ease over 34 m: the slope moves by at most 1.875 * 0.06 / 34 * 0.25 in a step.
     expect(step).toBeLessThan(0.002);
     process.stderr.write(`largest change of the x-slope between points 0.25 m apart across the highway: ${step.toExponential(2)}\n`);
   });
 
-  it("keeps the town's ground walkable: where the plan stands, all but a few of 100 points are under a slope of 0.10 (the land the blocks stand on is up to 14 percent, and the relief keeps a share of it), and the highway's own width is under 0.13 (its grade line follows the ground, which climbs more where the bay's shelf is narrow)", () => {
+  it("keeps the town's ground walkable: where the plan stands on the road's bank, all but a few of 100 points are under a slope of 0.10, and the road inland's own width is under 0.13", () => {
+    // (Restated for the estuary: the plan stands on the river's banks and the road inland is its spine, not the coast highway. The points are those of the road's bank between the waterline and the road's level strip.)
     let total = 0;
     let steep = 0;
     let worst = 0;
     let corridorWorst = 0;
     for (const seed of TEN_SEEDS) {
       const site = siteFor(seed);
-      const line = shoreSplineOf(site);
-      for (let zr = -TOWN_Z_HALF; zr <= TOWN_Z_HALF; zr += 6) {
-        const shore = site.anchor.x + shoreXAt(line, zr).v;
-        const z = COVE_Z + zr;
-        const road = roadCenterX(seed, z);
-        // From 14 m inland of the water's edge (the bank is tested apart), where the plan stands whole.
-        for (let x = shore + 14; x <= road + TOWN_INLAND; x += 6) {
+      const est = site.estuary!;
+      const sg = est.road.side;
+      for (let xf = 40; xf <= 1500; xf += 6) {
+        const x = site.anchor.x + xf;
+        const r = inlandRoadAt(seed, 0, x);
+        if (r === null) continue;
+        const rd = (r.centreZ - COVE_Z - est.axisZ) * sg;
+        const i = Math.round((xf - est.x0) / est.step);
+        const wl = sg > 0 ? est.waterN[i]! : -est.waterS[i]!;
+        for (let d = wl + 14; d <= rd + 24; d += 6) {
+          const z = COVE_Z + est.axisZ + sg * d;
           if (cover(seed, x, z) < 0.999) continue;
           const s = madeGround(seed, x, z);
           if (s === null) continue;
           const g = Math.hypot(s.dx, s.dz);
-          if (Math.abs(x - road) <= 14) corridorWorst = Math.max(corridorWorst, g);
+          if (Math.abs(d - rd) <= 14) corridorWorst = Math.max(corridorWorst, g);
           else {
             total++;
             if (g > 0.1) steep++;
@@ -228,8 +251,8 @@ describe("the town's made ground", () => {
         }
       }
     }
-    process.stderr.write(`slope where the plan stands over ten seeds: ${steep} of ${total} points over 0.10 (${((steep / total) * 100).toFixed(2)}%), steepest ${worst.toFixed(2)}; within 14 m of the highway steepest ${corridorWorst.toFixed(3)}\n`);
-    expect(total).toBeGreaterThan(10000);
+    process.stderr.write(`slope where the plan stands on the road's bank over ten seeds: ${steep} of ${total} points over 0.10 (${((steep / total) * 100).toFixed(2)}%), steepest ${worst.toFixed(2)}; within 14 m of the road inland steepest ${corridorWorst.toFixed(3)}\n`);
+    expect(total).toBeGreaterThan(2000);
     expect(steep / total).toBeLessThan(0.03);
     expect(corridorWorst).toBeLessThan(0.13);
   });
@@ -249,6 +272,9 @@ describe("the town's made ground", () => {
       let streets = 0;
       for (const st of plan.streets) {
         if (st.kind === "highway" || st.kind === "rail" || st.kind === "wharf") continue;
+        // (Restated for the estuary: the road inland runs on past the last block and back to the highway, and the streets to the town bridge's landings run out to where its span will stand; the ground of
+        // such a stretch, which no block stands near, is the valley's with the engine's corridor. A street whose middle has a block's corner within 20 m is covered whole.)
+        if (!plan.blocks.some((b) => b.polygon.some((p) => Math.hypot(p.x - (st.a.x + st.b.x) / 2, p.z - (st.a.z + st.b.z) / 2) < 20))) continue;
         streets++;
         if (coverD(plan, (st.a.x + st.b.x) / 2, (st.a.z + st.b.z) / 2).v >= 0.999) covered++;
       }
@@ -298,40 +324,41 @@ describe("the town's made ground", () => {
     process.stderr.write(`gradient vs finite difference at 300 points of the plan: worst ${worst.toExponential(2)}\n`);
   });
 
-  it("keeps relief inside what it declares: the made ground is the plane where the relief window is shut (the fill, the quay's 14 m, the highway's 14 m), and elsewhere within RELIEF_LIMIT and the town's own amplitude of it", () => {
+  it("keeps relief inside what it declares: the made ground is the estuary plane where the relief window is shut (the fill, the quay's 14 m, the road's 24 m), and elsewhere within RELIEF_LIMIT of it", () => {
+    // (Restated for the estuary: the plane is the road's bank's, graded to the road inland, and the relief is shut along it; the valley has no relief of the town's own laid on it.)
     let shut = 0;
     let open = 0;
     let worst = 0;
     for (const seed of TEN_SEEDS.slice(0, 5)) {
       const site = siteFor(seed);
-      const plan = planFor(seed);
-      for (let zr = -400; zr <= 400; zr += 16) {
-        const z = COVE_Z + zr;
-        const road = roadCenterX(seed, z);
-        // Within the highway's own width, and the plan standing whole: exactly the plane.
-        for (const u of [-10, -4, 0, 5, 12]) {
-          const x = road + u;
+      const est = site.estuary!;
+      const sg = est.road.side;
+      for (let xf = 600; xf <= 1300; xf += 16) {
+        const x = site.anchor.x + xf;
+        const r = inlandRoadAt(seed, 0, x);
+        if (r === null) continue;
+        const rd = (r.centreZ - COVE_Z - est.axisZ) * sg;
+        // (Within `PLANE_FLAT` (10 m) of the road's centre, where the plane is whole: past it the hill's own ground is blended in over `PLANE_HILL_BLEND`, and once the port's blocks cover that blend a point 18 m off is no longer the plane.)
+        for (const off of [-20, -8, 0, 6, 9]) {
+          const z = COVE_Z + est.axisZ + sg * (rd + off);
           if (cover(seed, x, z) < 1) continue;
-          const here = coastGround(seed, x, z);
-          const plane = madePlaneD(seed, x, z, here.u, here.uDz);
-          if (plane === null || !(x - site.anchor.x > shoreXAt(shoreSplineOf(site), zr).v + 20)) continue;
-          expect(Math.abs(townGroundD(seed, x, z, here.u, here.uDz, here.ground).h - plane.h), `seed ${seed} z ${z} u ${u}`).toBeLessThan(1e-9);
+          const plane = estuaryPlaneD(seed, x, z);
+          if (plane === null) continue;
+          expect(Math.abs(made(seed, x, z).h - plane.h), `seed ${seed} x ${xf} off ${off}`).toBeLessThan(1e-9);
           shut++;
         }
-        // Where it is open: the ground is within the limit and the own relief of the plane.
-        for (const u of [-60, 100, 200]) {
-          const x = road + u;
+        // Where it is open: the ground is within the limit of the plane.
+        for (const off of [-90, -60]) {
+          const z = COVE_Z + est.axisZ + sg * (rd + off);
           if (cover(seed, x, z) < 1) continue;
-          const here = coastGround(seed, x, z);
-          const plane = madePlaneD(seed, x, z, here.u, here.uDz);
+          const plane = estuaryPlaneD(seed, x, z);
           if (plane === null) continue;
-          const off = Math.abs(townGroundD(seed, x, z, here.u, here.uDz, here.ground).h - plane.h);
-          worst = Math.max(worst, off);
-          expect(off, `seed ${seed} z ${z} u ${u}`).toBeLessThanOrEqual(RELIEF_LIMIT + Math.max(OWN_FLATS, OWN_HILL) + 1e-9);
+          const diff = Math.abs(made(seed, x, z).h - plane.h);
+          worst = Math.max(worst, diff);
+          expect(diff, `seed ${seed} x ${xf} off ${off}`).toBeLessThanOrEqual(RELIEF_LIMIT + 1e-9);
           open++;
         }
       }
-      expect(plan.blocks.length).toBeGreaterThan(0);
     }
     expect(shut).toBeGreaterThan(50);
     expect(open).toBeGreaterThan(50);
@@ -358,14 +385,17 @@ describe("the town's made ground", () => {
         if (cover(seed, x, z) !== 0) continue;
         // The railroad's bed is laid over the place's ground along the whole coast (`railGround.ts`): a point it reaches is the bed's, tested in `townRail/`.
         if (Math.abs(x - railCenterX(seed, z)) < RAIL_REACH + 1) continue;
-        const own = coastGround(seed, x, z);
+        // The engine's road inland is its own last stage over the river's flats.
+        if (nearInlandRoad(seed, x, z)) continue;
+        const own = coast(seed, x, z);
+        const bandH = coastGround(seed, x, z).ground.h;
         const got = elevationSampleAt(seed, x, z);
-        const plain = roadCorridorOverD(seed, z, own.u, own.uDz, own.ground);
+        const plain = roadCorridorOverD(seed, z, own.u, own.uDz, valleyPadOver(seed, x, z, own.ground));
         // The place asks the engine for the beach's own shape (`PORTASHTON_PLACE.beach`: a storm ridge, cusps, bars, hummocks), which `coastGround`
         // does not carry: where the coast's plain ground is in the beach's band (0.8 m under the still sea to the sand's top at 4 m) the
         // ground is the plain one within the shape's reach (its relief is 35 cm at the most, its added slope under 0.35), and outside the
         // band it is the plain one exactly, as it was everywhere before the shape.
-        if (own.ground.h > -0.85 && own.ground.h < 4.05) {
+        if (bandH > -0.85 && bandH < 4.05) {
           expect(Math.abs(got.h - plain.h), `seed ${seed} at (${x.toFixed(1)}, ${z.toFixed(1)})`).toBeLessThan(0.45);
           expect(Math.hypot(got.dx - plain.dx, got.dz - plain.dz)).toBeLessThan(0.4);
           shaped++;
@@ -382,10 +412,12 @@ describe("the town's made ground", () => {
           }
           if (cover(seed, f.at(s), z) !== 0) continue;
           if (Math.abs(f.at(s) - railCenterX(seed, z)) < RAIL_REACH + 1) continue;
-          const own = coastGround(seed, f.at(s), z);
+          if (nearInlandRoad(seed, f.at(s), z)) continue;
+          const own = coast(seed, f.at(s), z);
+          const bandH = coastGround(seed, f.at(s), z).ground.h;
           const got = elevationSampleAt(seed, f.at(s), z);
-          const plain = roadCorridorOverD(seed, z, own.u, own.uDz, own.ground);
-          if (own.ground.h > -0.85 && own.ground.h < 4.05) {
+          const plain = roadCorridorOverD(seed, z, own.u, own.uDz, valleyPadOver(seed, f.at(s), z, own.ground));
+          if (bandH > -0.85 && bandH < 4.05) {
             expect(Math.abs(got.h - plain.h), `seed ${seed} along the shore at z ${z}`).toBeLessThan(0.45);
             expect(Math.hypot(got.dx - plain.dx, got.dz - plain.dz)).toBeLessThan(0.4);
             shaped++;
@@ -400,39 +432,41 @@ describe("the town's made ground", () => {
     process.stderr.write(`the coast's own beyond the cover: ${checked} points checked (${shaped} of them in the beach's band, held within the shape's reach), ${inFill} left out for lying in the plan's fill or its bank\n`);
   });
 
-  it("follows the highway's grade line wherever the plan stands along it: its height at the highway is the grade line's, worst case over ten seeds", () => {
+  it("follows the road inland's grade line wherever the plan stands along it: its height at the road's centre is the grade line's, worst case over ten seeds", () => {
+    // (Restated for the estuary: the estuary plane reaches the engine's grade line for the road inland exactly, `FLAT` metres before the road's centre, and stays at it across the road.)
     let worst = 0;
     let checked = 0;
     const rows: string[] = [];
     for (const seed of TEN_SEEDS) {
+      const site = siteFor(seed);
+      const est = site.estuary!;
       let seedWorst = 0;
-      let gradeLeast = Infinity;
-      let gradeGreatest = -Infinity;
-      for (let z = -TOWN_Z_HALF; z <= TOWN_Z_HALF; z += 4) {
-        const road = roadCenterX(seed, z);
-        const { u, uDz, ground } = coastGround(seed, road, z);
-        if (cover(seed, road, z) < 1) continue;
-        const h = townGroundD(seed, road, z, u, uDz, ground).h;
-        seedWorst = Math.max(seedWorst, Math.abs(h - roadGradeAt(seed, z).h));
+      for (let xf = 40; xf <= 1500; xf += 2) {
+        const x = site.anchor.x + xf;
+        const r = inlandRoadAt(seed, 0, x);
+        if (r === null) continue;
+        const z = r.centreZ;
+        if (cover(seed, x, z) < 1) continue;
+        const { u, uDz, ground } = coast(seed, x, z);
+        const f = estuaryWindowAt(seed, x, z);
+        if (f.f < 1 || f.dp < 1) continue;
+        const h = townGroundD(seed, x, z, u, uDz, ground).h;
+        seedWorst = Math.max(seedWorst, Math.abs(h - r.grade));
         checked++;
-        const f = frame(seed, z);
-        const grade = planeAt(seed, f.at(60), z).dx;
-        gradeLeast = Math.min(gradeLeast, grade);
-        gradeGreatest = Math.max(gradeGreatest, grade);
       }
       worst = Math.max(worst, seedWorst);
-      rows.push(`seed ${String(seed).padStart(9)}: highway grade ${roadGradeAt(seed, 0).h.toFixed(2)} m at the anchor, plane grade ${gradeLeast.toFixed(4)} to ${gradeGreatest.toFixed(4)}, mismatch at the highway ${seedWorst.toExponential(1)} m`);
+      rows.push(`seed ${String(seed).padStart(9)}: road inland grade ${inlandRoadAt(seed, 0, site.anchor.x + est.x0 + 600)!.grade.toFixed(2)} m at 600 m, mismatch at the road's centre ${seedWorst.toExponential(1)} m`);
     }
     expect(checked).toBeGreaterThan(500);
     expect(worst).toBeLessThan(1e-9);
-    process.stderr.write(`${rows.join("\n")}\nworst mismatch with the highway's grade over ten seeds: ${worst.toExponential(2)} m\n`);
+    process.stderr.write(`${rows.join("\n")}\nworst mismatch with the road inland's grade over ten seeds: ${worst.toExponential(2)} m\n`);
   });
 
   it("ends at the water's edge in a bank, from the quay down to the coast's own ground below the tide line, and not a spike", () => {
     // The footprint's own bank, at every z: the ground is taken with no fill, so that the plan's fill, which now reaches
     // seaward of the natural shore at the cove, does not stand in the bank's place (its quay's bank is tested in fill.test.ts).
     const natural = (seed: number, x: number, z: number) => {
-      const { u, uDz, ground } = coastGround(seed, x, z);
+      const { u, uDz, ground } = coast(seed, x, z);
       return townGroundD(seed, x, z, u, uDz, ground, []);
     };
     let steepest = 0;
@@ -440,8 +474,8 @@ describe("the town's made ground", () => {
     for (const seed of TEN_SEEDS) {
       const heads = coveFor(seed).heads;
       for (let z = -TOWN_Z_HALF + 8; z < TOWN_Z_HALF; z += 8) {
-        // Where the plan stands at the water's edge.
-        if (cover(seed, frame(seed, z).at(0), z) < 1) continue;
+        // Where the plan stands at the water's edge, and the estuary's windows leave the plane (and so its bank) whole.
+        if (cover(seed, frame(seed, z).at(0), z) < 1 || !planeWhole(seed, frame(seed, z).at(-BANK), z) || !planeWhole(seed, frame(seed, z).at(0), z)) continue;
         // The cove's two headlands reach 100 to 150 m seaward of the waterline in a ridge 60 m across: on their
         // flanks the shore runs east and west and the coast's own ground beyond the bank is the ridge's.
         const atHeadland = heads.some((h) => Math.abs(z - h.z) < HEAD_HALF_WIDTH + 16);
@@ -449,7 +483,7 @@ describe("the town's made ground", () => {
         const top = natural(seed, f.at(0), z);
         const foot = natural(seed, f.at(-f.foot), z);
         expect(top.h).toBeCloseTo(QUAY, 9);
-        expect(foot.h).toBe(coastGround(seed, f.at(-f.foot), z).ground.h);
+        expect(foot.h).toBe(coast(seed, f.at(-f.foot), z).ground.h);
         widest = Math.max(widest, f.foot);
         if (!atHeadland) expect(foot.h, `seed ${seed} z ${z}`).toBeLessThan(SEA_LEVEL);
         let wet = false;

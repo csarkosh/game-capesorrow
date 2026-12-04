@@ -34,7 +34,7 @@ describe("the harbour's working lights, on three seeds", () => {
         }
       }
       for (const l of lights) {
-        if (l.kind === "harbour light" || l.kind === "day beacon") continue;
+        if (l.kind === "harbour light" || l.kind === "day beacon" || l.kind === "jetty light") continue;
         const onDeck = plan.decks.some((d) => inDeck(l, d, 0.05));
         // The plan's own measure: land is where the shore is no more than the flat's 9 m seaward of the point (`SHORE_FLAT`).
         const onLand = shoreAt(site, l.z) - l.x <= 9;

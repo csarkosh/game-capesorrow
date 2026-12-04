@@ -78,8 +78,8 @@ describe("the people outside", () => {
         most = Math.max(most, n);
         const cap = ceilingAt(h, units);
         expect(n, `${h.toFixed(1)}`).toBeLessThanOrEqual(cap);
-        // The small hours are nearly empty.
-        if (h >= 1 && h <= 5) expect(n, `${h.toFixed(1)}`).toBeLessThanOrEqual(3);
+        // The small hours are nearly empty: 3 at the most, and where the downtown is built up past the reference (the crowd after dark follows its open units up to twice the curve) 6.
+        if (h >= 1 && h <= 5) expect(n, `${h.toFixed(1)}`).toBeLessThanOrEqual(Math.max(3, ceilingAt(h, units)));
         // A town of a fair size keeps most of its ceiling from late morning to late afternoon and a few at eight and at eight at night.
         if (k >= 0.4 && h >= 11 && h <= 16.5) expect(n, `${h.toFixed(1)}`).toBeGreaterThanOrEqual(Math.floor(0.4 * cap));
       }
@@ -114,18 +114,26 @@ describe("the people outside", () => {
         const where = `${p.reason} #${p.id} at ${x.toFixed(1)}, ${z.toFixed(1)}`;
         expect(inRoadway(plan, x, z, 0.3), where).toBe(false);
         // (A bench's sitter is in its own box.)
+        // (The least distance to a prop is held once, and the first building a person stands in: an `expect` for each of the plan's thousands of props and its buildings for each person was most of this test's time.)
+        let nearProp = Infinity;
         for (const b of p.bench >= 0 ? [] : solids) {
           const a = (x - b.cx) * b.ux + (z - b.cz) * b.uz;
           const c = -(x - b.cx) * b.uz + (z - b.cz) * b.ux;
-          expect(Math.hypot(Math.max(Math.abs(a) - b.hu, 0), Math.max(Math.abs(c) - b.hv, 0)), `${where} in a prop`).toBeGreaterThanOrEqual(PROP_CLEAR - 1e-6);
+          nearProp = Math.min(nearProp, Math.hypot(Math.max(Math.abs(a) - b.hu, 0), Math.max(Math.abs(c) - b.hv, 0)));
         }
+        expect(nearProp, `${where} in a prop`).toBeGreaterThanOrEqual(PROP_CLEAR - 1e-6);
+        let within = -1;
         for (const b of plan.buildings) {
           const hu = b.bearing.a / b.bearing.c;
           const hv = b.bearing.b / b.bearing.c;
           const a = (x - b.centre.x) * hu + (z - b.centre.z) * hv;
           const c = -(x - b.centre.x) * hv + (z - b.centre.z) * hu;
-          expect(Math.abs(a) > b.halfAlong || Math.abs(c) > b.halfAcross, `${where} in building ${b.id}`).toBe(true);
+          if (!(Math.abs(a) > b.halfAlong || Math.abs(c) > b.halfAcross)) {
+            within = b.id;
+            break;
+          }
         }
+        expect(within, `${where} in a building`).toBe(-1);
         expect(isDowntown(p.district), where).toBe(true);
         expect(PERSON_MODELS.includes(p.model)).toBe(true);
         expect(Number.isFinite(outdoorWorld(ground, p).y)).toBe(true);
@@ -266,6 +274,7 @@ describe("the people outside", () => {
         if (p.reason === "window shopping" || p.activity === "wipe") continue;
         if (p.bench < 0) {
           expect(facingClear(plan, x, z, fx, fz), `${p.reason} ${p.activity} #${p.id} at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
+          let faced = -1;
           for (const b of plan.buildings) {
             const hu = b.bearing.a / b.bearing.c;
             const hv = b.bearing.b / b.bearing.c;
@@ -274,9 +283,11 @@ describe("the people outside", () => {
               const pz = z + fz * d - b.centre.z;
               const a = px * hu + pz * hv;
               const c = -px * hv + pz * hu;
-              expect(Math.abs(a) < b.halfAlong - 0.05 && Math.abs(c) < b.halfAcross - 0.05, `${p.reason} #${p.id} faces building ${b.id}`).toBe(false);
+              if (Math.abs(a) < b.halfAlong - 0.05 && Math.abs(c) < b.halfAcross - 0.05) faced = b.id;
             }
+            if (faced >= 0) break;
           }
+          expect(faced, `${p.reason} #${p.id} faces a building`).toBe(-1);
         }
         if (p.bench >= 0) {
           const f = plan.props.furniture.find((q) => q.id === p.bench);

@@ -7,7 +7,7 @@
 import { facingYaw } from "@csarkosh/engine/sim/facing";
 import { area, bbox, centroid, dist, segDist, toLocal, type Vec } from "../geom.js";
 import type { Reservation } from "../lots.js";
-import type { TownNames } from "../names.js";
+import { portOf, type TownNames } from "../names.js";
 import { chance, int, pick, type Rng } from "../rng.js";
 import type { Block, Building, History, Landmark, LandmarkRole, Lot, Spawn } from "../types.js";
 import type { BlockMeta, Layout } from "./layout.js";
@@ -58,7 +58,8 @@ function nearest(blocks: readonly Block[], ids: readonly number[], target: Vec):
 export function planLandmarks(site: TownSite, layout: Layout, history: History, rng: Rng): LandmarkPlan {
   const { blocks, meta, old } = layout;
   /** The rows of each block already reserved. */
-  const taken: { lo: boolean; hi: boolean }[] = blocks.map(() => ({ lo: false, hi: false }));
+  // (A single-loaded block has one row, the low one: its high row is taken from the start.)
+  const taken: { lo: boolean; hi: boolean }[] = blocks.map((b) => ({ lo: false, hi: meta[b.id]!.single === true }));
   const reservations: Reservation[] = [];
   const isOld = (id: number): boolean => meta[id]!.tag === "old";
   const inDowntown = layout.downtown;
@@ -163,7 +164,8 @@ export function planLandmarks(site: TownSite, layout: Layout, history: History, 
   }
 
   // The depot stands beside the railroad's main line (`rail.ts`), which runs seaward of the highway: the block beside it, on its seaward side, nearest the core.
-  if (history.railroad) {
+  // (On a river's estuary the depot is the rail stage's: it stands on the cove strip by the main line, and no block of the downtown is its place.)
+  if (history.railroad && site.estuary === undefined) {
     const railX = (z: number): number => roadAt(site, z) - RAIL_OFFSET;
     const beside = (b: Block): number => {
       let d = Infinity;
@@ -193,6 +195,10 @@ export function planLandmarks(site: TownSite, layout: Layout, history: History, 
     }
     if (best >= 0) reserve(best, "depot", "hi", 24);
   }
+  // On a river's estuary the depot is the one lot of its own block on the cove strip, beside the main line (the spur's stage laid the block where the history has a spur).
+  if (history.railroad && site.estuary !== undefined && layout.depotBlock != null) reservations.push({ block: layout.depotBlock, role: "depot", side: "lo", at: "start", width: 26, whole: true });
+  // On a river's estuary the Coast Guard's station is the one lot of its own block on the north cove strip.
+  if (site.estuary !== undefined && layout.guardBlock != null) reservations.push({ block: layout.guardBlock, role: "guard", side: "lo", at: "start", width: 26, whole: true });
   const term = ids((b, x) => x.site === "terminal");
   if (term.length > 0) {
     let best = term[0]!;
@@ -282,6 +288,7 @@ const ROLE_OF: Record<string, LandmarkRole> = {
   lodge: "lodge",
   customs: "customs house",
   depot: "depot",
+  guard: "coast guard",
   terminal: "port terminal",
   church: "church",
   school: "high school",
@@ -338,8 +345,11 @@ export function bindLandmarks(
       case "depot":
         add("depot", `${townName} Depot`, b.id, `The railroad depot, where the track along the shore meets the wharf street.`);
         break;
+      case "guard":
+        add("coast guard", `${townName} Coast Guard Station`, b.id, `The Coast Guard's station on the north beach, a boat bay to the sea, where the lookout watches the river's mouth.`);
+        break;
       case "terminal":
-        add("port terminal", `Port of ${townName} Terminal`, b.id, `The public port's terminal (created in ${history.port.year}), which handles ${history.port.handles}.`);
+        add("port terminal", `${portOf(townName)} Terminal`, b.id, `The public port's terminal (created in ${history.port.year}), which handles ${history.port.handles}.`);
         break;
       case "church":
         add("church", `${names.saints[saint++ % names.saints.length]!} Church`, b.id, `A church of the old town.`);
@@ -386,7 +396,7 @@ export function bindLandmarks(
 
 function rank(role: string): number {
   if (role === "municipal") return 0;
-  const order = ["hotel", "bank", "lodge", "customs", "depot", "terminal", "church", "school", "hospital", "courthouse", "refuge"];
+  const order = ["hotel", "bank", "lodge", "customs", "depot", "guard", "terminal", "church", "school", "hospital", "courthouse", "refuge"];
   const i = order.indexOf(role);
   return i < 0 ? 99 : i + 1;
 }

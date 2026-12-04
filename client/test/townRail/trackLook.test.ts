@@ -4,6 +4,7 @@ import { finish } from "@csarkosh/engine/game/syncJobs";
 import { railCell, type RailLod } from "../../src/game/town/railGeometry.js";
 import { railWorld } from "../../src/game/town/railWorld.js";
 import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
+import { townLayer } from "../../src/game/town/townLayers.js";
 import { LAYER_NAMES } from "../../src/game/town/townLayers.js";
 import { SURFACE_FLOATS } from "../../src/game/town/meshBuilder.js";
 import { bedGrid, hashAt, lumps, stretchAt, tieAt } from "../../src/game/town/trackLook.js";
@@ -120,8 +121,73 @@ describe("the look of the track", () => {
       return b;
     }, "low");
     const low = builders.reduce((n, b) => n + b.vertices, 0);
-    // Before the look: 18792.
-    expect(low).toBeLessThanOrEqual(18792);
+    // Before the look: 18792, of the cove's spur; the estuary's runs from the highway to the mill (1.5 km, 230 points) and has 19826.
+    expect(low).toBeLessThanOrEqual(24000);
     expect(low).toBeGreaterThan(5000);
+  });
+
+  /** The spur built at a tier, every builder it fills (the crossings' flat sink too). */
+  function spurAt(detail: "full" | "low"): MeshBuilder[] {
+    const g = townGround(SEED);
+    const builders: MeshBuilder[] = [];
+    const sink = (): MeshBuilder => {
+      const b = new MeshBuilder();
+      builders.push(b);
+      return b;
+    };
+    spurGeometry(g, sink, detail, sink);
+    return builders;
+  }
+
+  it("lays the spur's bed texture at one scale along the track and across it, and adds at most 12,000 vertices at the full tier and none at the low (G8)", () => {
+    // Before: the full tier 32,222 vertices and the low 20,716 (the crossings' sink included). The bed's texture ran along the world's z, so on the spur's east-west stretches it was
+    // 25 times as dense along the track as across it (median 22.8, 90th percentile 25.0, worst 130 of the texels' densest to thinnest).
+    const full = spurAt("full");
+    const low = spurAt("low");
+    const vertices = (bs: MeshBuilder[]): number => bs.reduce((n, b) => n + b.vertices, 0);
+    expect(vertices(full)).toBeLessThanOrEqual(32222 + 12000);
+    expect(vertices(full)).toBeGreaterThan(32222 + 2000);
+    // (G9c: 20,716 + 320: the flasher heads on the crossbucks of the spur's two street crossings, 160 vertices each, which both tiers draw.)
+    expect(vertices(low)).toBeLessThanOrEqual(20716 + 320);
+    const gravel = LAYER_NAMES.indexOf("gravel");
+    const tile = townLayer("gravel").tile;
+    let worst = 0;
+    let n = 0;
+    for (const b of [...full, ...low]) {
+      const a = b.finish();
+      for (let t = 0; t < a.indices.length / 3; t++) {
+        const idx = [a.indices[t * 3] as number, a.indices[t * 3 + 1] as number, a.indices[t * 3 + 2] as number];
+        if (a.surface[(idx[0] as number) * SURFACE_FLOATS] !== gravel) continue;
+        const P = idx.map((i) => [a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number]);
+        // The bed's own triangles: the across coordinate (the offset from the centre line, 3.7 m added) is within the bed's width.
+        const U = idx.map((i) => [(a.uvs[i * 2] as number) * (tile[0] as number), (a.uvs[i * 2 + 1] as number) * (tile[1] as number)]);
+        if (!U.every((q) => (q[0] as number) >= 1.2 && (q[0] as number) <= 6.2)) continue;
+        const e1 = [0, 1, 2].map((k) => (P[1] as number[])[k]! - (P[0] as number[])[k]!);
+        const e2 = [0, 1, 2].map((k) => (P[2] as number[])[k]! - (P[0] as number[])[k]!);
+        const nrm = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
+        const nl = Math.hypot(nrm[0]!, nrm[1]!, nrm[2]!);
+        if (nl < 1e-9 || Math.abs(nrm[1]! / nl) < 0.6) continue;
+        // The triangle's plane coordinates, and the map to the texture's metres: its singular values are the densest and the thinnest.
+        const l1 = Math.hypot(e1[0]!, e1[1]!, e1[2]!);
+        const ux = e1.map((v) => v / l1);
+        const nn = nrm.map((v) => v / nl);
+        const vx = [nn[1]! * ux[2]! - nn[2]! * ux[1]!, nn[2]! * ux[0]! - nn[0]! * ux[2]!, nn[0]! * ux[1]! - nn[1]! * ux[0]!];
+        const q2 = [e2[0]! * ux[0]! + e2[1]! * ux[1]! + e2[2]! * ux[2]!, e2[0]! * vx[0]! + e2[1]! * vx[1]! + e2[2]! * vx[2]!];
+        const det = l1 * q2[1]!;
+        if (Math.abs(det) < 1e-9) continue;
+        const du = [[(U[1] as number[])[0]! - (U[0] as number[])[0]!, (U[1] as number[])[1]! - (U[0] as number[])[1]!], [(U[2] as number[])[0]! - (U[0] as number[])[0]!, (U[2] as number[])[1]! - (U[0] as number[])[1]!]];
+        // du = dq * J^T, dq = [[l1, 0], [q2x, q2y]]: J^T = inv(dq) * du.
+        const JT = [[du[0]![0]! / l1, du[0]![1]! / l1], [(du[1]![0]! - q2[0]! * (du[0]![0]! / l1)) / q2[1]!, (du[1]![1]! - q2[0]! * (du[0]![1]! / l1)) / q2[1]!]];
+        const a2 = JT[0]![0]! ** 2 + JT[0]![1]! ** 2 + JT[1]![0]! ** 2 + JT[1]![1]! ** 2;
+        const d2 = Math.abs(JT[0]![0]! * JT[1]![1]! - JT[0]![1]! * JT[1]![0]!);
+        const root = Math.sqrt(Math.max(0, a2 * a2 - 4 * d2 * d2));
+        const s1 = Math.sqrt((a2 + root) / 2);
+        const s2 = Math.sqrt(Math.max(1e-12, (a2 - root) / 2));
+        worst = Math.max(worst, s1 / s2);
+        n++;
+      }
+    }
+    expect(n).toBeGreaterThan(5000);
+    expect(worst).toBeLessThanOrEqual(1.5);
   });
 });

@@ -57,7 +57,9 @@ import { lineDist } from "../railKeepOut.js";
 import { densify, relaxed, roundedPath, leastRadius, SPUR_MIN_RADIUS } from "./spur.js";
 import { splitAtStairs } from "./stairs.js";
 import { GROW_MAX_SLOPE, GROW_MIN_SHARE, LOT_AREA, blockBudget, eligible, grow, lotBudget, neighbours, type GrowCell } from "./growth.js";
-import type { Block, District, History, Plat, Quay, Seam, Spur, Street, StreetKind, Woods } from "../types.js";
+import type { Block, District, History, Plat, Quay, Seam, Spur, Street, StreetKind, TownPlan, Woods } from "../types.js";
+import type { Working } from "./estuary/docks.js";
+import type { EstuaryZones } from "./estuary/zones.js";
 
 const FT = 0.3048;
 export const HIGHWAY_WIDTH = 24;
@@ -109,11 +111,17 @@ export type BlockMeta = {
   /** For an old-plat block: the signed distance in blocks from the street to the wharf, positive toward the dock end. */
   readonly d: number;
   /** For a compass block on the flats: the mill's site, or the public port's terminal. */
-  readonly site: "mill" | "terminal" | null;
+  readonly site: "mill" | "terminal" | "depot" | "guard" | null;
   /** The block's shore edge stands on the natural shore (a block of the flats that fronts the water). */
   readonly shoreFront: boolean;
   /** An outer block of the downtown: it has a street to a block outside it, and is built thinner (`downtown.ts`). */
   readonly edge: boolean;
+  /** The block's lots are cut along its u axis whatever its shape (`cutBlock`'s `along`): the blocks of the downtown on a river's estuary face their streets. */
+  readonly along?: "u";
+  /** One row of lots only, facing the street at the block's low-v side (a single-loaded row 1 and a row across the road on an estuary). */
+  readonly single?: boolean;
+  /** A row-0 block of the downtown on an estuary: its low row faces the front street along the water, where the nightlife stands. */
+  readonly front?: boolean;
 };
 
 /** Where a pier may go: its landward end, the way it runs, its width and how far it can run over water. */
@@ -157,9 +165,25 @@ export type Layout = {
   company: { frame: Frame; pU: number; pV: number; streetWidth: number };
   fill: { polygon: Poly }[];
   quay: Quay;
+  /** Every quay: the downtown's first (it is `quay`), then the terminal's berth where there is one (a record: nothing of the harbour stands on it yet). */
+  quays: Quay[];
+  /** The town bridge's place (a river's estuary only; null on a coast with none). */
+  townBridge: TownPlan["townBridge"];
   pierSpots: PierSpot[];
+  /** On a river's estuary: the zones the town is laid from and the docks and float reaches of its working waterfront (null on the open coast). */
+  zones: EstuaryZones | null;
+  working: Working | null;
   /** The town's own track, from the main line along the waterfront (none where the history has no railroad). */
   spurs: Spur[];
+  /** On a river's estuary: how far the spur reached (`full`: the terminal and the mill; `terminal`; `none`) and why where it fell short; null where the history has no railroad or on the open coast. */
+  /** On a river's estuary: the block of the passenger depot (one lot along the main line on the cove strip), where the spur was laid; null elsewhere. */
+  depotBlock?: number | null;
+  /** On a river's estuary: the block of the Coast Guard's station (one lot on the north cove strip, its front toward the highway, its back to the sea); null where the strip has no room. */
+  guardBlock?: number | null;
+  /** On a river's estuary: the private drives to the station and the depot, and why a block has none. */
+  drives?: readonly import("../types.js").Drive[];
+  driveNotes?: readonly import("../types.js").DriveNote[];
+  spurNote?: { readonly mode: "full" | "terminal" | "none"; readonly why: string } | null;
   /** The grid's blocks near the town that the land or the budget left as woods. */
   woods: Woods[];
   /** The downtown's block ids, ascending (`downtown.ts`). */
@@ -1333,7 +1357,11 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
     company: { frame: coFrame, pU: pUc, pV: pVc, streetWidth: wCo },
     fill,
     quay,
+    quays: [quay],
+    townBridge: null,
     pierSpots: clearSpots,
+    zones: null,
+    working: null,
     spurs,
     woods,
     downtown: dt.downtown,

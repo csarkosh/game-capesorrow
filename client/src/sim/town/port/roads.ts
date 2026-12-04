@@ -297,7 +297,7 @@ export function planRoads(
   const boxes = blocks.map(boxOf);
   const grid: readonly Street["kind"][] = ["street", "main", "avenue"];
   const exits = outwardEnds(streets, ends, blocks, boxes);
-  const usable = [...ends.filter((e) => e.kind !== "landing" && grid.includes((streets[e.street] as Street).kind)), ...exits];
+  const usable = [...ends.filter((e) => e.kind !== "landing" && e.kind !== "bridge" && grid.includes((streets[e.street] as Street).kind)), ...exits];
   const named = names.named.length > 0 ? names.named : ["Back"];
 
   const make = (kind: Road["kind"], end: StreetEnd, toward: Vec, dest: DestinationKind, label: string, relax = 0): boolean => {

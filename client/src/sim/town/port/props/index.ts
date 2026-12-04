@@ -12,6 +12,7 @@ import { stageRng } from "../../rng.js";
 import { contextOf, type BasePlan } from "./context.js";
 import { planFences } from "./fences.js";
 import { Out } from "./out.js";
+import { planPark } from "./park.js";
 import { planPoles } from "./poles.js";
 import { planStreet } from "./street.js";
 import { planVehicles } from "./vehicles.js";
@@ -27,6 +28,8 @@ export function planProps(plan: BasePlan): PlanProps {
   planYardProps(ctx, out);
   planStreet(ctx, out);
   planVehicles(ctx, out);
-  const props: PlanProps = { vehicles: out.vehicles, trailers: out.trailers, poles: out.poles, drops: out.drops, fences: out.fences, bins: out.bins, mailboxes: out.mailboxes, gear: out.gear, furniture: out.furniture, litter: out.litter, solids: out.solids };
+  // The beach park last, so that no id or place of anything above it moves (its tables and benches keep clear of what stands).
+  const parks = planPark(ctx, out);
+  const props: PlanProps = { vehicles: out.vehicles, parks, trailers: out.trailers, poles: out.poles, drops: out.drops, fences: out.fences, bins: out.bins, mailboxes: out.mailboxes, gear: out.gear, furniture: out.furniture, litter: out.litter, solids: out.solids };
   return dedupe(ctx, props);
 }

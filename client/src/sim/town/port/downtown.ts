@@ -23,8 +23,8 @@ import type { BlockMeta } from "./layout.js";
 import { polyGap } from "./growth.js";
 import { SIZING } from "./sizing.js";
 
-/** The streets that join blocks: not the railroad, an alley or a stair. The highway does (the old plat stands either side of it, and blocks keep clear of it by the railroad's corridor). */
-const JOINING: readonly StreetKind[] = ["avenue", "main", "street", "wharf", "highway"];
+/** The streets that join blocks: not the railroad, an alley or a stair. The highway does (the old plat stands either side of it, and blocks keep clear of it by the railroad's corridor), and so does the road inland of a river's estuary (the row across it is the downtown's too). */
+const JOINING: readonly StreetKind[] = ["avenue", "main", "street", "wharf", "highway", "route"];
 
 type StreetLike = Pick<Street, "a" | "b" | "width" | "kind">;
 

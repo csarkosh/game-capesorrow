@@ -6,7 +6,8 @@
  * splitting goes in as one polygon.
  */
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
-import { bedIndex, bedTile } from "./highwayBed.js";
+import { BRIDGE_SIDEWALK } from "../../sim/town/bridgeDeck.js";
+import { bedIndex, bedTile, deckTiles, nearDeck } from "./highwayBed.js";
 import { type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
 import type { Surface as Surface_ } from "./townSurface.js";
 import { RANK, faceSurfaceFor, flatSurfaceFor, withOver, type Over } from "./groundSurfaces.js";
@@ -20,17 +21,62 @@ const UP: Vec3 = [0, 1, 0];
 
 /** A polygon this far clear of the bed's edge (the most the tiles' chords stray from the centre line's curve, and more) is not looked at against the tiles, metres. */
 const BED_CLEAR = 0.02;
+/** The most a corner laid at a height of its own may stand under the ground at its place, metres. */
+const UNDER_GROUND = 0.01;
+/** ... and a corner laid at a lift over the ground (a slab's, from the height it was laid flat at) the same, but for a joint's groove: 2 cm. */
+const UNDER_LIFT = 0.02;
 
 /** A mark that has been laid, for the marks laid after it to find what lies under them: its outline (a convex polygon in x, z), its box and its rank. */
-type Laid = { readonly pts: readonly P2[]; readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; stamp: number };
+type Laid = { readonly pts: readonly P2[]; readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; stamp: number; /** The height of each corner as laid (set when the piece is drawn), for the pieces laid after it to meet its edge at the height it has there. */ ys?: readonly number[] };
 /** The marks laid in a town's build, by cell of 8 m (one registry for every `Surface` of one `TownGround`, so a yard's patch and a street's crack stack alike). */
 /** The count of looks at the marks laid, so that a mark in several cells is looked at once. */
 let STAMP = 0;
 const LAID = new WeakMap<object, Map<string | number, Map<number, Laid[]>>>();
 
+/** The polygons claimed for `g` by `claimGround`, by cell of 8 m. */
+const CLAIMED = new WeakMap<object, Map<number, Laid[]>>();
+
 /** Forgets the marks laid for `g`: a build starts with none (a ground built twice must give the same ranks twice). */
 export function forgetMarks(g: object): void {
   LAID.delete(g);
+  CLAIMED.delete(g);
+}
+
+/**
+ * Claims a convex polygon (x, z) of the ground for a mark that is drawn whole (a band whose corners carry their own tones, which cannot be cut): false, and nothing claimed, where it overlaps one
+ * claimed before it, so that no two such marks of one rank lie over each other (the first laid keeps its ground).
+ */
+export function claimGround(g: object, poly: readonly P2[]): boolean {
+  let cells = CLAIMED.get(g);
+  if (cells === undefined) {
+    cells = new Map();
+    CLAIMED.set(g, cells);
+  }
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  for (const q of poly) {
+    x0 = Math.min(x0, q[0]);
+    x1 = Math.max(x1, q[0]);
+    z0 = Math.min(z0, q[1]);
+    z1 = Math.max(z1, q[1]);
+  }
+  for (let ix = Math.floor(x0 / 8); ix <= Math.floor(x1 / 8); ix++) {
+    for (let iz = Math.floor(z0 / 8); iz <= Math.floor(z1 / 8); iz++) {
+      for (const o of cells.get(ix * 65536 + iz) ?? []) if (!(o.x0 > x1 || o.x1 < x0 || o.z0 > z1 || o.z1 < z0) && shareArea(poly, o.pts, 1e-4)) return false;
+    }
+  }
+  const laid: Laid = { pts: poly, x0, x1, z0, z1, stamp: 0 };
+  for (let ix = Math.floor(x0 / 8); ix <= Math.floor(x1 / 8); ix++) {
+    for (let iz = Math.floor(z0 / 8); iz <= Math.floor(z1 / 8); iz++) {
+      const k = ix * 65536 + iz;
+      const list = cells.get(k);
+      if (list === undefined) cells.set(k, [laid]);
+      else list.push(laid);
+    }
+  }
+  return true;
 }
 
 type Corner = { x: number; z: number; u: number; lift: number; y?: number };
@@ -50,6 +96,11 @@ function cutBed(g: TownGround, corners: readonly Corner[]): Corner[][] {
   let pieces: P2[][] = [poly];
   for (let i = bedIndex(z0); i <= bedIndex(z1) && pieces.length > 0; i++) {
     const tile = bedTile(g, i);
+    pieces = pieces.flatMap((p) => (shareArea(p, tile, 1e-4) ? subtractConvex(p, tile) : [p]));
+  }
+  // And a bridge's deck, the bed and its sidewalks, which the bridge's own paving covers (`bridgeGeometry.ts`).
+  for (const tile of deckTiles(g, z0, z1)) {
+    if (pieces.length === 0) break;
     pieces = pieces.flatMap((p) => (shareArea(p, tile, 1e-4) ? subtractConvex(p, tile) : [p]));
   }
   if (pieces.length === 1 && pieces[0] === poly) return [corners.slice()];
@@ -190,6 +241,26 @@ export function triangulate(pts: readonly P2[], fat = false): [number, number, n
   return out;
 }
 
+/**
+ * The height at (x, z) of the polygon `pts` (a convex one, as laid: its corners at their own heights), read off the fan of triangles from its first corner: a piece cut off a mark lies on the mark's own surface, not on the
+ * ground's under its corners with the mark's mean lift (the two differ where the lifts of the corners do, and the pieces and what lies beside them would not meet). Undefined where the point lies off the polygon.
+ */
+function onPoly(pts: readonly Vec3[], q: P2): number | undefined {
+  const a = pts[0] as Vec3;
+  for (let i = 1; i + 1 < pts.length; i++) {
+    const b = pts[i] as Vec3;
+    const c = pts[i + 1] as Vec3;
+    const det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+    if (Math.abs(det) < 1e-12) continue;
+    const l1 = ((b[2] - c[2]) * (q[0] - c[0]) + (c[0] - b[0]) * (q[1] - c[2])) / det;
+    const l2 = ((c[2] - a[2]) * (q[0] - c[0]) + (a[0] - c[0]) * (q[1] - c[2])) / det;
+    const l3 = 1 - l1 - l2;
+    if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+    return l1 * a[1] + l2 * b[1] + l3 * c[1];
+  }
+  return undefined;
+}
+
 export class Surface {
   constructor(
     readonly g: TownGround,
@@ -201,7 +272,7 @@ export class Surface {
    * ground: two marks that overlap are never of one rank (a mark of another rank is told from it by the rank, `RANK`). The pieces are noted
    * for the marks after them. A mark that is not trimmed comes back as it was.
    */
-  private trim(poly: readonly P2[], group: string | number): readonly (readonly P2[])[] {
+  private trim(poly: readonly P2[], group: string | number): { readonly pieces: readonly (readonly P2[])[]; readonly laids: readonly Laid[]; readonly cells: ReadonlyMap<number, readonly Laid[]> } {
     let marks = LAID.get(this.g);
     if (marks === undefined) {
       marks = new Map();
@@ -245,6 +316,7 @@ export class Surface {
         }
       }
     }
+    const laids: Laid[] = [];
     for (const piece of pieces) {
       let px0 = Infinity;
       let px1 = -Infinity;
@@ -257,6 +329,7 @@ export class Surface {
         if (q[1] > pz1) pz1 = q[1];
       }
       const laid: Laid = { pts: piece, x0: px0, x1: px1, z0: pz0, z1: pz1, stamp: 0 };
+      laids.push(laid);
       for (let ix = Math.floor(px0 / 8); ix <= Math.floor(px1 / 8); ix++) {
         for (let iz = Math.floor(pz0 / 8); iz <= Math.floor(pz1 / 8); iz++) {
           const k = ix * 65536 + iz;
@@ -266,7 +339,7 @@ export class Surface {
         }
       }
     }
-    return pieces.length === 1 && pieces[0] === poly ? [poly] : pieces;
+    return { pieces: pieces.length === 1 && pieces[0] === poly ? [poly] : pieces, laids, cells };
   }
 
   /**
@@ -281,27 +354,64 @@ export class Surface {
       return;
     }
     const xz = pts.map((q): P2 => [q[0], q[2]]);
-    const pieces = this.trim(xz, group);
+    const { pieces, laids, cells } = this.trim(xz, group);
     if (pieces.length === 1 && pieces[0] === xz) {
+      const mine = laids[0];
+      if (mine !== undefined) mine.ys = pts.map((q) => q[1]);
       builder.poly(pts, UP, colour, look, rank === 0 ? undefined : { rank });
       return;
     }
     const lift = lifts.reduce((t, l) => t + l, 0) / lifts.length;
+    const own = new Set<Laid>(laids);
     for (const piece of pieces) {
       if (!thick(piece)) continue;
       // A piece of more than three corners goes in as its ears (one a cut leaves can have a corner on a line or folded), so no fan turns against its face.
       const parts: (readonly P2[])[] = piece.length > 3 ? triangulate(piece).map(([i, j, k]) => [piece[i] as P2, piece[j] as P2, piece[k] as P2]) : [piece];
+      // A corner of the piece that lies on the edge of a mark laid before it (the cut's own edge) takes the height of that edge there, so that the two meet along it: the ground's own height there would stand a few millimetres off the other's chord, which on a bank is a sliver of overlap.
+      const heightOf = (q: P2): number => this.meetEdge(cells, own, q) ?? onPoly(pts, q) ?? this.g.heightAt(q[0], q[1]) + lift;
+      // (No corner of a piece stands more than `UNDER_LIFT` under the ground at its place, the height it took from the edge of the mark or the polygon it was cut from notwithstanding.)
+      const ys = piece.map((q) => Math.max(heightOf(q), this.g.heightAt(q[0], q[1]) - UNDER_LIFT));
+      const laidAs = laids.find((l) => l.pts === piece);
+      if (laidAs !== undefined) laidAs.ys = ys;
       for (const part of parts) {
         // A triangle of less than 5 mm^2 is nothing to draw.
         if (part.length === 3 && Math.abs(((part[1] as P2)[0] - (part[0] as P2)[0]) * ((part[2] as P2)[1] - (part[0] as P2)[1]) - ((part[1] as P2)[1] - (part[0] as P2)[1]) * ((part[2] as P2)[0] - (part[0] as P2)[0])) < 1e-5) continue;
-        builder.poly(part.map((q): Vec3 => [q[0], this.g.heightAt(q[0], q[1]) + lift, q[1]]), UP, colour, look, rank === 0 ? undefined : { rank });
+        builder.poly(part.map((q): Vec3 => [q[0], ys[piece.indexOf(q)] as number, q[1]]), UP, colour, look, rank === 0 ? undefined : { rank });
       }
     }
   }
 
+  /** The height at (x, z) of the edge of a mark laid before (not one of `own`) that the point lies on, or undefined. */
+  private meetEdge(cells: ReadonlyMap<number, readonly Laid[]>, own: ReadonlySet<Laid>, q: P2): number | undefined {
+    const list = cells.get(Math.floor(q[0] / 8) * 65536 + Math.floor(q[1] / 8));
+    if (list === undefined) return undefined;
+    for (const o of list) {
+      const ys = o.ys;
+      if (ys === undefined || own.has(o) || q[0] < o.x0 - 1e-4 || q[0] > o.x1 + 1e-4 || q[1] < o.z0 - 1e-4 || q[1] > o.z1 + 1e-4) continue;
+      for (let i = 0; i < o.pts.length; i++) {
+        const a = o.pts[i] as P2;
+        const b = o.pts[(i + 1) % o.pts.length] as P2;
+        const ex = b[0] - a[0];
+        const ez = b[1] - a[1];
+        const l2 = ex * ex + ez * ez;
+        if (!(l2 > 1e-12)) continue;
+        const t = ((q[0] - a[0]) * ex + (q[1] - a[1]) * ez) / l2;
+        if (t < -1e-6 || t > 1 + 1e-6) continue;
+        const dx = q[0] - (a[0] + ex * t);
+        const dz = q[1] - (a[1] + ez * t);
+        if (dx * dx + dz * dz > 1e-8) continue;
+        const ya = ys[i] as number;
+        const yb = ys[(i + 1) % o.pts.length] as number;
+        return ya + (yb - ya) * Math.min(1, Math.max(0, t));
+      }
+    }
+    return undefined;
+  }
+
   /** The convex pieces of a convex polygon (x, z) that lie off the highway's bed: for what lays its own faces (the made ends of streets). */
   offBed(poly: readonly P2[]): P2[][] {
-    const bed = ROAD_BED_HALF;
+    const zs = poly.map((q) => q[1]);
+    const bed = ROAD_BED_HALF + (nearDeck(this.g, Math.min(...zs), Math.max(...zs)) ? BRIDGE_SIDEWALK : 0);
     const us = poly.map((q) => q[0] - this.g.roadX(q[1]));
     if (us.every((u) => u >= bed + BED_CLEAR) || us.every((u) => u <= -bed - BED_CLEAR)) return [poly.slice()];
     return cutBed(
@@ -317,7 +427,8 @@ export class Surface {
 
   /** Emits one convex polygon (a few corners, each with its lift), off the highway's bed and not under the sea. */
   private emit(corners: readonly Corner[], colour: Rgb, over?: Over): void {
-    const bed = ROAD_BED_HALF;
+    const zs = corners.map((q) => q.z);
+    const bed = ROAD_BED_HALF + (nearDeck(this.g, Math.min(...zs), Math.max(...zs)) ? BRIDGE_SIDEWALK : 0);
     let pieces: Corner[][];
     const us = corners.map((q) => q.u);
     // A polygon clear of the bed by more than the tiles' chords stray from its edge is whole; any other is cut off the tiles.
@@ -339,7 +450,8 @@ export class Surface {
       }
       if (Math.abs(twice) < 4e-4) continue;
       const ground = piece.map((q) => this.g.heightAt(q.x, q.z));
-      const pts: Vec3[] = piece.map((q, i) => [q.x, q.y ?? (ground[i] as number) + q.lift, q.z]);
+      // (A corner is no lower than a centimetre (a lift, 2 cm: a joint's groove) under the ground at its place: a slab laid flat at the lots' level and cut off the bed's tiles beside the highway's bank took its height from the polygon's others and stood up to 10 cm under the terrain there.)
+      const pts: Vec3[] = piece.map((q, i) => [q.x, q.y === undefined ? (ground[i] as number) + Math.max(q.lift, -UNDER_LIFT) : Math.max(q.y, (ground[i] as number) - UNDER_GROUND), q.z]);
       if (ground.every((h) => h < SEA + 0.1)) continue;
       let cx = 0;
       let cz = 0;
@@ -450,7 +562,7 @@ export class Surface {
 
   /** A vertical face from `a` to `b`, from lift `y0` to `y1` over the ground, looking along `n` (a horizontal unit vector). */
   face(a: P2, b: P2, y0: number, y1: number, n: P2, colour: Rgb, over?: Over): void {
-    const bed = ROAD_BED_HALF;
+    const bed = ROAD_BED_HALF + (nearDeck(this.g, Math.min(a[1], b[1]), Math.max(a[1], b[1])) ? BRIDGE_SIDEWALK : 0);
     if (Math.abs(a[0] - this.g.roadX(a[1])) < bed + 0.3 || Math.abs(b[0] - this.g.roadX(b[1])) < bed + 0.3) return;
     const ga = this.g.heightAt(a[0], a[1]);
     const gb = this.g.heightAt(b[0], b[1]);
@@ -459,15 +571,23 @@ export class Surface {
   }
 
   /** A vertical face with its own absolute heights at each end: from `ya0` up to `ya1` at `a`, `yb0` to `yb1` at `b`. */
-  faceY(a: P2, b: P2, ya0: number, ya1_: number, yb0: number, yb1_: number, n: P2, colour: Rgb, over?: Over): void {
-    const bed = ROAD_BED_HALF;
+  faceY(a: P2, b: P2, ya0_: number, ya1_: number, yb0_: number, yb1_: number, n: P2, colour: Rgb, over?: Over): void {
+    const bed = ROAD_BED_HALF + (nearDeck(this.g, Math.min(a[1], b[1]), Math.max(a[1], b[1])) ? BRIDGE_SIDEWALK : 0);
+    let ya0 = ya0_;
+    let yb0 = yb0_;
     let ya1 = ya1_;
     let yb1 = yb1_;
     if (Math.abs(a[0] - this.g.roadX(a[1])) < bed + 0.3 || Math.abs(b[0] - this.g.roadX(b[1])) < bed + 0.3) return;
     if (this.g.heightAt(a[0], a[1]) < SEA + 0.1 && this.g.heightAt(b[0], b[1]) < SEA + 0.1) return;
+    // A face's foot is no lower than a millimetre under the ground at its place (beside the highway's bank the ground falls away from the foot a face was given).
+    ya0 = Math.max(ya0, this.g.heightAt(a[0], a[1]) - 0.001);
+    yb0 = Math.max(yb0, this.g.heightAt(b[0], b[1]) - 0.001);
     // A face is never turned over (its top under its foot where the curb is buried to nothing) nor flat: at least 2 mm high at each end.
     ya1 = Math.max(ya1, ya0 + 0.002);
     yb1 = Math.max(yb1, yb0 + 0.002);
+    // ... nor its top (the lots' level, read past the curb line) under the ground at its place, where the ground rises beside it.
+    ya1 = Math.max(ya1, this.g.heightAt(a[0], a[1]) - 0.001);
+    yb1 = Math.max(yb1, this.g.heightAt(b[0], b[1]) - 0.001);
     this.sink((a[0] + b[0]) / 2, (a[1] + b[1]) / 2).poly([[a[0], ya0, a[1]], [b[0], yb0, b[1]], [b[0], yb1, b[1]], [a[0], ya1, a[1]]], [n[0], 0, n[1]], colour, withOver(faceSurfaceFor(colour, a[0], a[1], b[0], b[1]), colour, this.g.anchor, over, true, [a[0], a[1], b[0], b[1]]));
   }
 }

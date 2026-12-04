@@ -20,6 +20,7 @@ import type { Block, BoatTrailer, Vehicle, VehicleKind, VehicleLoad, VehicleSpot
 import { boxAt, boxInside, turned } from "./boxes.js";
 import { at, contextOf, drawOf, pickIndex, sub, type Context, type LotInfo, type StreetFrame } from "./context.js";
 import { put, type Out } from "./out.js";
+import { frontStreetOf, quaySideOf } from "../frontStreet.js";
 import * as T from "./tuning.js";
 import { VEHICLE_MODELS, vehicleModelFor, type VehicleModel } from "./vehicleModels.js";
 
@@ -103,6 +104,44 @@ function attraction(ctx: Context, f: StreetFrame, side: 0 | 1): { s: number; w: 
   return list;
 }
 
+/** The stretch of a street's side each curb vehicle covers, metres along the street from its start, in order: what the runs and the gaps are counted on. */
+function curbSpans(out: Out, f: StreetFrame, side: 0 | 1): { s0: number; s1: number }[] {
+  const spans: { s0: number; s1: number }[] = [];
+  for (const v of out.vehicles) {
+    if (v.spot !== "curb") continue;
+    const dx = v.x - f.ax;
+    const dz = v.z - f.az;
+    const along = dx * f.tx + dz * f.tz;
+    const lat = dx * f.nx + dz * f.nz;
+    if (along < -8 || along > f.length + 8 || Math.abs(lat) > f.hw + 0.5 || (lat > 0 ? 0 : 1) !== side) continue;
+    const ext = (Math.abs(v.hx * f.tx + v.hz * f.tz) * v.length + Math.abs(-v.hx * f.tz + v.hz * f.tx) * v.width) / 2;
+    spans.push({ s0: along - ext, s1: along + ext });
+  }
+  return spans.sort((a, b) => a.s0 - b.s0);
+}
+
+/** How many cars in a row, with under `T.RUN_GAP` metres between them, a car laid at `a` to `b` would make with the ones already along the curb. */
+function runWith(spans: readonly { s0: number; s1: number }[], a: number, b: number): number {
+  let n = 1;
+  let lo = a;
+  let hi = b;
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const q of spans) {
+      if (q.s1 <= lo && lo - q.s1 < T.RUN_GAP) {
+        lo = q.s0;
+        n++;
+        grew = true;
+      } else if (q.s0 >= hi && q.s0 - hi < T.RUN_GAP) {
+        hi = q.s1;
+        n++;
+        grew = true;
+      }
+    }
+  }
+  return n;
+}
+
 /** Cars at the door of each building that draws them (an open diner, a tavern, the grocery): a few, in the stalls nearest it, before the rest of the curb is filled. */
 function doorCars(ctx: Context, out: Out): void {
   for (const info of ctx.lots) {
@@ -131,6 +170,7 @@ function doorCars(ctx: Context, out: Out): void {
       const face = (side === 1 ? 1 : -1) * (chance(rng, T.WRONG_WAY) ? -1 : 1);
       const hd = turned(f.tx * face, f.tz * face, range(rng, -T.CROOK, T.CROOK));
       const pos = at(f, s, sign * tc);
+      if (runWith(curbSpans(out, f, side), s - length / 2, s + length / 2) > T.RUN_MAX) continue;
       if (placeVehicle(ctx, out, rng, { kind, x: pos.x, z: pos.z, hx: hd.x, hz: hd.z, spot: "curb", lot: -1, state: "daily" }, null, 0.35, 0.45)) made++;
       void length;
     }
@@ -139,17 +179,41 @@ function doorCars(ctx: Context, out: Out): void {
 
 function curbVehicles(ctx: Context, out: Out): void {
   doorCars(ctx, out);
+  curbRows(ctx, out);
+  limitRuns(ctx, out);
+  limitQuaySide(ctx, out);
+}
+
+function curbRows(ctx: Context, out: Out): void {
+  // The front street (the quay's): its land side parks as any core street's does, its quay side a third as much and never opposite the end of a street that runs down to the water, which is left to end on it.
+  const frontSt = frontStreetOf(ctx.plan);
+  const quaySide = frontSt === null ? null : quaySideOf(frontSt, ctx.plan.quay.seaward);
   for (const f of ctx.frames) {
     if (f === undefined) continue;
     const st = f.street;
     if (st.kind !== "main" && st.kind !== "avenue" && st.kind !== "street") continue;
     const era = f.edge.era;
-    const sides: (0 | 1)[] = st.roadway >= T.TWO_SIDES_FROM ? [0, 1] : [sub(ctx.seed0, TAG.curb, st.id * 3).state & 1 ? 0 : 1];
+    const isFront = frontSt !== null && quaySide !== null && st.id === frontSt.id;
+    const sides: (0 | 1)[] = isFront ? [(1 - (quaySide as 0 | 1)) as 0 | 1, quaySide as 0 | 1] : st.roadway >= T.TWO_SIDES_FROM ? [0, 1] : [sub(ctx.seed0, TAG.curb, st.id * 3).state & 1 ? 0 : 1];
+    // Where the streets that end on this one meet it, for the water's side: no car stands across from them.
+    const ends: { s: number; half: number }[] = [];
+    if (isFront) {
+      for (const x of ctx.plan.streets) {
+        if (x.id === st.id || x.kind === "alley" || x.kind === "stair" || x.kind === "rail") continue;
+        for (const e of [x.a, x.b]) {
+          const lat = (e.x - f.ax) * f.nx + (e.z - f.az) * f.nz;
+          const al = (e.x - f.ax) * f.tx + (e.z - f.az) * f.tz;
+          if (Math.abs(lat) <= f.hw + 1.5 && al > -4 && al < f.length + 4) ends.push({ s: al, half: x.roadway / 2 + T.QUAY_END_CLEAR });
+        }
+      }
+    }
     for (const side of sides) {
       const rng = sub(ctx.seed0, TAG.curb, st.id * 3 + 1 + side);
       const edge = f.edge.sides[side];
       const sign = side === 0 ? 1 : -1;
+      const onQuay = isFront && side === quaySide;
       const attract = attraction(ctx, f, side);
+      const spans = curbSpans(out, f, side);
       let s = range(rng, 1, 4);
       while (s < f.length - 3) {
         let w = 0;
@@ -161,7 +225,7 @@ function curbVehicles(ctx: Context, out: Out): void {
             else w += a.w * (1 - d / T.DRAW_REACH);
           }
         }
-        const p = Math.min(0.88, (T.CURB_BASE[era] * (1 - vac * (1 - T.VACANT_FRONT)) + T.DRAW_GAIN * Math.min(1, w)));
+        const p = Math.min(T.CURB_CAP, (T.CURB_BASE[era] * (1 - vac * (1 - T.VACANT_FRONT)) + T.DRAW_GAIN * Math.min(1, w))) * (onQuay ? T.QUAY_SIDE : 1);
         if (!chance(rng, p)) {
           s += range(rng, T.STALL.min, T.STALL.max) * 0.8;
           continue;
@@ -181,11 +245,21 @@ function curbVehicles(ctx: Context, out: Out): void {
           }
           tc = f.hw + out2 - width / 2;
         }
-        // The inner edge keeps off the centre line, and the traffic's width is left on a one-sided street.
+        // The inner edge keeps off the centre line, and the traffic's width is left on a one-sided street (and, where both sides of the quay's street park, one lane's).
         const inner = tc - width / 2;
         const sc = s + length / 2;
-        if (inner < T.CENTRE_KEEP || (sides.length === 1 && st.roadway - (f.hw - tc + width / 2) < T.TRAFFIC_WIDTH)) {
+        if (inner < T.CENTRE_KEEP || (sides.length === 1 && st.roadway - (f.hw - tc + width / 2) < T.TRAFFIC_WIDTH) || (isFront && st.roadway - 2 * (f.hw - tc + width / 2) < T.TRAFFIC_WIDTH_BOTH)) {
           s += range(rng, 4, 8);
+          continue;
+        }
+        // Not across from the end of a street that comes down to the water.
+        if (onQuay && ends.some((e) => s < e.s + e.half && s + length > e.s - e.half)) {
+          s += range(rng, 2, 4);
+          continue;
+        }
+        // Never more than `T.RUN_MAX` cars in a row: the next car after a run stands a gap on (8 to 20 m).
+        if (runWith(spans, s, s + length) > T.RUN_MAX) {
+          s += range(rng, T.RUN_GAP_AFTER.min, T.RUN_GAP_AFTER.max);
           continue;
         }
         const wrong = chance(rng, T.WRONG_WAY);
@@ -193,11 +267,93 @@ function curbVehicles(ctx: Context, out: Out): void {
         const hd = turned(f.tx * face, f.tz * face, range(rng, -T.CROOK, T.CROOK));
         const pos = at(f, sc, sign * tc);
         const ok = placeVehicle(ctx, out, rng, { kind, x: pos.x, z: pos.z, hx: hd.x, hz: hd.z, spot: edge.curb ? "curb" : "pull-off", lot: -1, state, age: derelict ? 0.9 : undefined }, null, era === "core" ? 0.35 : 0.5, 0.45);
-        s += (ok ? length : 0) + range(rng, 0.6, 2.4) + (ok ? 0 : 2.5);
+        if (ok) {
+          spans.push({ s0: s, s1: s + length });
+          spans.sort((a, b) => a.s0 - b.s0);
+        }
+        // A pair or a trio side by side now and then, and otherwise a gap of 8 to 20 m before the next.
+        s += (ok ? length : 0) + (ok ? (chance(rng, T.CLUSTER) ? range(rng, 0.6, 2.4) : range(rng, T.RUN_GAP_AFTER.min, T.RUN_GAP_AFTER.max)) : 2.5);
       }
     }
   }
 }
+
+/** The quay side of the front street holds at most `T.QUAY_SHARE_MOST` of the land side's cars: where it holds more, every other car of its row is taken away (the chance of a stall already made it a fraction of the land side's). */
+function limitQuaySide(ctx: Context, out: Out): void {
+  const front = frontStreetOf(ctx.plan);
+  if (front === null) return;
+  const f = ctx.frames[front.id];
+  if (f === undefined) return;
+  const qs = quaySideOf(front, ctx.plan.quay.seaward);
+  for (let guard = 0; guard < 60; guard++) {
+    const land = curbSpans(out, f, (1 - qs) as 0 | 1).length;
+    const quay = curbSpans(out, f, qs);
+    if (quay.length <= Math.floor(land * T.QUAY_SHARE_MOST)) return;
+    // The car whose stretch is the one in the middle of the row's densest part goes: the one with the nearest neighbour.
+    let at = 0;
+    let best = Infinity;
+    for (let k = 0; k < quay.length; k++) {
+      const q = quay[k] as { s0: number; s1: number };
+      const prev = k > 0 ? q.s0 - (quay[k - 1] as { s1: number }).s1 : 99;
+      const nextGap = k + 1 < quay.length ? (quay[k + 1] as { s0: number }).s0 - q.s1 : 99;
+      if (Math.min(prev, nextGap) < best) {
+        best = Math.min(prev, nextGap);
+        at = k;
+      }
+    }
+    const target = quay[at] as { s0: number; s1: number };
+    const mid = (target.s0 + target.s1) / 2;
+    const victim = out.vehicles.find((v) => v.spot === "curb" && Math.abs((v.x - f.ax) * f.tx + (v.z - f.az) * f.tz - mid) < 0.05 && (((v.x - f.ax) * f.nx + (v.z - f.az) * f.nz > 0 ? 0 : 1) === qs));
+    if (victim === undefined) return;
+    out.vehicles.splice(out.vehicles.indexOf(victim), 1);
+    const at0 = out.solids.findIndex((b) => Math.abs(b.cx - victim.x) < 1e-9 && Math.abs(b.cz - victim.z) < 1e-9);
+    if (at0 >= 0) out.solids.splice(at0, 1);
+  }
+}
+
+/**
+ * Where a run of cars along a curb still has more than `RUN_MAX` in it, counted on the cars as they stand (their models are shorter than the room planned for them, so the planning's count can be a car out): the car that makes it
+ * too long is taken away, the fourth of the run, and the curb is looked at again.
+ */
+function limitRuns(ctx: Context, out: Out): void {
+  const curb = out.vehicles.filter((v) => v.spot === "curb");
+  for (const f of ctx.frames) {
+    if (f === undefined || (f.street.kind !== "main" && f.street.kind !== "avenue" && f.street.kind !== "street")) continue;
+    // The curb's cars beside this street, once; a side with no more than `RUN_MAX` of them has no run to cut.
+    const beside = curb.filter((v) => {
+      const dx = v.x - f.ax;
+      const dz = v.z - f.az;
+      const along = dx * f.tx + dz * f.tz;
+      return along > -8 && along < f.length + 8 && Math.abs(dx * f.nx + dz * f.nz) <= f.hw + 0.5;
+    });
+    if (beside.length <= T.RUN_MAX) continue;
+    for (const side of [0, 1] as const) {
+      let mine = beside.filter((v) => (((v.x - f.ax) * f.nx + (v.z - f.az) * f.nz > 0 ? 0 : 1) as 0 | 1) === side);
+      for (let guard = 0; guard < 40 && mine.length > T.RUN_MAX; guard++) {
+        const row = mine
+          .map((v) => {
+            const along = (v.x - f.ax) * f.tx + (v.z - f.az) * f.tz;
+            const ext = (Math.abs(v.hx * f.tx + v.hz * f.tz) * v.length + Math.abs(-v.hx * f.tz + v.hz * f.tx) * v.width) / 2;
+            return { v, s0: along - ext, s1: along + ext };
+          })
+          .sort((a, b) => a.s0 - b.s0);
+        let run = 1;
+        let drop: Vehicle | null = null;
+        for (let k = 1; k < row.length && drop === null; k++) {
+          run = (row[k] as { s0: number }).s0 - (row[k - 1] as { s1: number }).s1 < T.RUN_GAP ? run + 1 : 1;
+          if (run > T.RUN_MAX) drop = (row[k] as { v: Vehicle }).v;
+        }
+        if (drop === null) break;
+        const gone = drop;
+        out.vehicles.splice(out.vehicles.indexOf(gone), 1);
+        const at0 = out.solids.findIndex((b) => Math.abs(b.cx - gone.x) < 1e-9 && Math.abs(b.cz - gone.z) < 1e-9);
+        if (at0 >= 0) out.solids.splice(at0, 1);
+        mine = mine.filter((v) => v !== gone);
+      }
+    }
+  }
+}
+
 
 // ---- A lot's own ---------------------------------------------------------------------------------------------------------------
 

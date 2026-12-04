@@ -11,13 +11,15 @@ import type { Building, BuildingUse, LandmarkRole, Street } from "../types.js";
 import type { BuildingLevels, FrontXf, StepGround, WallRef } from "./levels.js";
 import type { Profile } from "./profile.js";
 
-const { floor, max, min, round, sqrt } = Math;
+const { abs, floor, max, min, round, sqrt } = Math;
 
 /** A step of the flight up to a door: how high one rises at most, how deep its tread is, the landing's depth at the top, and the most a flight has. */
 export const STEP_RISE = 0.18;
 export const STEP_TREAD = 0.3;
 export const STEP_LANDING = 0.4;
 export const STEP_MOST = 8;
+/** How near the ground's own height the lowest step's top may stand over its footprint, metres. */
+export const STEP_CLEAR = 0.03;
 /** A sill this little over the ground before it is stepped over, as a kerb is: no flight. */
 export const STEP_NONE = 0.22;
 /** How far a flight runs past its door's jambs on either side. */
@@ -59,9 +61,28 @@ export function doorFlight(length: number, from: number, to: number, sill: numbe
   }
   const foot = lowest(reachOf(n));
   const each = max(sill - foot, 0.12 * n) / n;
+  const reach = reachOf(n);
+  // The lowest step's top is never within `STEP_CLEAR` of the ground's own plane over its footprint (a flat face of the walk at the same height as the
+  // step's top is faces the depth buffer cannot tell apart): where the ground has come up to it, it is raised clear of the highest ground near it (not
+  // past the step above, or the landing's own height less a hand).
+  const tops: number[] = [];
+  for (let k = 0; k < n; k++) tops.push(sill - (n - 1 - k) * each);
+  if (n > 1 || sill - foot > 0.2) {
+    const lowTop = tops[0] as number;
+    let near = -Infinity;
+    for (const s of [s0, (s0 + s1) / 2, s1]) for (const f of [0.05, reach / 3, (2 * reach) / 3, reach]) {
+      const g2 = groundAt(s, f);
+      if (abs(g2 - lowTop) < STEP_CLEAR) near = max(near, g2);
+    }
+    if (near > -Infinity) tops[0] = min(near + STEP_CLEAR + 0.01, (n > 1 ? (tops[1] as number) : sill) - 0.06);
+  }
+  // Nor is it under the ground at its outer edge (where the land climbs a kerb's height at the flight's foot, a step sunk under it would be walked down
+  // into with a hop): it stands as high as that ground, not past the step above, or the landing's own height less a hand.
+  const edge = (n > 1 ? (tops[1] as number) : sill) - 0.06;
+  if ((tops[0] as number) < min(foot, edge)) tops[0] = min(foot, edge);
   const steps: { top: number; reach: number }[] = [];
-  for (let k = 0; k < n; k++) steps.push({ top: sill - (n - 1 - k) * each, reach: STEP_LANDING + STEP_TREAD * (n - 1 - k) });
-  return { s0, s1, under: min(foot, lowest(0.05), lowest(reachOf(n) / 2)) - 0.1, steps };
+  for (let k = 0; k < n; k++) steps.push({ top: tops[k] as number, reach: STEP_LANDING + STEP_TREAD * (n - 1 - k) });
+  return { s0, s1, under: min(foot, lowest(0.05), lowest(reach / 2)) - 0.1, steps };
 }
 
 /** The stations `[s0, s1]` of what stands before doors on one wall, joined where two meet or overlap, in order along it: one flight for two doors side by side. */
@@ -129,6 +150,22 @@ export function frontDock(w: WallRef, s0: number, s1: number, floorY: number, gr
   return floorY - lowest >= STEP_NONE ? { s0: s0 - 0.3, s1: s1 + 0.3, reach, top: floorY, under: lowest - 0.1 } : null;
 }
 
+/** Whether a fence of the plan runs within `reach` metres of a point of the world (a platform or a pad is not laid where a fence stands, whose posts would lie in its faces). */
+export function fenceWithin(g: Pick<StepGround, "plan" | "anchor">, x: number, z: number, reach: number): boolean {
+  const px = x - g.anchor.x;
+  const pz = z - g.anchor.z;
+  for (const f of g.plan.props.fences) {
+    const ex = f.bx - f.ax;
+    const ez = f.bz - f.az;
+    const l2 = ex * ex + ez * ez;
+    const t = l2 < 1e-9 ? 0 : max(0, min(1, ((px - f.ax) * ex + (pz - f.az) * ez) / l2));
+    const dx = px - (f.ax + ex * t);
+    const dz = pz - (f.az + ez * t);
+    if (dx * dx + dz * dz < reach * reach) return true;
+  }
+  return false;
+}
+
 /** An opening of a wall: its stations and its heights. */
 export type Opening = { readonly s0: number; readonly s1: number; readonly y0: number; readonly y1: number };
 
@@ -180,6 +217,8 @@ export function sideOpenings(
   const mz = w.az + w.tz * (s2 + 1.2) + w.nz * 0.9 - g.anchor.z;
   const near = (x: number, z: number, r: number): boolean => (x - mx) * (x - mx) + (z - mz) * (z - mz) < r * r;
   if (g.plan.props.bins.some((q) => near(q.x, q.z, 2.6)) || g.plan.props.gear.some((q) => near(q.x, q.z, 2.3))) return { windows, door, dock: null, platform: null };
+  // Nor where a fence stands within the platform's reach (its posts would lie against the platform's ends).
+  if (fenceWithin(g, mx + g.anchor.x, mz + g.anchor.z, 2.4)) return { windows, door, dock: null, platform: null };
   if (taken.some((h) => h.s0 < dock.s1 + 0.3 && h.s1 > dock.s0 - 0.3)) return { windows, door, dock: null, platform: null };
   // The platform: a block of concrete at the dock door's sill.
   const under = g.heightAt(w.ax + w.tx * s2 + w.nx * 1.2, w.az + w.tz * s2 + w.nz * 1.2) - 0.1;

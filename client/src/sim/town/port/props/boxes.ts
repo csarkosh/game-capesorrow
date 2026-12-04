@@ -93,8 +93,8 @@ export class Occupancy {
     return id;
   }
 
-  /** Whether a box lands on any placed one (grown by `margin`). */
-  hits(b: Box, margin = 0, only?: string): boolean {
+  /** Whether a box lands on any placed one (grown by `margin`), of the tag `only` if one is given, of any but the tag `except` if that is. */
+  hits(b: Box, margin = 0, only?: string, except?: string): boolean {
     const [i0, i1, j0, j1] = this.span(b, margin);
     const seen: number[] = [];
     for (let i = i0; i <= i1; i++) {
@@ -105,6 +105,7 @@ export class Occupancy {
           if (seen.includes(id)) continue;
           seen.push(id);
           if (only !== undefined && this.tags[id] !== only) continue;
+          if (except !== undefined && this.tags[id] === except) continue;
           if (overlap(b, this.boxes[id] as Box, margin * 0.5) > 0) return true;
         }
       }

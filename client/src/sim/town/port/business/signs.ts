@@ -9,7 +9,7 @@
  * old brick, left on a side wall or above the second storey. Neon is lit only while the unit is open and the sign has not failed
  * (a tube out since a storm). A pole sign stands at the lot's edge only where the building sits well back from the street.
  */
-import { MASCOTS, SERVICE_TIMES, GAS_BRANDS, OWNER_SURNAMES } from "../../names.js";
+import { MASCOTS, SERVICE_TIMES, GAS_BRANDS, OWNER_SURNAMES, portOf } from "../../names.js";
 import { chance, int, pick, range, weighted, type Rng } from "../../rng.js";
 import type { Building, FrontFrame, PastTenant, Sign, SignKind, SignPlace, SignStyle, Trade, UnitState } from "../../types.js";
 import { NOW, dec, r2, type BizCtx } from "./ctx.js";
@@ -141,8 +141,8 @@ export function unitSigns(i: UnitSignInput): Sign[] {
       make("pole", [name, ...(tag !== null ? [tag] : [])], dec0, { wall: "lot edge", s: r2(left ? -range(rng, 1.5, 5) : frame.width + range(rng, 1.5, 5)), h: r2(range(rng, 5.5, 9)), out: r2(Math.max(1, i.lotOut - 1)), door: "none" });
     }
     if (old && i.past.length > 0 && chance(rng, 0.12)) ghost(i, make, end, front);
-    // Every open unit says who it is: if no board or banner names the tenant, a fascia does.
-    if (!out.some((s) => !s.mismatch && (s.kind === "fascia" || s.kind === "blade" || s.kind === "wall" || s.kind === "pole" || (s.kind === "banner" && s.lines[0] === name.toUpperCase())))) {
+    // Every open unit says who it is on its front, where the street reads it, and its board is lit at night: if no fascia or blade names the tenant (a sign on a side wall, a pole or a banner is not its board), a fascia does.
+    if (!out.some((s) => !s.mismatch && (s.kind === "fascia" || s.kind === "blade"))) {
       make("fascia", [name], dec0, front(mid, i.fascia, "over"));
     }
     return out;
@@ -286,6 +286,9 @@ export function civicSigns(i: CivicInput): Sign[] {
     case "customs house":
       add("board", [`${town} CUSTOMS HOUSE`, "PORT OF ENTRY"], dec(b.era), wall(W / 2, Math.min(b.height - 1.5, 6)), "hand-painted");
       break;
+    case "coast guard station":
+      add("board", ["U.S. COAST GUARD", "STATION"], dec(b.era), wall(W / 2, 3.4), "hand-painted");
+      break;
     case "depot":
       add("board", [town.toUpperCase(), ctx.names.railroad.toUpperCase()], dec(b.era), wall(W / 2, 3.6), "hand-painted");
       break;
@@ -299,10 +302,31 @@ export function civicSigns(i: CivicInput): Sign[] {
       add("board", ["FIRE STATION", `${ctx.history.countySeat.county.toUpperCase()} FIRE DISTRICT No. ${int(rng, 1, 24)}`], dec(b.era), wall(W / 2, 3.6), "backlit box");
       break;
     case "port terminal shed":
-      add("board", [`PORT OF ${town.toUpperCase()}`, "TERMINAL", pick(rng, ["LOG EXPORT", "BULK CARGO", "AUTO IMPORT", "SEAFOOD LANDING"] as const), `TENANT: ${i.takeName("stevedore")}`, "NO ADMITTANCE"], 1990, lotEdge(range(rng, 0.1, 0.4) * W, 2.2, 1.5), "backlit box");
+      add("board", [portOf(town).toUpperCase(), "TERMINAL", pick(rng, ["LOG EXPORT", "BULK CARGO", "AUTO IMPORT", "SEAFOOD LANDING"] as const), `TENANT: ${i.takeName("stevedore")}`, "NO ADMITTANCE"], 1990, lotEdge(range(rng, 0.1, 0.4) * W, 2.2, 1.5), "backlit box");
       break;
     case "cannery":
       sideWall([`${town} Packing Co.`, "Salmon - Halibut - Crab"], dec(b.era));
+      break;
+    case "ice house":
+      sideWall([`${town} Ice Co.`], dec(b.era));
+      break;
+    case "boat shed":
+      sideWall([`${town} Boatworks`], dec(b.era));
+      break;
+    case "harbour office":
+      add("board", ["HARBOR MASTER", portOf(town).toUpperCase()], dec(b.era), wall(W / 2, 3.2), "hand-painted");
+      break;
+    case "freight depot":
+      sideWall(["FREIGHT", "RECEIVING"], dec(b.era));
+      break;
+    case "machine shop":
+      sideWall(["MACHINE SHOP", "WELDING"], dec(b.era));
+      break;
+    case "marine supply":
+      add("board", ["MARINE SUPPLY", "CHANDLERY"], dec(b.era), wall(W / 2, 3.2), "hand-painted");
+      break;
+    case "substation":
+      sideWall(["DANGER", "HIGH VOLTAGE"], 1970);
       break;
     case "mill shed":
       if (landmark !== null) add("board", [ctx.history.mill.company], dec(b.era), lotEdge(range(rng, 0.1, 0.4) * W, 2, 1.5), "hand-painted");

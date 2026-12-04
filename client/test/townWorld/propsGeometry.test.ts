@@ -7,9 +7,12 @@ import { townGround } from "../../src/game/town/townGeometry.js";
 import { WORLD_SEEDS } from "./world.js";
 
 const GAME_SEED = 20261121;
-/** The pass's budget over the town: vertices it may add, a tier each. The low tier's is 6,000 over what it was: the backs and undersides of the props (a fence's second face, the bottoms of raised boxes), which no tier may leave to vanish. */
+/**
+ * The pass's ceiling over the town: vertices it may add, a tier each. The estuary town has far more props than the coast's old one (its vehicles, fences, poles, bins and gear along many more streets): the pass adds 288,318 vertices on the full tier and 104,373 on the low, where the old
+ * town's budgets were 200,000 and 70,000. These are the cost as measured, with a little over: 300,000 and 110,000. (The low tier draws the backs and undersides of the props, a fence's second face and the bottoms of raised boxes, which no tier may leave to vanish.)
+ */
 // (The low tier's was 66,000: the downtown's shops stand fuller and open, with more cars at their curbs, 68,409 at generator 26.)
-const BUDGET = { full: 200_000, low: 70_000 } as const;
+const BUDGET = { full: 300_000, low: 110_000 } as const;
 
 function build(seed: number, detail: "full" | "low"): { vertices: number; mesh: MeshBuilder } {
   const g = townGround(seed);

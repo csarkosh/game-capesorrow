@@ -7,18 +7,22 @@
  * forest and the ground cover kept off streets, buildings and paved blocks and let into yards (`clearing.ts`), the cliff
  * bands kept off the old rectangle, and a clearing about the player's start.
  */
-import { COVE_Z, type CoastOverlay } from "@csarkosh/engine/sim/olympic";
+import type { CoastOverlay } from "@csarkosh/engine/sim/olympic";
 import type { TerrainSample } from "@csarkosh/engine/sim/terrain";
 import { townBlendEnd, townBlendWindowD, TOWN_BLEND_TUNABLES } from "./blend.js";
 import { CLEARING_TUNABLES, YARD_LIFT, beyondTown, townClutterStands, townFeatureMask, townKeepD, townStripWeight } from "./clearing.js";
-import { GROUND, GROUND_TUNABLES, townGroundInto } from "./ground.js";
+import { GROUND_R, GROUND_TUNABLES, townGroundInto } from "./ground.js";
 import { townHighwayBedGround } from "./highwayBedGround.js";
 import { VERGE_TUNABLES, vergeMask, vergeWeight, vergeWeightAt } from "./verge.js";
 import { RAIL_CLEARING_TUNABLES, railFeatureMask } from "./railClearing.js";
-import { RAIL_GROUND, RAIL_TUNABLES, railGroundInto } from "./railGround.js";
+import { RAIL_GROUND_R, RAIL_TUNABLES, railGroundInto } from "./railGround.js";
+import { SPUR_GROUND_R, SPUR_GROUND_TUNABLES, spurGroundInto } from "./spurGround.js";
+import { DRIVE_GROUND_R, DRIVE_GROUND_TUNABLES, driveGroundInto } from "./driveGround.js";
+import { BRIDGE_TUNABLES } from "./bridgeVersion.js";
+import { ESTUARY_TUNABLES } from "./siteEstuary.js";
 import { SHORE_BISECT_STEPS, SHORE_SCAN_REACH, SHORE_SCAN_STEP, TOWN_ONE, TOWN_SEED_MIX } from "./siteFor.js";
-import { townClearingX } from "./start.js";
-import { CHANNEL, STREET_TUNABLES, streetChannelInto } from "./streetField.js";
+import { townClearingX, townClearingZ } from "./start.js";
+import { CHANNEL_R, STREET_TUNABLES, streetChannelInto } from "./streetField.js";
 import { TOWN_GEN } from "./version.js";
 import { STEP_TUNABLES } from "./steps/field.js";
 import { townWildlifeGround } from "./wildlifeGround.js";
@@ -32,7 +36,7 @@ export function shapeD(seed: number, x: number, z: number, u: number, uDz: numbe
   // Beyond the town's reach (`townReachOf`) the made ground and the streets leave the ground as it is: only the railroad's bed, which runs the whole coast.
   if (!beyondTown(seed, x, z)) return shapeDFull(seed, x, z, u, uDz, base);
   if (!railGroundInto(seed, z, u, uDz, base.h, base.dx, base.dz)) return base;
-  return { h: RAIL_GROUND.h, dx: RAIL_GROUND.dx, dz: RAIL_GROUND.dz };
+  return { h: RAIL_GROUND_R[0], dx: RAIL_GROUND_R[1], dz: RAIL_GROUND_R[2] };
 }
 
 /** `shapeD` with no early answer: every stage asked at every point. */
@@ -42,21 +46,35 @@ export function shapeDFull(seed: number, x: number, z: number, u: number, uDz: n
   let dz = base.dz;
   let changed = false;
   if (townGroundInto(seed, x, z, u, uDz, h, dx, dz)) {
-    h = GROUND.h;
-    dx = GROUND.dx;
-    dz = GROUND.dz;
+    h = GROUND_R[0];
+    dx = GROUND_R[1];
+    dz = GROUND_R[2];
     changed = true;
   }
   if (streetChannelInto(seed, x, z, h, dx, dz)) {
-    h = CHANNEL.h;
-    dx = CHANNEL.dx;
-    dz = CHANNEL.dz;
+    h = CHANNEL_R[0];
+    dx = CHANNEL_R[1];
+    dz = CHANNEL_R[2];
+    changed = true;
+  }
+  // The spur's bed, graded into the ground (a river's estuary only: elsewhere it follows the made ground), under the main line's bench, which stays exactly the grade line where the two meet.
+  if (spurGroundInto(seed, x, z, h, dx, dz)) {
+    h = SPUR_GROUND_R[0];
+    dx = SPUR_GROUND_R[1];
+    dz = SPUR_GROUND_R[2];
     changed = true;
   }
   if (railGroundInto(seed, z, u, uDz, h, dx, dz)) {
-    h = RAIL_GROUND.h;
-    dx = RAIL_GROUND.dx;
-    dz = RAIL_GROUND.dz;
+    h = RAIL_GROUND_R[0];
+    dx = RAIL_GROUND_R[1];
+    dz = RAIL_GROUND_R[2];
+    changed = true;
+  }
+  // The drives to the station and the depot, graded over the line's bench and its bank (flush with the bench at the crossing, where both are the grade line).
+  if (driveGroundInto(seed, x, z, h, dx, dz)) {
+    h = DRIVE_GROUND_R[0];
+    dx = DRIVE_GROUND_R[1];
+    dz = DRIVE_GROUND_R[2];
     changed = true;
   }
   return changed ? { h, dx, dz } : base;
@@ -68,10 +86,14 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     ...TOWN_BLEND_TUNABLES,
     ...CLEARING_TUNABLES,
     ...RAIL_TUNABLES,
+    ...SPUR_GROUND_TUNABLES,
+    ...DRIVE_GROUND_TUNABLES,
     ...RAIL_CLEARING_TUNABLES,
     ...VERGE_TUNABLES,
     ...STREET_TUNABLES,
+    ...ESTUARY_TUNABLES,
     ...STEP_TUNABLES,
+    ...BRIDGE_TUNABLES,
     SHORE_SCAN_STEP,
     SHORE_SCAN_REACH,
     SHORE_BISECT_STEPS,
@@ -80,6 +102,8 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     // The plan's own version: two machines whose generators differ make different towns, and must not meet.
     TOWN_GEN,
   },
+  // Valleys: a river comes down to the sea at the cove, with a mouth the coast highway crosses on a bridge and an estuary inside it (the engine's `valleys`; valley 0 is the cove's, with a harbour).
+  valleys: {},
   blend: { end: townBlendEnd, windowD: townBlendWindowD },
   cliffKeepD: townKeepD,
   // The town's made ground, with the streets cut into it, then the railroad's bed laid over it, under the highway's own corridor (`shapeD` above).
@@ -103,7 +127,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
       return w > own ? w : own;
     },
   },
-  clearing: { z: COVE_Z, x: townClearingX },
+  clearing: { z: townClearingZ, x: townClearingX },
   // Round a yard's building the mask is open to the wall, and each piece of ground cover is kept back by where it stands (`clearing.ts`).
   clutterStands: townClutterStands,
   // What lies on the beach and the shape it has (the engine's `beach`): the wrack line, cobbles, small driftwood and dune grass at their full density, and the storm ridge, cusps, bars and hummocks.

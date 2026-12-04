@@ -3,7 +3,6 @@ import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { contains, orient, orientedRect, overlapDepth, type Poly } from "../../src/sim/town/geom.js";
 import { BOAT_NAMES, harbourSummary } from "../../src/sim/town/port/harbour.js";
-import { shoreAt } from "../../src/sim/town/shore.js";
 import type { Boat, Deck, TownPlan } from "../../src/sim/town/types.js";
 import { SEEDS, townFor } from "./sites.js";
 
@@ -26,8 +25,8 @@ describe("the harbour's plan, over the forty world seeds", () => {
         decks.forEach((d, k) => expect(overlapDepth(polys[i] as Poly, d), `${seed}: boat ${b.id} ${b.kind} in deck ${k} ${plan.decks[k]?.kind}`).toBeLessThanOrEqual(1e-6));
         for (let j = i + 1; j < h.boats.length; j++) expect(overlapDepth(polys[i] as Poly, polys[j] as Poly), `${seed}: boats ${i} and ${j}`).toBeLessThanOrEqual(1e-6);
         if (bargePoly) expect(overlapDepth(polys[i] as Poly, bargePoly), `${seed}: boat ${i} and the barge`).toBeLessThanOrEqual(1e-6);
-        // Seaward of the shore, with a margin: none on a headland's rocks.
-        for (const p of polys[i] as Poly) expect(shoreAt(site, p.z) - p.x, `${seed}: boat ${b.id} ${b.kind} on land`).toBeGreaterThan(8);
+        // On the estuary's water (the coast's real floor under every corner is under the sea), not on a bank or a bar: the cove's "seaward of the shore line" is not the estuary's form.
+        for (const p of polys[i] as Poly) expect(elevationSampleAt(seed, site.anchor.x + p.x, site.anchor.z + p.z).h, `${seed}: boat ${b.id} ${b.kind} on land`).toBeLessThan(0);
         expect(b.length).toBeGreaterThanOrEqual(4.5);
         expect(b.length).toBeLessThanOrEqual(20);
         expect(BOAT_NAMES[b.name]).toBeDefined();
@@ -38,7 +37,8 @@ describe("the harbour's plan, over the forty world seeds", () => {
         if (a.kind !== "float" && a.kind !== "gangway") continue;
         for (const b of plan.decks) {
           if (a === b || (b.kind !== "pier" && b.kind !== "wharf" && b.kind !== "shed")) continue;
-          expect(overlapDepth(deckPoly(a), deckPoly(b)), `${seed}: deck ${a.id} ${a.kind} in ${b.kind}`).toBeLessThanOrEqual(1e-6);
+          // (A gangway's head lies 0.2 m over the edge of what it is reached from: an apron, or on the estuary the harbour master's pier.)
+          expect(overlapDepth(deckPoly(a), deckPoly(b)), `${seed}: deck ${a.id} ${a.kind} in ${b.kind}`).toBeLessThanOrEqual(a.kind === "gangway" && b.kind === "pier" ? 0.25 : 1e-6);
         }
       }
       // Pilings stand outside every deck and boat; the pond's logs lie inside its boom.
@@ -46,7 +46,7 @@ describe("the harbour's plan, over the forty world seeds", () => {
         for (const p of field.piles) {
           for (const d of decks) expect(contains(d, p, 0.2)).toBe(false);
           for (const q of polys) expect(contains(q, p, 0.2)).toBe(false);
-          expect(shoreAt(site, p.z) - p.x, `${seed}: a pile on land`).toBeGreaterThan(5);
+          expect(elevationSampleAt(seed, site.anchor.x + p.x, site.anchor.z + p.z).h, `${seed}: a pile on land`).toBeLessThan(0);
         }
       }
       if (h.logPond) {
@@ -103,7 +103,8 @@ describe("the harbour's plan, over the forty world seeds", () => {
       const polys = decks.map(deckPoly);
       const seen = new Array<boolean>(decks.length).fill(false);
       const queue: number[] = [];
-      for (const d of decks) if (d.kind === "apron") {
+      // (A gangway is reached from an apron, or on the estuary from a pier: the harbour master's fuel float hangs off the side of his pier.)
+      for (const d of decks) if (d.kind === "apron" || d.kind === "pier") {
         seen[d.id] = true;
         queue.push(d.id);
       }
@@ -112,7 +113,7 @@ describe("the harbour's plan, over the forty world seeds", () => {
         for (const b of decks) {
           if (seen[b.id]) continue;
           // Walk on only along the harbour's own decks: from the apron by a gangway, from a gangway to a float, float to float.
-          const ok = (decks[a]?.kind === "apron" && b.kind === "gangway") || (decks[a]?.kind === "gangway" && b.kind === "float") || (decks[a]?.kind === "float" && (b.kind === "float" || b.kind === "gangway"));
+          const ok = ((decks[a]?.kind === "apron" || decks[a]?.kind === "pier") && b.kind === "gangway") || (decks[a]?.kind === "gangway" && b.kind === "float") || (decks[a]?.kind === "float" && (b.kind === "float" || b.kind === "gangway"));
           if (ok && overlapDepth(polys[a] as Poly, polys[b.id] as Poly) > 0.05) {
             seen[b.id] = true;
             queue.push(b.id);
@@ -167,7 +168,8 @@ describe("the harbour's plan, over the forty world seeds", () => {
       if (h.terminal?.idle) {
         idle++;
         expect(h.terminal.barge).toBeNull();
-        expect(h.terminal.yard.length).toBe(0);
+        // (A grain port's elevator stands idle too: it is the yard's fixture, not cargo. Nothing else is in the yard.)
+        expect(h.terminal.yard.filter((y) => y.kind !== "elevator").length).toBe(0);
       }
       if (h.terminal && !h.terminal.idle) expect(h.terminal.cargo).toBe(hist.port.handles);
       if (h.terminal?.barge) expect(h.terminal.idle).toBe(false);
@@ -229,12 +231,13 @@ describe("the harbour's plan, over the forty world seeds", () => {
       expect(told.some((e) => e.text.includes("boat basin"))).toBe(true);
       for (const f of plan.harbour.pilings) expect(told.some((e) => e.text.includes("pilings still stand") && e.year === f.year)).toBe(true);
       // Lights: at most one of each headland and a light on the longest pier; none stands in the water but the pier's.
-      const lights = plan.harbour.lights.filter((l) => l.kind === "pier light" || l.kind === "harbour light" || l.kind === "day beacon");
+      const lights = plan.harbour.lights.filter((l) => l.kind === "pier light" || l.kind === "harbour light" || l.kind === "day beacon" || l.kind === "jetty light");
       expect(lights.filter((l) => l.kind === "pier light").length).toBeLessThanOrEqual(1);
       expect(lights.filter((l) => l.kind !== "pier light").length).toBeLessThanOrEqual(2);
     }
     // The headland lights are found for most seeds: the site has two narrow tongues either side of the cove.
-    const both = SEEDS.filter((s) => townFor(s).plan.harbour.lights.filter((l) => l.kind === "harbour light" || l.kind === "day beacon").length === 2).length;
+    // (Restated: the estuary's mouth has its jetties' lights, a red and a green, for most seeds.)
+    const both = SEEDS.filter((s) => townFor(s).plan.harbour.lights.filter((l) => l.kind === "harbour light" || l.kind === "day beacon" || l.kind === "jetty light").length === 2).length;
     expect(both).toBeGreaterThan(SEEDS.length * 0.7);
   });
 });

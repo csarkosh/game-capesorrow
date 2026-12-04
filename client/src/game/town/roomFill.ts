@@ -909,8 +909,10 @@ export function ceilingThings(c: Ctx, furnishings: readonly Furnishing[], lightS
     if (aisles.length > 0) {
       for (const [k, f] of aisles.entries()) {
         const col = pickOf([[0.15, 0.4, 0.2], [0.75, 0.15, 0.1], [0.15, 0.3, 0.55]] as readonly Rgb[], c.seed + k, 1060);
-        withMat("painted", () => cbox(c, f.s, f.d - 0.1, top - 0.65, 0.3, 0.38, 0.02, AX, col, col));
-        for (const sg of [-1, 1]) withMat("steel", () => c.out.prism(xp(c.xf, f.s + sg * 0.3, f.d - 0.1, c.floorY + top), xp(c.xf, f.s + sg * 0.3, f.d - 0.1, c.floorY + top - 0.35), 0.006, 3, [0.1, 0.1, 0.1], null));
+        // (The sign hangs 10 cm in front of its endcap's middle: not within 3 cm of the backdrop's sheet, whose plane its rods would share.)
+        const dd = c.cut !== undefined && Math.abs(f.d - 0.1 - c.cut) < 0.03 ? f.d - 0.1 + 0.04 : f.d - 0.1;
+        withMat("painted", () => cbox(c, f.s, dd, top - 0.65, 0.3, 0.38, 0.02, AX, col, col));
+        for (const sg of [-1, 1]) withMat("steel", () => c.out.prism(xp(c.xf, f.s + sg * 0.3, dd, c.floorY + top), xp(c.xf, f.s + sg * 0.3, dd, c.floorY + top - 0.35), 0.006, 3, [0.1, 0.1, 0.1], null));
       }
     } else if (t === "hardware" || t === "marine supply" || t === "bait and tackle" || t === "garden and feed" || t === "sporting goods" || t === "auto parts") {
       const n = Math.min(9, 3 + Math.floor(W / 1.5));

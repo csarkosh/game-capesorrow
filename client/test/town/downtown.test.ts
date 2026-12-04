@@ -1,12 +1,13 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { segDist } from "../../src/sim/town/geom.js";
+import { segDist, segSegDist } from "../../src/sim/town/geom.js";
 import { ensureMunicipal } from "../../src/sim/town/port/places.js";
 import { blockNeighbours } from "../../src/sim/town/port/downtown.js";
 import type { Building, BuildingKind, TownPlan } from "../../src/sim/town/types.js";
 import { planSvg } from "../../src/townMap/svg.js";
 import { roadAt } from "../../src/sim/town/shore.js";
+import { MAIN } from "./mainFigures.js";
 import { SEEDS, townFor } from "./sites.js";
 
 /** The sixty-four world seeds the guarantees are held on: the forty of the suite and 37 to 60. */
@@ -34,13 +35,18 @@ const BUSINESS: readonly BuildingKind[] = ["storefront", "office", "bank", "tave
  * Measured with a throwaway test on the plans of the day; the groups are by kind.
  */
 const GROUPS: { name: string; kinds: readonly BuildingKind[]; before: number; min: number; max: number }[] = [
-  // The businesses stand fuller: the downtown is built up (85 percent of its lots, no houses), and the old downtown's blocks are kept.
-  { name: "businesses", kinds: ["storefront", "office", "bank", "big-box store", "restaurant", "gas station", "garage", "tavern"], before: 1765, min: 0.85, max: 1.6 },
-  { name: "lodging", kinds: ["hotel", "motel", "boarding house"], before: 229, min: 1, max: 1.9 },
+  // The estuary's downtown (ten blocks along the quay, built up, its rear row flats) holds about 2.6 times the businesses the cove's old one did: the owner accepted that as the form he asked for (2026-11-30).
+  // (The highway strip is back, with its restaurants, gas stations and garages: 2.8 times.)
+  { name: "businesses", kinds: ["storefront", "office", "bank", "big-box store", "restaurant", "gas station", "garage", "tavern"], before: 1765, min: 0.85, max: 2.95 },
+  // The hotels, boarding houses and flats of the waterfront's ten blocks (the rear row is flats): lodging about 2 times the old town's, flats about 3 times.
+  // (The highway strip is back with its motels: 2.4 times.)
+  { name: "lodging", kinds: ["hotel", "motel", "boarding house"], before: 229, min: 1, max: 2.55 },
   { name: "civic and institutions", kinds: ["municipal building", "courthouse", "customs house", "depot", "fire hall", "lodge hall", "hospital", "school", "church"], before: 279, min: 0.85, max: 1.15 },
-  { name: "apartments", kinds: ["apartment"], before: 268, min: 1, max: 1.8 },
-  { name: "houses", kinds: ["house"], before: 8640, min: 0.85, max: 1.15 },
-  { name: "industry", kinds: ["mill shed", "shake mill", "warehouse", "junkyard", "silo"], before: 232, min: 0.85, max: 1.15 },
+  { name: "apartments", kinds: ["apartment"], before: 268, min: 1, max: 3.2 },
+  // The houses are back: at least what origin/main held on the forty seeds (9,169 of the 8,640 this count began from: main's own figure, taken by the same count, over the same seeds, is in `mainFigures.ts`), and not past 1.55 times (13,057 is 1.51: the hill's houses and the mill housing).
+  { name: "houses", kinds: ["house"], before: 8640, min: 9169 / 8640, max: 1.55 },
+  // The terminal's yard and the mill's block of the industrial bank stand in the plan from the estuary layout on: about 1.8 times the sheds, warehouses and yards.
+  { name: "industry", kinds: ["mill shed", "shake mill", "warehouse", "junkyard", "silo"], before: 232, min: 0.85, max: 1.9 },
 ];
 
 function centroidOf(bs: readonly Building[]): { x: number; z: number } {
@@ -68,8 +74,16 @@ describe("the downtown: one set of blocks that holds every business", () => {
       const dt = plan.downtown;
       expect(dt.length, `seed ${seed}`).toBeGreaterThanOrEqual(2);
       expect(dt.every((id) => id >= 0 && id < own.length), `seed ${seed}: no outskirts parcel is in it`).toBe(true);
-      // Connected: from the first block, along blocks that share a street, every block of the set is reached.
+      // Connected: from the first block, along blocks that share a street, every block of the set is reached. On the estuary the cross streets run from the quay on across the road inland, so a row across
+      // the road (the estuary layout's, where fewer than two rows fit behind the main street) shares each cross street with the row by the water, though 100 m and more of road and verge lie between: blocks
+      // beside the same street of the plat are joined whatever their gap.
       const adj = blockNeighbours(own, plan.streets);
+      const beside = (id: number, st: TownPlan["streets"][number]): boolean => Math.min(...own[id]!.polygon.map((q, k) => segSegDist(q, own[id]!.polygon[(k + 1) % own[id]!.polygon.length]!, st.a, st.b))) <= st.width / 2 + 1;
+      for (const st of plan.streets) {
+        if (st.kind === "highway" || st.kind === "alley" || st.kind === "rail" || st.kind === "wharf") continue;
+        const here = dt.filter((id) => beside(id, st));
+        for (const i of here) for (const j of here) if (i !== j && !adj[i]!.includes(j)) adj[i]!.push(j);
+      }
       const seen = [dt[0]!];
       for (let q = 0; q < seen.length; q++) for (const v of adj[seen[q]!]!) if (dt.includes(v) && !seen.includes(v)) seen.push(v);
       expect(seen.length, `seed ${seed}: ${dt.length} blocks, ${seen.length} reached`).toBe(dt.length);
@@ -84,11 +98,12 @@ describe("the downtown: one set of blocks that holds every business", () => {
     }
   });
 
-  it("is a few blocks, from two to a dozen (three to five now), and follows the town's size", () => {
+  it("is ten blocks on the waterfront, on every seed: the waterfront plat's two rows of five columns' worth along the quay (five blocks were the cove's old downtown; the estuary's is a long dense street of fronts, owner's ask)", () => {
     const sizes = towns().map(({ plan }) => plan.downtown.length);
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(2);
     expect(Math.max(...sizes)).toBeLessThanOrEqual(12);
-    expect(new Set(sizes).size, "its size varies from town to town").toBeGreaterThanOrEqual(3);
+    expect(new Set(sizes).size, "ten blocks in every town: the plat is the same shape wherever the bank allows it").toBe(1);
+    expect(sizes[0]).toBe(10);
   });
 
   it("holds every shop, office, tavern, bank, hotel, boarding house, apartment, the lodge hall and the municipal building, and none of them stands outside it; no gas station, garage, motel, big-box store, school or hospital stands in it", () => {
@@ -264,22 +279,20 @@ const SHOPS_BEFORE: Record<number, readonly [number, number, number]> = {
   20261121: [45, 57, 36], 424242: [56, 66, 38], 123: [71, 92, 67], 99: [39, 63, 40], 1: [35, 48, 29], 2: [39, 54, 30], 3: [32, 47, 31], 4: [20, 35, 24], 5: [64, 83, 47], 6: [47, 59, 33], 7: [58, 85, 61], 8: [51, 64, 42], 9: [40, 51, 31], 10: [68, 92, 62], 11: [54, 70, 47], 12: [56, 72, 47], 13: [48, 66, 47], 14: [36, 54, 31], 15: [55, 74, 44], 16: [41, 64, 46], 17: [64, 85, 65], 18: [45, 61, 40], 19: [42, 54, 31], 20: [34, 53, 40], 21: [32, 49, 33], 22: [44, 60, 40], 23: [53, 78, 51], 24: [36, 49, 33], 25: [56, 76, 57], 26: [41, 57, 36], 27: [68, 86, 59], 28: [46, 63, 44], 29: [47, 61, 38], 30: [58, 70, 42], 31: [51, 70, 53], 32: [47, 59, 46], 33: [53, 78, 59], 34: [27, 44, 33], 35: [84, 109, 81], 36: [32, 48, 31],
 };
 
-const BEFORE: Record<number, readonly [number, number, number]> = {
-  20261121: [5, 337, 313], 424242: [7, 282, 596], 123: [9, 335, 520], 99: [7, 199, 415], 1: [6, 297, 299], 2: [6, 358, 398], 3: [5, 228, 340], 4: [4, 207, 205], 5: [8, 260, 499], 6: [7, 329, 464], 7: [9, 341, 445], 8: [6, 298, 485], 9: [8, 311, 373], 10: [10, 318, 428], 11: [8, 248, 414], 12: [6, 307, 447], 13: [5, 252, 340], 14: [8, 263, 286], 15: [7, 284, 362], 16: [4, 308, 309], 17: [6, 306, 505], 18: [4, 371, 308], 19: [5, 199, 448], 20: [5, 273, 411], 21: [5, 294, 312], 22: [6, 219, 306], 23: [8, 285, 439], 24: [5, 217, 372], 25: [4, 255, 487], 26: [7, 214, 469], 27: [8, 341, 364], 28: [7, 265, 313], 29: [5, 226, 381], 30: [7, 331, 510], 31: [9, 337, 406], 32: [6, 335, 363], 33: [8, 254, 353], 34: [5, 302, 366], 35: [9, 316, 400], 36: [4, 223, 332],
-};
-
+// (The cove's old downtown, its blocks and the box round them per seed, which the test of its size held to, is gone: the downtown is ten blocks in a box of 82,000 m2 at most.)
 describe("the downtown shrinks to what it holds", () => {
-  it("has no more blocks and no larger a box around them than before, in every seed", () => {
+  it("is ten blocks on the waterfront in a box of at most 82,000 m2 and holds between main's shop units and 160, in every seed (the cove's old downtown was 4 or 5 blocks: those pins are gone)", () => {
     for (const { seed, plan } of towns()) {
       const own = plan.blocks;
       const xs = plan.downtown.flatMap((id) => own[id]!.polygon.map((p) => p.x));
       const zs = plan.downtown.flatMap((id) => own[id]!.polygon.map((p) => p.z));
-      const w = Math.round(Math.max(...xs) - Math.min(...xs));
-      const d = Math.round(Math.max(...zs) - Math.min(...zs));
-      const [n0, w0, d0] = BEFORE[seed]!;
-      expect(plan.downtown.length, `seed ${seed}`).toBeLessThanOrEqual(n0);
-      expect(w, `seed ${seed} width`).toBeLessThanOrEqual(w0);
-      expect(d, `seed ${seed} depth`).toBeLessThanOrEqual(d0);
+      const box = Math.round((Math.max(...xs) - Math.min(...xs)) * (Math.max(...zs) - Math.min(...zs)));
+      expect(plan.downtown.length, `seed ${seed}`).toBe(10);
+      expect(box, `seed ${seed} box`).toBeLessThanOrEqual(82000);
+      const inDt = plan.buildings.filter((b) => b.lot >= 0 && plan.downtown.includes(blockOf(plan, b)));
+      const shopUnits = inDt.filter((b) => SHOPS.includes(b.kind)).reduce((n, b) => n + plan.uses[b.id]!.units.length, 0);
+      expect(shopUnits, `seed ${seed} shop units against main's ${MAIN[seed]![1]}`).toBeGreaterThanOrEqual(MAIN[seed]![1]);
+      expect(shopUnits, `seed ${seed} shop units`).toBeLessThanOrEqual(160);
     }
   });
 });
