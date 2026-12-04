@@ -1,7 +1,7 @@
 /**
  * The creature as a skeleton: the body drawn near (`creatureNearParts`, in the creature's own frame) as segments, each turned by a joint
- * of the twitch (`twitch.ts`) about its pivot and carrying what hangs from it, posed each frame into the world. Pure: the cold open's
- * renderer part (`creatureParts.ts`) draws a mesh per segment where `posePlaces` puts it, and the side (`coldSide.ts`) hears a joint's snap
+ * of the shake (`twitch.ts`) about its pivot and carrying what hangs from it, posed each frame into the world. Pure: the cold open's
+ * renderer part (`creatureParts.ts`) draws a mesh per segment where `posePlaces` puts it, and the side (`coldSide.ts`) hears a joint's rattle
  * where `jointAt` stands it.
  *
  * - **The chain**: the pelvis is the root, placed as the whole figure was (its soles at the stage's place, turned by its yaw); the chest
@@ -10,8 +10,9 @@
  * - **A joint's angles** turn its segment about its pivot as the creature's frame stands at rest: by its yaw about up, its pitch about its
  *   right (forward and down) and its roll about its facing, in that order, after the turn of the segment it hangs from.
  * - **The head** is carried by the neck but turned by nothing else: it faces the eye (from its own pivot, by the shorter way, its turn
- *   held within `HEAD_TURN_MOST` of the body's facing and its tilt within `HEAD_TILT`), and only then by its own twitch. So whatever the
- *   rest does, the head is on the eye whenever its own angles are at rest.
+ *   held within `HEAD_TURN_MOST` of the body's facing and its tilt within `HEAD_TILT`), and only then by its own shake. So whatever the
+ *   rest does, the head is on the eye whenever its own angles are at rest. Its shake moves its place too, by a few centimetres in the
+ *   creature's own frame (`HeadShift`), and nothing else with it.
  * - **The ground**: nothing is posed under the soles' ground. A leg whose toe, or an arm whose hand, its angles would put under it is
  *   posed at the most of them that keeps it at the ground (the chest's too, where an arm at rest would still be under it).
  * - **Each frame** poses into what it was handed and into its own room, made once for the skeleton: nothing new per frame.
@@ -19,7 +20,7 @@
 import { creatureNearParts, type NearPart } from "./creature.js";
 import type { Placed } from "./director.js";
 import type { MeshArrays, Vec3 } from "../town/meshBuilder.js";
-import { JOINTS, restAngles, type Joint, type JointAngles } from "./twitch.js";
+import { JOINTS, restAngles, type HeadShift, type Joint, type JointAngles } from "./twitch.js";
 
 export { restAngles };
 
@@ -103,6 +104,8 @@ type Work = {
   local: Float64Array;
   v: Float64Array;
   eye: Float64Array;
+  /** The head's shift in the creature's frame, for the pose under way. */
+  shift: Float64Array;
 };
 const WORK = new WeakMap<Skeleton, Work>();
 
@@ -148,6 +151,7 @@ function workOf(s: Skeleton): Work {
     local: new Float64Array(4),
     v: new Float64Array(3),
     eye: new Float64Array(3),
+    shift: new Float64Array(3),
   };
   WORK.set(s, w);
   return w;
@@ -174,7 +178,10 @@ function poseSegment(s: Skeleton, w: Work, i: number, angles: JointAngles | null
   p[3 * i + 1] = (p[3 * j + 1] as number) + (w.v[1] as number);
   p[3 * i + 2] = (p[3 * j + 2] as number) + (w.v[2] as number);
   if (seg.joint === "head") {
-    // On the eye from where it is now.
+    // Moved by its shake, then on the eye from where it is now.
+    p[3 * i] = (p[3 * i] as number) + (w.shift[0] as number);
+    p[3 * i + 1] = (p[3 * i + 1] as number) + (w.shift[1] as number);
+    p[3 * i + 2] = (p[3 * i + 2] as number) + (w.shift[2] as number);
     const dx = (w.eye[0] as number) - (p[3 * i] as number);
     const dy = (w.eye[1] as number) - (p[3 * i + 1] as number);
     const dz = (w.eye[2] as number) - (p[3 * i + 2] as number);
@@ -262,11 +269,12 @@ function holdClear(s: Skeleton, w: Work, angles: JointAngles, turned: readonly n
 }
 
 /**
- * The segments of `s` posed by `angles` (null: at rest), the figure at `at` and the head on `eye`: each segment's place, into `out` where
- * given (with nothing new made). Nothing is posed under the ground the figure stands on: a leg, or an arm, whose corners its angles would
- * put under it is posed at the most of them that keeps it at the ground (the chest's too, where the arm at rest is still under it).
+ * The segments of `s` posed by `angles` (null: at rest), the figure at `at`, the head moved by `head` (absent or null: not at all) and on
+ * `eye`: each segment's place, into `out` where given (with nothing new made). Nothing is posed under the ground the figure stands on: a
+ * leg, or an arm, whose corners its angles would put under it is posed at the most of them that keeps it at the ground (the chest's too,
+ * where the arm at rest is still under it).
  */
-export function posePlaces(s: Skeleton, angles: JointAngles | null, at: Placed, eye: Eye, out?: SegmentPlace[]): SegmentPlace[] {
+export function posePlaces(s: Skeleton, angles: JointAngles | null, at: Placed, eye: Eye, out?: SegmentPlace[], head?: Readonly<HeadShift> | null): SegmentPlace[] {
   const n = s.segments.length;
   const w = workOf(s);
   const places = out ?? [];
@@ -280,6 +288,9 @@ export function posePlaces(s: Skeleton, angles: JointAngles | null, at: Placed, 
   w.eye[0] = ex * cos - ez * sin;
   w.eye[1] = eye.y - at.y;
   w.eye[2] = ex * sin + ez * cos;
+  w.shift[0] = head?.x ?? 0;
+  w.shift[1] = head?.y ?? 0;
+  w.shift[2] = head?.z ?? 0;
   w.share.fill(1);
   for (let i = 0; i < n; i++) poseSegment(s, w, i, angles);
   if (angles !== null) {
@@ -336,13 +347,13 @@ export function posePlaces(s: Skeleton, angles: JointAngles | null, at: Placed, 
 const PLACES = new WeakMap<Skeleton, SegmentPlace[]>();
 
 /** As `posePlaces`, each segment's matrix as the renderer lays one out (a row vector times it: its first three rows its turned axes, its last its place). */
-export function poseSkeleton(s: Skeleton, angles: JointAngles | null, at: Placed, eye: Eye, out?: Float32Array[]): Float32Array[] {
+export function poseSkeleton(s: Skeleton, angles: JointAngles | null, at: Placed, eye: Eye, out?: Float32Array[], head?: Readonly<HeadShift> | null): Float32Array[] {
   let kept = PLACES.get(s);
   if (kept === undefined) {
     kept = [];
     PLACES.set(s, kept);
   }
-  const places = posePlaces(s, angles, at, eye, kept);
+  const places = posePlaces(s, angles, at, eye, kept, head);
   const ms = out ?? [];
   for (let i = 0; i < places.length; i++) {
     const p = places[i] as SegmentPlace;
@@ -370,7 +381,7 @@ export function poseSkeleton(s: Skeleton, angles: JointAngles | null, at: Placed
   return ms;
 }
 
-/** Where a joint stands in the world with the figure at `at`, at rest: what the scene hears its snap from. */
+/** Where a joint stands in the world with the figure at `at`, at rest: what the scene hears its rattle from. */
 export function jointAt(joint: Joint, at: Placed): { x: number; y: number; z: number } {
   const seg = creatureSkeleton().segments.find((g) => g.joint === joint);
   if (seg === undefined) throw new Error(`the skeleton has no joint ${joint}`);

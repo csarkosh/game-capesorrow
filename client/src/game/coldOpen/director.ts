@@ -15,7 +15,7 @@
  */
 
 import { CARD } from "./glow.js";
-import type { JointAngles } from "./twitch.js";
+import type { JointAngles, ShakeView } from "./twitch.js";
 
 /** The numbers the earlier placement was tuned with (see the header for those still read). Distances in metres, times in seconds of play, angles in degrees. */
 export const DIRECTOR = Object.freeze({
@@ -149,8 +149,10 @@ export type Stage = {
   eye: { x: number; y: number; z: number };
   /** The bar's door's leaves (one, or a pair) while the opening draws them, else null (absent: none). */
   doors?: readonly DoorLeaf[] | null;
-  /** The creature's joints as the twitch has them this frame (`twitch.ts`, written by the side), else null (absent: at rest). */
+  /** The creature's joints as the shake has them this frame (`twitch.ts`, written by the side), else null (absent: at rest). */
   joints?: JointAngles | null;
+  /** The shake's head shift, the parts shaking and the poses kept for the smear this frame (written by the side), else null (absent: none). */
+  shake?: ShakeView | null;
   /** The creature's smoke as the side has it (`smoke.ts`), else null (absent: the first visit's, its clock at 0). */
   smoke?: SmokeStage | null;
 };

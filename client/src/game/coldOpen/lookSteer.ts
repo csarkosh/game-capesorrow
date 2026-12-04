@@ -7,7 +7,7 @@
  *   no speed. Its last frame is the target (in yaw, the target plus or minus a whole turn, so the yaw handed on never jumps), and the frame
  *   after it the view is the player's again (`step` gives null).
  * - **A follow** eases toward a target read each frame (a moving head) with a time constant of `FOLLOW_EASE`, rather than snapping to it,
- *   so that a head that twitches or jumps is followed smoothly. A follow given while a turn is under way starts where the turn ends; with
+ *   so that a head that shakes or jumps is followed smoothly. A follow given while a turn is under way starts where the turn ends; with
  *   no look of its own yet it starts on the target. It holds until `release`.
  * - **Never locked**: a turn's length that is no number, or no end, is taken as none, and a followed target that reads no number holds
  *   the look where it is.

@@ -12,14 +12,13 @@ import {
 import { VISIT_HIT, VISIT_HITS } from "../../src/game/coldOpen/coldRenders.js";
 import { whole } from "../../src/game/coldOpen/sound/dsp.js";
 import type { Stereo } from "../../src/game/coldOpen/sound/dsp.js";
-import { DOOR_LEAF_HEIGHT, MURMUR_LEVEL, MURMUR_VOICES, createColdOpenSide, type SceneDirector } from "../../src/game/coldOpen/coldSide.js";
+import { DOOR_LEAF_HEIGHT, MURMUR_LEVEL, MURMUR_VOICES, SNAPS_A_FRAME, createColdOpenSide, type SceneDirector } from "../../src/game/coldOpen/coldSide.js";
 import { herParts, openingEnds } from "../../src/game/coldOpen/herVoice.js";
 import type { ColdDoor, ColdOpening } from "../../src/game/coldOpen/coldWorld.js";
 import { DIRECTOR, emptyStage, pinholeView, type Stage } from "../../src/game/coldOpen/director.js";
 import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { aimAt, type LookTarget } from "../../src/game/coldOpen/lookSteer.js";
 import { VISITS, createVisits, type VisitBeat } from "../../src/game/coldOpen/visits.js";
-import { CALM_SNAP_LEVEL } from "../../src/game/coldOpen/twitch.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
 import type { WalkState, Walker } from "../../src/sim.js";
@@ -677,20 +676,27 @@ describe("the creature's twitching, through the side", () => {
     };
   };
 
-  it("twitches the joints on the stage by played time, each snap heard where its joint is, and quieter under calm", async () => {
+  it("shakes the joints on the stage by played time, a rattle heard where its part is a few at most a frame, the swings of the last 50 ms on the stage; under calm still and silent", async () => {
     // Off to her right (she faces +z; her right is +x), and the view not turned to it.
     const r = sideOn(standing({ x: 20, z: 10 }, 6, false, { now: false }, 0), {});
     await settle();
     const seen: string[] = [];
+    let smeared = 0;
     for (let i = 0; i < 10 * FPS; i++) {
+      const before = r.snaps.length;
       r.frame(0);
+      expect(r.snaps.length - before).toBeLessThanOrEqual(SNAPS_A_FRAME);
       seen.push(JSON.stringify(r.stageOf().joints));
+      const shake = r.stageOf().shake!;
+      expect(shake.past).toHaveLength(3);
+      if (Object.values(shake.shaking).some((on) => on)) smeared++;
     }
     expect(r.stageOf().joints).toBeTruthy();
     expect(new Set(seen).size).toBeGreaterThan(20);
+    expect(smeared).toBeGreaterThan(FPS);
     expect(r.snaps.length).toBeGreaterThan(10);
     for (const s of r.snaps) {
-      expect(s.level).toBeGreaterThan(CALM_SNAP_LEVEL);
+      expect(s.level).toBeGreaterThan(0);
       expect(s.level).toBeLessThanOrEqual(1);
       expect(s.pan).toBeGreaterThan(0.7);
     }
@@ -701,15 +707,16 @@ describe("the creature's twitching, through the side", () => {
     for (let i = 0; i < 3 * FPS; i++) r.frame(0);
     expect(JSON.stringify(r.stageOf().joints)).toBe(held);
     expect(r.snaps.length).toBe(heardBefore);
-    // Under calm: as quiet as its slow movement.
+    // Under calm: not a part moves, nothing is smeared, nothing is heard.
     const calm = sideOn(standing({ x: -20, z: 10 }, 6, true), {});
     await settle();
-    for (let i = 0; i < 20 * FPS; i++) calm.frame(0);
-    expect(calm.snaps.length).toBeGreaterThan(0);
-    for (const s of calm.snaps) {
-      expect(s.level).toBeLessThanOrEqual(CALM_SNAP_LEVEL);
-      expect(s.pan).toBeLessThan(-0.7);
+    for (let i = 0; i < 20 * FPS; i++) {
+      calm.frame(0);
+      const st = calm.stageOf();
+      for (const j of Object.values(st.joints ?? {})) expect(Math.hypot(j.yaw, j.pitch, j.roll)).toBe(0);
+      expect(Object.values(st.shake?.shaking ?? {}).some((on) => on)).toBe(false);
     }
+    expect(calm.snaps).toEqual([]);
   }, 60_000);
 
   it("keeps the smoke on the stage at the visit on it, its clock run by played time: still in a pause, and under a fifth as fast under calm", async () => {
@@ -731,7 +738,7 @@ describe("the creature's twitching, through the side", () => {
     expect(calm.stageOf().smoke!.clock / held).toBeLessThan(1 / 5);
   }, 60_000);
 
-  it("begins nothing before its visit's beat, its first snap within 0.3 s after it, and stands at rest once it has left", async () => {
+  it("begins nothing before its visit's beat, its first rattle within 0.3 s after it (none under calm), and stands at rest once it has left", async () => {
     for (const calm of [false, true]) {
       const gone = { now: false };
       const r = sideOn(standing({ x: 3, z: 30 }, 4, calm, gone), {});
@@ -746,8 +753,11 @@ describe("the creature's twitching, through the side", () => {
         if (firstSnap < 0 && r.snaps.length > snaps) firstSnap = i;
       }
       expect(hitAt, calm ? "calm" : "full").toBeGreaterThan(0);
-      expect(firstSnap, calm ? "calm" : "full").toBeGreaterThanOrEqual(hitAt);
-      expect((firstSnap - hitAt) / FPS, calm ? "calm" : "full").toBeLessThanOrEqual(0.3);
+      if (calm) expect(firstSnap, "calm").toBe(-1);
+      else {
+        expect(firstSnap, "full").toBeGreaterThanOrEqual(hitAt);
+        expect((firstSnap - hitAt) / FPS, "full").toBeLessThanOrEqual(0.3);
+      }
       // Gone from the stage: every joint at rest, and nothing heard.
       gone.now = true;
       const heardBefore = r.snaps.length;
@@ -758,8 +768,8 @@ describe("the creature's twitching, through the side", () => {
     }
   }, 60_000);
 
-  it("a visit cut and the next stood in the same frame: the new figure drawn at rest and nothing heard of the old one's twitch", async () => {
-    for (const calm of [false, true]) {
+  it("a visit cut and the next stood in the same frame: the new figure drawn at rest and nothing heard of the old one's shake", async () => {
+    for (const calm of [false]) {
       const stage = emptyStage();
       let frame = 0;
       let cutAt = -1;
@@ -784,7 +794,7 @@ describe("the creature's twitching, through the side", () => {
       const r = sideOn(director, {});
       await settle();
       const off = (): boolean => Object.values(r.stageOf().joints ?? {}).some((j) => Math.hypot(j.yaw, j.pitch, j.roll) > 0);
-      // Until visit 5's hit has come and it is twitching.
+      // Until visit 5's hit has come and it is shaking.
       let hit = false;
       for (let i = 0; i < 3 * FPS && !(hit && off()); i++) {
         const heard = r.heard.length;

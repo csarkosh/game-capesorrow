@@ -336,16 +336,23 @@ describe("the visits' hits and the snaps, played", () => {
     expect(api.coldHitAfter(0.12, 2)).not.toBeCloseTo(api.coldHitAfter(0.12, 5), 6);
   });
 
-  it("plays a snap 18 dB under the visit's hit at its loudest in either ear, once placed where it is asked; less as asked", () => {
+  it("plays a dry snap of the rattle 18 dB under the visit's hit at its loudest in either ear, once placed where it is asked; less as asked", () => {
     expect(snapDb(4, { ...COLD_MIX })).toBe(visitHitDb(4, { ...COLD_MIX }) - 18);
     const { ctx, api } = rig();
     api.coldVisitHit(4);
     const before = oneShots(ctx).length;
-    for (let k = 0; k < SNAP_VARIANTS; k++) api.coldSnap(1, -0.5);
+    // The dry snaps, each in its turn, and never the wet creak: a rattle is dry.
+    const dry = SNAP_WET;
+    for (let k = 0; k < 3 * dry; k++) api.coldSnap(1, -0.5);
     const snaps = oneShots(ctx).slice(before);
-    expect(snaps.length).toBe(SNAP_VARIANTS);
-    // Each variant in its turn.
-    expect(new Set(snaps.map((s) => s.buffer)).size).toBe(SNAP_VARIANTS);
+    expect(snaps.length).toBe(3 * dry);
+    expect(new Set(snaps.map((s) => s.buffer)).size).toBe(dry);
+    for (let k = 0; k < snaps.length; k++) expect(snaps[k]!.buffer).toBe(snaps[k % dry]!.buffer);
+    // Every one short, as the dry snaps are (the creak is 0.38 s).
+    for (const s of snaps) {
+      const b = s.buffer as unknown as FakeBuffer;
+      expect(b.length / b.sampleRate).toBeLessThan(0.2);
+    }
     for (const s of snaps) expect(Math.abs(earDb(s) - (visitHitDb(4, { ...COLD_MIX }) - 18))).toBeLessThanOrEqual(0.5);
     const panners = ctx.nodesOf("panner").filter((p) => snaps.some((s) => [...s.outputs].some((g) => [...g.outputs].some((m) => m.outputs.has(p)))));
     expect(panners.map((p) => p.pan.value)).toEqual(snaps.map(() => -0.5));

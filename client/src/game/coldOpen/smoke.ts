@@ -9,7 +9,7 @@
  *   (the vertices' own, turned by the mesh's matrix) are never stretched; and nothing the shader draws reads a normal.
  * - **The streams, written in place each frame** (`streamPositions`): each runs through points held on the posed body (`SMOKE_STREAMS`:
  *   from the shoulder's top or under the jaw, down the front of the chest, the pelvis and the legs, to its foot on the ground in the pool's
- *   solid part), so it bends with the chest and the legs as they twitch and stays clear of them; between its points a smooth curve, and at
+ *   solid part), so it bends with the chest and the legs as they shake and stays clear of them; between its points a smooth curve, and at
  *   each ring a ribbon turned square to the eye, as wide as the visit's streams at its foot and narrower toward its source.
  * - **The pool, laid on the ground** (`drapePool`): its grid's heights read from the drawn ground under it, once at each of its points,
  *   in the frame after the figure stands somewhere new (never the frame it appears in), each vertex at the highest of the points about it,

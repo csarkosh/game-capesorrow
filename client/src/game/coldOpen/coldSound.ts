@@ -38,7 +38,8 @@
  *   (`creak1`); the nearer visits have their hits.
  * - **The visits' hits** (`coldVisitHit`, and the `hit` beat): the hit `VISIT_HIT` names (`coldRenders.ts`), each visit its own variant, as the view reaches the
  *   creature, at once and whole, at its visit's peak (`visitHitDb`: -14 dBFS at the first to -5 at the seventh), levelled by its samples'
- *   own peak, in the middle; **the snaps** (`coldSnap`) of its joints as they twitch, each variant in its turn, `snapUnder` under the
+ *   own peak, in the middle; **the snaps** (`coldSnap`) of its joints' rattle as they shake, each dry variant in its turn (never the wet
+ *   creak: a rattle is dry), `snapUnder` under the
  *   visit's hit at their loudest in either ear once placed where the joint is heard (`panPeak`). Neither waits on its samples: one asked
  *   before they are whole is skipped, never played late; none after the catch. A visit that is gone between two frames (from the third)
  *   goes with a tick of static (the crackle, at `LEAVE_TICK` of the mix's).
@@ -116,6 +117,7 @@ import { CREAK_RUNGS, renderWork } from "./coldRenders.js";
 import { bufferWork, slices, type Slices } from "./renderSlices.js";
 import type { Stereo, Work } from "./sound/dsp.js";
 import { BLAST_FADES_AT, BLAST_JOIN } from "./sound/blast.js";
+import { SNAP_WET } from "./sound/snap.js";
 import { STEP_VARIANTS, stepWeight } from "./sound/steps.js";
 
 export { CREAK_RUNGS, OMEN_CREAK_AT } from "./coldRenders.js";
@@ -170,8 +172,8 @@ export type ColdSoundApi = {
    */
   coldVisitSwell(n: number): void;
   /**
-   * A snap of the joints now, at `level` (0 to 1) of its loudest (`snapUnder` under the last visit's hit), heard at `pan` (-1 left to 1
-   * right): the next variant in turn. Nothing where its samples are not whole, after the catch, or after the scene's end.
+   * A dry snap of the joints' rattle now, at `level` (0 to 1) of its loudest (`snapUnder` under the last visit's hit), heard at `pan` (-1
+   * left to 1 right): the next dry variant in turn (never the wet creak, `SNAP_WET`). Nothing where its samples are not whole, after the catch, or after the scene's end.
    */
   coldSnap(level: number, pan: number): void;
   /** Her breath held (`BREATH_HELD_DB` on the breath's bus, within `BREATH_HOLD_TAU`) from now for `seconds`, then let go over its ease. */
@@ -1370,8 +1372,10 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       },
       coldSnap(level, pan) {
         if (g === null || host === null || ended || stingAt !== null || snapBufs === null || !(level > 0)) return;
-        const snap = snapBufs[snapNext % snapBufs.length] as { buf: AudioBuffer; peak: number };
-        snapNext = (snapNext + 1) % snapBufs.length;
+        // The dry snaps only: those before the wet creak.
+        const dry = Math.max(1, Math.min(SNAP_WET, snapBufs.length));
+        const snap = snapBufs[snapNext % dry] as { buf: AudioBuffer; peak: number };
+        snapNext = (snapNext + 1) % dry;
         const ctx = host.ctx;
         const place = ctx.createStereoPanner();
         place.pan.value = Math.min(1, Math.max(-1, pan));

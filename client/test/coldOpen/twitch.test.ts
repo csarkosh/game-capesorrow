@@ -1,56 +1,106 @@
 import { describe, expect, it } from "vitest";
-import { JOINTS, TICK, createTwitch, type Joint } from "../../src/game/coldOpen/twitch.js";
+import {
+  HEAD_SHAKE, HEAD_SHIFT, JOINTS, LIMB_SHAKE, SHAKE_HZ, SMEAR_LAGS, TICK, createTwitch, type Joint,
+} from "../../src/game/coldOpen/twitch.js";
 import { FADE_OUT, VISITS } from "../../src/game/coldOpen/visits.js";
-import { BREATH_CATCH } from "../../src/game/coldOpen/coldSide.js";
 
 /**
- * The creature's twitching, by played time alone: each joint on its own clock, snapping 10 to 60 degrees in 30 to 80 ms, holding, and
- * snapping back or on; one joint at a time at the first visit, several at once and without rest by the sixth; slow under the calm
- * choice; the head back on the eye within 0.3 s; and the same seed twitching the same way.
+ * The creature's shaking, by played time alone: each part in bursts of violent vibration (12 to 20 Hz, its own per burst, jittered),
+ * dead still between them; short and rare at the first visit, the head first; long and overlapping by the sixth and the hold, larger
+ * the nearer it comes; the legs only lifted, one at a time; the poses of the last 50 ms kept for the smear; nothing at all under calm;
+ * and the same seed shaking the same way at any frame rate.
  */
 
 const DEG = Math.PI / 180;
 
-type Frame = { angles: Record<Joint, [number, number, number]>; snapped: Joint[] };
+type Frame = {
+  angles: Record<Joint, [number, number, number]>;
+  head: [number, number, number];
+  shaking: Record<Joint, boolean>;
+  past: { angles: Record<Joint, [number, number, number]>; head: [number, number, number] }[];
+  rattled: Joint[];
+};
 
-/** `seconds` of the twitch at `visit`, a step of `dt` (or the step's own from `dts`), each step's angles copied. */
+const copyAngles = (a: Record<Joint, { yaw: number; pitch: number; roll: number }>): Record<Joint, [number, number, number]> => {
+  const out = {} as Record<Joint, [number, number, number]>;
+  for (const j of JOINTS) out[j] = [a[j].yaw, a[j].pitch, a[j].roll];
+  return out;
+};
+
+/** `seconds` of the shake at `visit`, a step of `dt` (or the step's own from `dts`), each step copied. */
 function run(seed: number, visit: number, calm: boolean, seconds: number, dt: number | ((k: number) => number)): Frame[] {
   const t = createTwitch(seed);
   const out: Frame[] = [];
   let k = 0;
-  for (let played = 0; played < seconds; k++) {
+  for (let played = 0; played < seconds - 1e-9; k++) {
     const d = typeof dt === "number" ? dt : dt(k);
     played += d;
     const s = t.step(d, visit, calm);
-    const angles = {} as Record<Joint, [number, number, number]>;
-    for (const j of JOINTS) angles[j] = [s.angles[j].yaw, s.angles[j].pitch, s.angles[j].roll];
-    out.push({ angles, snapped: [...s.snapped] });
+    const shaking = {} as Record<Joint, boolean>;
+    for (const j of JOINTS) shaking[j] = s.shaking[j];
+    out.push({
+      angles: copyAngles(s.angles),
+      head: [s.head.x, s.head.y, s.head.z],
+      shaking,
+      past: s.past.map((p) => ({ angles: copyAngles(p.angles), head: [p.head.x, p.head.y, p.head.z] as [number, number, number] })),
+      rattled: [...s.rattled],
+    });
   }
   return out;
 }
 
-const dist = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
-/** Whether joint `j` moved in step `k` (from the step before). */
-const moved = (f: Frame[], k: number, j: Joint): boolean => k > 0 && dist(f[k]!.angles[j], f[k - 1]!.angles[j]) > 1e-9;
-/** How many joints moved in step `k`. */
-const movingAt = (f: Frame[], k: number): number => JOINTS.filter((j) => moved(f, k, j)).length;
+const size = (v: readonly number[]): number => Math.hypot(v[0]!, v[1]!, v[2]!);
+const off = (f: Frame, j: Joint): boolean => size(f.angles[j]) > 0;
+/** How many parts are turned from rest in a step. */
+const turnedAt = (f: Frame): number => JOINTS.filter((j) => off(f, j)).length;
 
-/** Each run of steps in which joint `j` kept moving, ended before the record ends: its first step, its length in steps, and how far it went. */
-function runsOf(f: Frame[], j: Joint): { first: number; steps: number; size: number }[] {
-  const out: { first: number; steps: number; size: number }[] = [];
+/** Each burst of joint `j` (a run of steps turned from rest) ended before the record ends: its first step, its length in steps, its rattles, its peak. */
+function burstsOf(f: Frame[], j: Joint): { first: number; steps: number; rattles: number; peak: number; peaks: number[] }[] {
+  const out: { first: number; steps: number; rattles: number; peak: number; peaks: number[] }[] = [];
   let first = -1;
-  for (let k = 1; k < f.length; k++) {
-    const on = moved(f, k, j);
-    if (on && first < 0) first = k;
+  let rattles = 0;
+  let peak = 0;
+  let peaks: number[] = [];
+  let rising = 0;
+  let last = 0;
+  for (let k = 0; k < f.length; k++) {
+    const fr = f[k]!;
+    const on = off(fr, j);
+    if (on && first < 0) {
+      first = k;
+      // The rattle that began it, in the step before it moved.
+      rattles = k > 0 && f[k - 1]!.rattled.includes(j) ? 1 : 0;
+      peak = 0;
+      peaks = [];
+      rising = 0;
+      last = 0;
+    }
+    if (first >= 0 && on) {
+      if (k > first) rattles += fr.rattled.filter((r) => r === j).length;
+      const m = size(fr.angles[j]);
+      peak = Math.max(peak, m);
+      // Each swing's peak: where the size turns from rising to falling.
+      if (m < last && rising > 0) peaks.push(last);
+      rising = m > last ? 1 : m < last ? 0 : rising;
+      last = m;
+    }
     if (!on && first >= 0) {
-      out.push({ first, steps: k - first, size: dist(f[k - 1]!.angles[j], f[first - 1]!.angles[j]) });
+      out.push({ first, steps: k - first, rattles, peak, peaks });
       first = -1;
     }
   }
   return out;
 }
 
-describe("the twitch", () => {
+/** A visit's time on the stage after its hit's beat: its time seen and its fade, less the turn of the view to it. */
+const stageTime = (n: number): number => {
+  const v = VISITS[n - 1]!;
+  return v.seen + (v.leave === "fade" ? FADE_OUT : 0) - v.turn;
+};
+
+const LEGS: Record<string, number> = { "thigh.left": -1, "shin.left": -1, "thigh.right": 1, "shin.right": 1 };
+
+describe("the shake", () => {
   it("names its joints: head, neck, chest, the arms' upper and lower parts, the hands, the thighs and the shins", () => {
     expect([...JOINTS]).toEqual([
       "head", "neck", "chest", "arm.upper.left", "arm.upper.right", "arm.lower.left", "arm.lower.right", "hand.left", "hand.right",
@@ -58,113 +108,244 @@ describe("the twitch", () => {
     ]);
   });
 
-  it("snaps a joint 10 to 60 degrees, reached within 30 to 80 ms, each snap begun in the step before it moves", () => {
-    // Measured at the clock's own step.
-    const dt = TICK;
-    for (let visit = 1; visit <= 7; visit++) {
-      const f = run(7 + visit, visit, false, visit <= 2 ? 40 : 15, dt);
-      let snaps = 0;
+  it("shakes a part in bursts: a vibration of 12 to 20 a second, rattled once a swing from the step before it moves, dead still between", () => {
+    expect([...SHAKE_HZ]).toEqual([12, 20]);
+    for (const visit of [1, 4, 7]) {
+      let bursts = 0;
+      for (const seed of [3, 4, 5]) {
+        const f = run(seed, visit, false, visit === 1 ? 2.5 : 6, TICK);
+        for (const j of JOINTS) {
+          for (const b of burstsOf(f, j)) {
+            bursts++;
+            const where = `${j}, visit ${visit}, seed ${seed}`;
+            // The rattle that began it, heard in the step before it first moved.
+            expect(f[b.first - 1]!.rattled, where).toContain(j);
+            // A rattle at its start and one each swing: 12 to 20 swings a second over its length.
+            const seconds = b.steps * TICK;
+            expect((b.rattles - 1) / seconds, where).toBeLessThanOrEqual(20 + 1e-9);
+            expect((b.rattles + 1) / seconds, where).toBeGreaterThanOrEqual(12);
+            // Many swings, not a turn and a hold: it comes back near rest within every swing.
+            expect(b.rattles, where).toBeGreaterThanOrEqual(3);
+          }
+          // Between bursts, every step of it at rest: nothing drifts.
+          for (const fr of f) if (!fr.shaking[j]) expect(size(fr.angles[j]), j).toBe(0);
+        }
+      }
+      expect(bursts, `visit ${visit}`).toBeGreaterThan(2);
+    }
+  });
+
+  it("is not a clean sine: the swings of a burst differ in size", () => {
+    let spread = 0;
+    let n = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const f = run(seed, 7, false, 4, TICK);
       for (const j of JOINTS) {
-        for (const r of runsOf(f, j)) {
-          snaps++;
-          expect(r.steps * dt, `${j} at visit ${visit}`).toBeGreaterThanOrEqual(0.03 - 1e-9);
-          expect(r.steps * dt, `${j} at visit ${visit}`).toBeLessThanOrEqual(0.08 + 1e-9);
-          expect(r.size / DEG, `${j} at visit ${visit}`).toBeGreaterThanOrEqual(10);
-          expect(r.size / DEG, `${j} at visit ${visit}`).toBeLessThanOrEqual(60);
-          expect(f[r.first - 1]!.snapped, `${j} at visit ${visit}`).toContain(j);
+        for (const b of burstsOf(f, j)) {
+          // The swings of its middle, past its rise and before its fall.
+          const mid = b.peaks.slice(1, -1);
+          if (mid.length < 4) continue;
+          spread += (Math.max(...mid) - Math.min(...mid)) / Math.max(...mid);
+          n++;
         }
       }
-      expect(snaps, `visit ${visit}`).toBeGreaterThan(4);
-      // Every joint said to snap moves in the next step.
-      for (let k = 0; k + 1 < f.length; k++) for (const j of f[k]!.snapped) expect(moved(f, k + 1, j), `${j} at visit ${visit}`).toBe(true);
     }
+    expect(n).toBeGreaterThan(10);
+    // On the mean, the largest swing of a burst is at least a quarter again its smallest.
+    expect(spread / n).toBeGreaterThan(0.2);
   });
 
-  it("moves one joint at a time at the first visit", () => {
-    const f = run(3, 1, false, 90, 1 / 60);
-    let any = 0;
-    for (let k = 0; k < f.length; k++) {
-      const n = movingAt(f, k);
-      expect(n, `step ${k}`).toBeLessThanOrEqual(1);
-      any += n;
-    }
-    expect(any).toBeGreaterThan(20);
-  });
-
-  it("moves several at once by the sixth, with no rest over 0.5 s", () => {
-    for (const visit of [6, 7]) {
-      for (const seed of [1, 2, 99]) {
-        const dt = 1 / 60;
-        const f = run(seed, visit, false, 60, dt);
-        let most = 0;
-        let still = 0;
-        let longest = 0;
-        for (let k = 1; k < f.length; k++) {
-          const n = movingAt(f, k);
-          most = Math.max(most, n);
-          still = n === 0 ? still + dt : 0;
-          longest = Math.max(longest, still);
-        }
-        expect(most, `visit ${visit} seed ${seed}`).toBeGreaterThanOrEqual(3);
-        expect(longest, `visit ${visit} seed ${seed}`).toBeLessThanOrEqual(0.5);
-      }
-    }
-  });
-
-  it("keeps a foot on the ground: never both legs turned from rest at once", () => {
-    const left: Joint[] = ["thigh.left", "shin.left"];
-    const right: Joint[] = ["thigh.right", "shin.right"];
-    const away = (fr: Frame, js: Joint[]): boolean => js.some((j) => Math.hypot(...fr.angles[j]) > 1e-9);
-    for (const calm of [false, true]) {
-      for (let visit = 1; visit <= 7; visit++) {
-        const f = run(31 + visit, visit, calm, 60, 1 / 60);
-        let legs = 0;
-        for (const fr of f) {
-          expect(away(fr, left) && away(fr, right), `visit ${visit}${calm ? ", calm" : ""}`).toBe(false);
-          if (away(fr, left) || away(fr, right)) legs++;
-        }
-        if (visit >= 3) expect(legs, `visit ${visit}${calm ? ", calm" : ""}`).toBeGreaterThan(0);
-      }
-    }
-  });
-
-  it("calm: no joint moves faster than 30 degrees a second, and they still move", () => {
-    for (const dt of [1 / 60, 1 / 240]) {
-      for (let visit = 1; visit <= 7; visit++) {
-        const f = run(11, visit, true, 40, dt);
-        let travel = 0;
-        for (let k = 1; k < f.length; k++) {
-          for (const j of JOINTS) {
-            const d = dist(f[k]!.angles[j], f[k - 1]!.angles[j]);
-            travel += d;
-            expect(d / dt / DEG, `${j} at visit ${visit}, step ${k}`).toBeLessThanOrEqual(30);
+  it("shakes harder the nearer it comes: the head 8 to 25 degrees, the limbs 5 to 20, and the head a few centimetres side to side", () => {
+    expect(HEAD_SHAKE.map((a) => a / DEG)).toEqual([8, 25].map((d) => expect.closeTo(d, 9)));
+    expect(LIMB_SHAKE.map((a) => a / DEG)).toEqual([5, 20].map((d) => expect.closeTo(d, 9)));
+    const mean: Record<"head" | "limb", number[]> = { head: [], limb: [] };
+    for (let visit = 1; visit <= 7; visit++) {
+      const share = (visit - 1) / 6;
+      const most = { head: HEAD_SHAKE[0] + (HEAD_SHAKE[1] - HEAD_SHAKE[0]) * share, limb: LIMB_SHAKE[0] + (LIMB_SHAKE[1] - LIMB_SHAKE[0]) * share };
+      const peaks: Record<"head" | "limb", number[]> = { head: [], limb: [] };
+      let shift = 0;
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const f = run(seed, visit, false, 6, 1 / 120);
+        for (const j of JOINTS) {
+          const kind = j === "head" ? "head" : "limb";
+          for (const b of burstsOf(f, j)) {
+            // Never more than its visit's size, and in its middle near it.
+            expect(b.peak, `${j}, visit ${visit}`).toBeLessThanOrEqual(most[kind] + 1e-9);
+            expect(b.peak, `${j}, visit ${visit}`).toBeGreaterThanOrEqual(0.6 * most[kind]);
+            peaks[kind].push(b.peak);
           }
         }
-        expect(travel / DEG, `visit ${visit}`).toBeGreaterThan(30);
-      }
-    }
-  });
-
-  it("brings the head back to face the eye within 0.3 s of any snap", () => {
-    for (const dt of [1 / 60, 1 / 30, 1 / 240]) {
-      for (let visit = 1; visit <= 7; visit++) {
-        const f = run(5, visit, false, 60, dt);
-        let away = 0;
-        let longest = 0;
-        let snaps = 0;
         for (const fr of f) {
-          const off = Math.hypot(...fr.angles.head) > 1e-9;
-          away = off ? away + dt : 0;
-          longest = Math.max(longest, away);
-          if (fr.snapped.includes("head")) snaps++;
+          const s = size(fr.head);
+          // The head's place moves only while it shakes, and a few centimetres at most.
+          if (!fr.shaking.head) expect(s).toBe(0);
+          expect(s).toBeLessThanOrEqual(HEAD_SHIFT[1] + 1e-9);
+          shift = Math.max(shift, s);
         }
-        expect(longest, `visit ${visit}, dt ${dt}`).toBeLessThanOrEqual(0.3);
-        expect(snaps, `visit ${visit}, dt ${dt}`).toBeGreaterThan(0);
+      }
+      expect(shift, `visit ${visit}`).toBeGreaterThanOrEqual(0.6 * (HEAD_SHIFT[0] + (HEAD_SHIFT[1] - HEAD_SHIFT[0]) * share));
+      mean.head.push(peaks.head.reduce((a, b) => a + b, 0) / peaks.head.length);
+      mean.limb.push(peaks.limb.reduce((a, b) => a + b, 0) / peaks.limb.length);
+    }
+    for (let n = 1; n < 7; n++) {
+      expect(mean.head[n]!, `head, visit ${n + 1} over ${n}`).toBeGreaterThan(mean.head[n - 1]!);
+      expect(mean.limb[n]!, `limbs, visit ${n + 1} over ${n}`).toBeGreaterThan(mean.limb[n - 1]!);
+    }
+  });
+
+  it("at the first visit: one or two bursts of 0.3 to 0.6 s, the head's first within 0.3 s of the beat, one part at a time", () => {
+    const after = stageTime(1);
+    let two = 0;
+    for (let seed = 1; seed <= 16; seed++) {
+      for (const dt of [1 / 30, 1 / 60, 1 / 144]) {
+        const f = run(seed, 1, false, after, dt);
+        const where = `seed ${seed}, dt ${dt}`;
+        const all = JOINTS.flatMap((j) => burstsOf(f, j).map((b) => ({ j, ...b })));
+        // Those still under way at the record's end count too.
+        const open = JOINTS.filter((j) => off(f.at(-1)!, j));
+        expect(all.length + open.length, where).toBeGreaterThanOrEqual(1);
+        expect(all.length + open.length, where).toBeLessThanOrEqual(2);
+        all.sort((a, b) => a.first - b.first);
+        expect(all[0]!.j, where).toBe("head");
+        expect(all[0]!.first * dt, where).toBeLessThanOrEqual(0.3);
+        for (const b of all) {
+          // Its length, from the step it first moved to the first it stood still, within a step of a burst's.
+          expect(b.steps * dt, `${b.j}, ${where}`).toBeGreaterThanOrEqual(0.3 - dt - 1e-9);
+          expect(b.steps * dt, `${b.j}, ${where}`).toBeLessThanOrEqual(0.6 + dt + 1e-9);
+        }
+        if (all.length + open.length === 2) two++;
+        for (const fr of f) expect(turnedAt(fr), where).toBeLessThanOrEqual(1);
+      }
+    }
+    // Most often two: the head, then one other part.
+    expect(two).toBeGreaterThan(16);
+  });
+
+  it("by the sixth and the hold: long bursts, several parts at once most of the time", () => {
+    for (const visit of [6, 7]) {
+      for (const seed of [1, 2, 3, 99]) {
+        const seconds = visit === 7 ? stageTime(7) : 2;
+        const f = run(seed, visit, false, seconds, 1 / 60);
+        // From the first burst on.
+        const from = f.findIndex((fr) => turnedAt(fr) > 0);
+        const rest = f.slice(from);
+        const several = rest.filter((fr) => turnedAt(fr) >= 3).length / rest.length;
+        const any = rest.filter((fr) => turnedAt(fr) >= 1).length / rest.length;
+        expect(from / 60, `visit ${visit}, seed ${seed}`).toBeLessThanOrEqual(0.3);
+        expect(several, `visit ${visit}, seed ${seed}`).toBeGreaterThan(0.6);
+        expect(any, `visit ${visit}, seed ${seed}`).toBeGreaterThan(0.9);
+        let longest = 0;
+        for (const j of JOINTS) for (const b of burstsOf(f, j)) longest = Math.max(longest, b.steps / 60);
+        expect(longest, `visit ${visit}, seed ${seed}`).toBeGreaterThan(0.6);
       }
     }
   });
 
-  it("twitches the same way for the same seed and played time, and another way for another seed", () => {
+  it("shakes more and more of the time, and more parts together, from the first visit to the sixth and the hold", () => {
+    const share: number[] = [];
+    const together: number[] = [];
+    for (let visit = 1; visit <= 7; visit++) {
+      let on = 0;
+      let parts = 0;
+      let steps = 0;
+      for (let seed = 1; seed <= 8; seed++) {
+        // The same two seconds from each beat.
+        for (const fr of run(seed, visit, false, 2, 1 / 60)) {
+          const n = turnedAt(fr);
+          if (n > 0) on++;
+          parts += n;
+          steps++;
+        }
+      }
+      share.push(on / steps);
+      together.push(parts / steps);
+    }
+    for (let n = 1; n < 6; n++) {
+      // Near all of the time from the fourth on: the share may stand still there.
+      expect(share[n]!, `share, visit ${n + 1} over ${n}`).toBeGreaterThanOrEqual(share[n - 1]! - 0.02);
+      expect(together[n]!, `together, visit ${n + 1} over ${n}`).toBeGreaterThan(together[n - 1]!);
+    }
+    expect(share[6]!).toBeGreaterThanOrEqual(share[5]! - 0.02);
+    expect(together[6]!).toBeGreaterThanOrEqual(together[5]!);
+  });
+
+  it("shakes each visit from its beat, the first burst within 0.3 s of it, at every visit's own time on the stage", () => {
+    for (let n = 1; n <= 7; n++) {
+      for (let seed = 1; seed <= 8; seed++) {
+        const f = run(seed, n, false, stageTime(n), 1 / 60);
+        const first = f.findIndex((fr) => fr.rattled.length > 0);
+        expect(first, `visit ${n}, seed ${seed}`).toBeGreaterThanOrEqual(0);
+        expect((first + 1) / 60, `visit ${n}, seed ${seed}`).toBeLessThanOrEqual(0.3);
+      }
+    }
+  });
+
+  it("only lifts a leg, and one leg at a time: a thigh by a twist and a roll outward, a shin by a roll outward alone", () => {
+    for (let visit = 1; visit <= 7; visit++) {
+      let legs = 0;
+      for (const seed of [40, 41, 42]) {
+        for (const fr of run(seed + visit, visit, false, 8, 1 / 60)) {
+          const left = off(fr, "thigh.left") || off(fr, "shin.left");
+          const right = off(fr, "thigh.right") || off(fr, "shin.right");
+          expect(left && right, `visit ${visit}`).toBe(false);
+          for (const p of [fr, ...fr.past]) {
+            for (const j of ["thigh.left", "thigh.right", "shin.left", "shin.right"] as const) {
+              const [yaw, pitch, roll] = p.angles[j];
+              expect(pitch, `${j} at visit ${visit}`).toBe(0);
+              expect(roll! * LEGS[j]!, `${j} at visit ${visit}`).toBeGreaterThanOrEqual(0);
+              if (j.startsWith("shin")) expect(yaw, `${j} at visit ${visit}`).toBe(0);
+            }
+          }
+          if (left || right) legs++;
+        }
+      }
+      if (visit >= 3) expect(legs, `visit ${visit}`).toBeGreaterThan(0);
+    }
+  });
+
+  it("keeps the poses of the last 50 ms for the smear: each past pose is exactly the pose its lag ago, a part counted shaking until its last moves have passed", () => {
+    expect(SMEAR_LAGS.map((l) => l * TICK * 1000)).toEqual([4, 8, 12].map((t) => expect.closeTo((t * 1000) / 240, 9)));
+    expect(SMEAR_LAGS.at(-1)! * TICK).toBeGreaterThanOrEqual(0.04);
+    expect(SMEAR_LAGS.at(-1)! * TICK).toBeLessThanOrEqual(0.06);
+    const f = run(8, 7, false, 3, TICK);
+    for (let k = 0; k < f.length; k++) {
+      SMEAR_LAGS.forEach((lag, i) => {
+        const then = k - lag;
+        for (const j of JOINTS) {
+          const want = then >= 0 ? f[then]!.angles[j] : [0, 0, 0];
+          expect(f[k]!.past[i]!.angles[j], `${j}, step ${k}, lag ${lag}`).toEqual(want);
+        }
+        expect(f[k]!.past[i]!.head, `head, step ${k}, lag ${lag}`).toEqual(then >= 0 ? f[then]!.head : [0, 0, 0]);
+      });
+      // Shaking while any of its kept poses is turned; still once all are at rest.
+      for (const j of JOINTS) {
+        const moves = [f[k]!.angles[j], ...f[k]!.past.map((p) => p.angles[j])].some((a) => size(a) > 0);
+        if (moves) expect(f[k]!.shaking[j], `${j}, step ${k}`).toBe(true);
+        let quiet = true;
+        for (let m = Math.max(0, k - SMEAR_LAGS.at(-1)! - 1); m <= k; m++) if (size(f[m]!.angles[j]) > 0) quiet = false;
+        // (A burst begun in this step has not moved yet, and counts already.)
+        if (quiet && !f[k]!.rattled.includes(j) && k > SMEAR_LAGS.at(-1)! + 2) expect(f[k]!.shaking[j], `${j}, step ${k}`).toBe(false);
+      }
+    }
+  });
+
+  it("calm: nothing shakes, nothing is smeared and nothing rattles, at every visit; the head at rest on the eye", () => {
+    for (let visit = 1; visit <= 7; visit++) {
+      for (const seed of [1, 2, 3]) {
+        for (const fr of run(seed, visit, true, 10, 1 / 60)) {
+          expect(fr.rattled, `visit ${visit}`).toEqual([]);
+          expect(fr.head).toEqual([0, 0, 0]);
+          for (const j of JOINTS) {
+            expect(size(fr.angles[j]), `${j}, visit ${visit}`).toBe(0);
+            expect(fr.shaking[j], `${j}, visit ${visit}`).toBe(false);
+            for (const p of fr.past) expect(size(p.angles[j]), `${j}, visit ${visit}`).toBe(0);
+          }
+        }
+      }
+    }
+  });
+
+  it("shakes the same way for the same seed and played time, and another way for another seed", () => {
     // Uneven frames, as a browser hands them.
     const dts = (k: number): number => [1 / 60, 1 / 144, 1 / 30, 0.1, 1 / 90][k % 5]!;
     const plan = (seed: number): Frame[] => [...run(seed, 1, false, 8, dts), ...run(seed, 6, false, 8, dts), ...run(seed, 4, true, 8, dts)];
@@ -172,139 +353,93 @@ describe("the twitch", () => {
     expect(plan(20261204)).not.toEqual(plan(20261205));
   });
 
-  it("counts played time only: a step of nothing moves nothing, and with no visit on the stage no snap begins", () => {
+  it("counts played time only: a step of nothing moves nothing, and with no visit on the stage every part is still and nothing begins", () => {
     const t = createTwitch(4);
     for (let k = 0; k < 600; k++) t.step(1 / 60, 7, false);
-    const before = JSON.stringify(t.step(0, 7, false).angles);
+    const before = JSON.stringify(t.step(0, 7, false));
     const held = t.step(0, 7, false);
-    expect(JSON.stringify(held.angles)).toBe(before);
-    expect(held.snapped).toEqual([]);
-    // No visit: what is under way finishes and goes back to rest, and nothing new begins.
+    expect(JSON.stringify(held)).toBe(before);
+    expect(held.rattled).toEqual([]);
     for (let k = 0; k < 600; k++) t.step(1 / 60, 0, false);
     const rest = t.step(1 / 60, 0, false);
-    expect(rest.snapped).toEqual([]);
-    for (const j of JOINTS) expect(Math.hypot(rest.angles[j].yaw, rest.angles[j].pitch, rest.angles[j].roll), j).toBe(0);
+    expect(rest.rattled).toEqual([]);
+    expect([rest.head.x, rest.head.y, rest.head.z]).toEqual([0, 0, 0]);
+    for (const j of JOINTS) {
+      expect(Math.hypot(rest.angles[j].yaw, rest.angles[j].pitch, rest.angles[j].roll), j).toBe(0);
+      expect(rest.shaking[j], j).toBe(false);
+    }
   });
 
-  it("twitches each visit while it is on the stage: the first snap within 0.3 s of its beat, one limb at a time at the first, more and more together to the sixth and the hold", () => {
-    const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
-    const rate: number[] = [];
-    const overlap: number[] = [];
-    for (const calm of [false, true]) {
-      for (let n = 1; n <= 7; n++) {
-        const v = VISITS[n - 1]!;
-        // From its hit's beat (the view on its head; under calm, her breath caught) to its going: its time on the stage less its turn.
-        const after = v.seen + (v.leave === "fade" ? FADE_OUT : 0) - (calm ? BREATH_CATCH : v.turn);
-        let snaps = 0;
-        let most = 0;
-        for (const seed of seeds) {
-          const dt = 1 / 60;
-          const f = run(seed, n, calm, after, dt);
-          const first = f.findIndex((fr) => fr.snapped.length > 0);
-          expect(first, `visit ${n}, seed ${seed}${calm ? ", calm" : ""}`).toBeGreaterThanOrEqual(0);
-          expect((first + 1) * dt, `visit ${n}, seed ${seed}${calm ? ", calm" : ""}`).toBeLessThanOrEqual(0.3);
-          const count = f.reduce((c, fr) => c + fr.snapped.length, 0);
-          if (n === 1) {
-            expect(count, `visit 1, seed ${seed}${calm ? ", calm" : ""}`).toBeGreaterThanOrEqual(2);
-            // Two joints, not one going out and coming back.
-            expect(new Set(f.flatMap((fr) => fr.snapped)).size, `visit 1, seed ${seed}${calm ? ", calm" : ""}`).toBeGreaterThanOrEqual(2);
-            for (let k = 0; k < f.length; k++) expect(movingAt(f, k), `visit 1, seed ${seed}, step ${k}`).toBeLessThanOrEqual(1);
-          }
-          snaps += count;
-          let m = 0;
-          for (let k = 0; k < f.length; k++) m = Math.max(m, movingAt(f, k));
-          most += m;
-        }
-        if (!calm) {
-          rate.push(snaps / seeds.length / after);
-          overlap.push(most / seeds.length);
-        }
-      }
-    }
-    // The count of snaps a second and how many move at once rise from the first visit to the sixth, and the hold keeps them high.
-    for (let n = 1; n < 6; n++) {
-      expect(rate[n]!, `rate, visit ${n + 1} over ${n}`).toBeGreaterThan(rate[n - 1]!);
-      expect(overlap[n]!, `overlap, visit ${n + 1} over ${n}`).toBeGreaterThanOrEqual(overlap[n - 1]!);
-    }
-    expect(overlap[0]).toBe(1);
-    expect(overlap[5]!).toBeGreaterThanOrEqual(3);
-    expect(overlap[6]!).toBeGreaterThanOrEqual(3);
-    expect(rate[6]!).toBeGreaterThan(rate[3]!);
-  });
-
-  it("starts afresh at each visit: nothing begins before it, nothing is carried into it, and its twitching is its own whatever came before", () => {
+  it("starts afresh at each visit: nothing begins before it, nothing is carried into it, and its shaking is its own whatever came before", () => {
     const t = createTwitch(12);
     const play = (visit: number, seconds: number): Frame[] => {
       const out: Frame[] = [];
       for (let k = 0; k < Math.round(seconds * 60); k++) {
         const s = t.step(1 / 60, visit, false);
-        const angles = {} as Record<Joint, [number, number, number]>;
-        for (const j of JOINTS) angles[j] = [s.angles[j].yaw, s.angles[j].pitch, s.angles[j].roll];
-        out.push({ angles, snapped: [...s.snapped] });
+        const shaking = {} as Record<Joint, boolean>;
+        for (const j of JOINTS) shaking[j] = s.shaking[j];
+        out.push({
+          angles: copyAngles(s.angles),
+          head: [s.head.x, s.head.y, s.head.z],
+          shaking,
+          past: s.past.map((p) => ({ angles: copyAngles(p.angles), head: [p.head.x, p.head.y, p.head.z] as [number, number, number] })),
+          rattled: [...s.rattled],
+        });
       }
       return out;
     };
-    // Before any visit's beat, and between visits: still, and nothing begins.
-    for (const fr of play(0, 3)) expect(fr.snapped).toEqual([]);
+    for (const fr of play(0, 3)) expect(fr.rattled).toEqual([]);
     play(1, 2.3);
     play(7, 1.3);
     const between = play(0, 1);
     for (const fr of between) {
-      expect(fr.snapped).toEqual([]);
-      for (const j of JOINTS) expect(Math.hypot(...fr.angles[j]), j).toBe(0);
+      expect(fr.rattled).toEqual([]);
+      for (const j of JOINTS) {
+        expect(size(fr.angles[j]), j).toBe(0);
+        for (const p of fr.past) expect(size(p.angles[j]), j).toBe(0);
+      }
     }
-    // Visit 4 after all that twitches as visit 4 does from a fresh start.
     const after = play(4, 0.7);
     const fresh = run(12, 4, false, 0.7, 1 / 60);
     expect(after).toEqual(fresh.slice(0, after.length));
   });
 
-  it("twitches alike at 30 and at 144 frames a second: the same snaps in the same order, the same angles at the same played time", () => {
+  it("shakes alike at 30 and at 144 frames a second: the same rattles in the same order, the same poses and smear at the same played time", () => {
     for (const visit of [1, 4, 7]) {
-      // The same played time: 180 frames of a thirtieth, 864 of a hundred and forty-fourth.
-      const a = run(77, visit, false, 6.5, 1 / 30).slice(0, 180);
-      const b = run(77, visit, false, 6.5, 1 / 144).slice(0, 864);
-      expect(a.flatMap((fr) => fr.snapped)).toEqual(b.flatMap((fr) => fr.snapped));
-      expect(a.flatMap((fr) => fr.snapped).length).toBeGreaterThan(0);
+      const a = run(77, visit, false, 6, 1 / 30).slice(0, 180);
+      const b = run(77, visit, false, 6, 1 / 144).slice(0, 864);
+      expect(a.flatMap((fr) => fr.rattled)).toEqual(b.flatMap((fr) => fr.rattled));
+      expect(a.flatMap((fr) => fr.rattled).length).toBeGreaterThan(0);
       // Every sixth of a second both have played the same whole steps of the clock.
       for (let k = 1; 5 * k <= a.length && 24 * k <= b.length; k++) {
+        const x = a[5 * k - 1]!;
+        const y = b[24 * k - 1]!;
         for (const j of JOINTS) {
-          const x = a[5 * k - 1]!.angles[j];
-          const y = b[24 * k - 1]!.angles[j];
-          for (let i = 0; i < 3; i++) expect(x[i]!, `visit ${visit}, ${j} at ${k / 6} s`).toBeCloseTo(y[i]!, 12);
+          for (let i = 0; i < 3; i++) expect(x.angles[j][i]!, `visit ${visit}, ${j} at ${k / 6} s`).toBeCloseTo(y.angles[j][i]!, 12);
+          for (let p = 0; p < SMEAR_LAGS.length; p++) for (let i = 0; i < 3; i++) expect(x.past[p]!.angles[j][i]!).toBeCloseTo(y.past[p]!.angles[j][i]!, 12);
+          expect(x.shaking[j]).toBe(y.shaking[j]);
         }
+        for (let i = 0; i < 3; i++) expect(x.head[i]!).toBeCloseTo(y.head[i]!, 12);
       }
     }
   });
 
-  it("calm: the head does not snap, and stays on the eye", () => {
-    for (let visit = 1; visit <= 7; visit++) {
-      for (const seed of [1, 2, 3]) {
-        const f = run(seed, visit, true, 30, 1 / 60);
-        for (const fr of f) {
-          expect(fr.snapped, `visit ${visit}`).not.toContain("head");
-          expect(Math.hypot(...fr.angles.head), `visit ${visit}`).toBe(0);
-        }
-      }
-    }
-  });
-
-  it("turns a leg only so its sole lifts: the thighs by a twist and a roll outward, the shins by a roll outward alone", () => {
-    const outward: Record<string, number> = { "thigh.left": -1, "shin.left": -1, "thigh.right": 1, "shin.right": 1 };
-    for (const calm of [false, true]) {
-      for (let visit = 1; visit <= 7; visit++) {
-        let legs = 0;
-        for (const fr of run(40 + visit, visit, calm, 30, 1 / 60)) {
-          for (const j of ["thigh.left", "thigh.right", "shin.left", "shin.right"] as const) {
-            const [yaw, pitch, roll] = fr.angles[j];
-            expect(pitch, `${j} at visit ${visit}`).toBe(0);
-            expect(roll! * outward[j]!, `${j} at visit ${visit}`).toBeGreaterThanOrEqual(0);
-            if (j.startsWith("shin")) expect(yaw, `${j} at visit ${visit}`).toBe(0);
-            if (roll !== 0) legs++;
-          }
-        }
-        expect(legs, `visit ${visit}${calm ? ", calm" : ""}`).toBeGreaterThan(0);
-      }
+  it("makes nothing new as it steps: the same records, written in place", () => {
+    const t = createTwitch(9);
+    const first = t.step(1 / 60, 7, false);
+    const angles = first.angles;
+    const past = first.past;
+    const pastAngles = past.map((p) => p.angles);
+    const head = first.head;
+    const shaking = first.shaking;
+    for (let k = 0; k < 300; k++) {
+      const s = t.step(k % 7 === 0 ? 0.1 : 1 / 60, k < 200 ? 7 : 3, false);
+      expect(s.angles).toBe(angles);
+      expect(s.past).toBe(past);
+      s.past.forEach((p, i) => expect(p.angles).toBe(pastAngles[i]));
+      expect(s.head).toBe(head);
+      expect(s.shaking).toBe(shaking);
+      for (const j of JOINTS) expect(s.angles[j]).toBe(angles[j]);
     }
   });
 });

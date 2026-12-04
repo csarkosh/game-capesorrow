@@ -243,7 +243,30 @@ describe("the creature's skeleton", () => {
     ms.forEach((m, i) => expect(m).toBe(mk[i]));
   });
 
-  it("draws every leg snap as the twitch turns it: the ground never holds a leg, a calm leg moves smoothly from its first frame, and every shin snap heard is seen", () => {
+  it("moves the head by its shake's shift, in the creature's own frame, and nothing else", () => {
+    const at = { x: 3, y: 1, z: -4, yaw: 0.6 };
+    const eye = { x: at.x + Math.sin(at.yaw) * 8, y: 1.6, z: at.z + Math.cos(at.yaw) * 8 };
+    const angles = randomAngles(5);
+    const still = posePlaces(skeleton, angles, at, eye).map((p) => ({ ...p }));
+    const shift = { x: 0.04, y: -0.01, z: 0.02 };
+    const moved = posePlaces(skeleton, angles, at, eye, undefined, shift).map((p) => ({ ...p }));
+    const head = skeleton.segments.findIndex((s) => s.joint === "head");
+    skeleton.segments.forEach((s, i) => {
+      if (i === head) return;
+      expect(moved[i], s.name).toEqual(still[i]);
+    });
+    // The pivot moved by the shift turned by the figure's yaw (its facing still on the eye, which is far against a few centimetres).
+    const pivot = skeleton.segments[head]!.pivot;
+    const a = apply(poseSkeleton(skeleton, angles, at, eye)[head]!, pivot[0], pivot[1], pivot[2]);
+    const b = apply(poseSkeleton(skeleton, angles, at, eye, undefined, shift)[head]!, pivot[0], pivot[1], pivot[2]);
+    const want = [shift.x * Math.cos(at.yaw) + shift.z * Math.sin(at.yaw), shift.y, -shift.x * Math.sin(at.yaw) + shift.z * Math.cos(at.yaw)];
+    // The renderer's matrices are single precision.
+    for (let k = 0; k < 3; k++) expect(b[k]! - a[k]!, `axis ${k}`).toBeCloseTo(want[k]!, 5);
+    // No shift, or a shift of nothing: as before.
+    expect(posePlaces(skeleton, angles, at, eye, undefined, { x: 0, y: 0, z: 0 }).map((p) => ({ ...p }))).toEqual(still);
+  });
+
+  it("draws every leg's shake as the shake turns it: the ground never holds a leg, and every shin rattle heard is seen moving", () => {
     type Q = [number, number, number, number];
     const mul = (a: Q, b: Q): Q => [
       a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
@@ -255,45 +278,41 @@ describe("the creature's skeleton", () => {
     const of = (p: SegmentPlace): Q => [p.qx, p.qy, p.qz, p.qw];
     /** The angle between two turns, radians. */
     const apart = (a: Q, b: Q): number => 2 * Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3])));
-    /** A joint's own turn as the twitch gives it: its yaw, then its pitch, then its roll. */
+    /** A joint's own turn as the shake gives it: its yaw, then its pitch, then its roll. */
     const own = (a: { yaw: number; pitch: number; roll: number }): Q =>
       mul(mul([0, Math.sin(a.yaw / 2), 0, Math.cos(a.yaw / 2)], [Math.sin(a.pitch / 2), 0, 0, Math.cos(a.pitch / 2)]), [0, 0, Math.sin(a.roll / 2), Math.cos(a.roll / 2)]);
     const legs = (["thigh.left", "thigh.right", "shin.left", "shin.right"] as const).map((j) => ({ j, i: skeleton.segments.findIndex((g) => g.joint === j) }));
     const at = { x: 3, y: 1.2, z: -2, yaw: 0.4 };
     const eye = { x: at.x + Math.sin(at.yaw) * 6, y: at.y + 1.6, z: at.z + Math.cos(at.yaw) * 6 };
     const dt = 1 / 60;
-    for (const calm of [false, true]) {
-      for (let visit = 1; visit <= 7; visit++) {
-        const t = createTwitch(60 + visit);
-        const out: SegmentPlace[] = [];
-        const drawn: Record<string, Q[]> = {};
-        const heard: { j: string; k: number }[] = [];
-        for (const { j } of legs) drawn[j] = [];
-        for (let k = 0; k < 30 / dt; k++) {
-          const s = t.step(dt, visit, calm);
-          posePlaces(skeleton, s.angles, at, eye, out);
-          for (const j of s.snapped) if (j.startsWith("shin")) heard.push({ j, k });
-          for (const { j, i } of legs) {
-            const rel = mul(conj(of(out[skeleton.segments[i]!.parent]!)), of(out[i]!));
-            // Drawn as the twitch turns it: the ground holds no leg.
-            expect(apart(rel, own(s.angles[j])), `${j}, visit ${visit}, frame ${k}${calm ? ", calm" : ""}`).toBeLessThan(1e-6);
-            const before = drawn[j]!.at(-1);
-            // Under calm, no frame turns a leg faster than 30 degrees a second, from a snap's first frame on.
-            if (calm && before !== undefined) expect(apart(rel, before) / dt / DEG, `${j}, visit ${visit}, frame ${k}`).toBeLessThanOrEqual(30);
-            drawn[j]!.push(rel);
-          }
-        }
-        // Each shin snap heard is seen: its drawn turn moves 10 degrees or more from the frame before it is heard (it may begin part
-        // way through a frame), within two seconds, which covers a calm one.
-        for (const { j, k } of heard) {
-          // Those heard in the record's last two seconds are not followed to their end.
-          if (k === 0 || k + 2 / dt > drawn[j]!.length) continue;
-          const from = drawn[j]![k - 1]!;
-          let most = 0;
-          for (let m = k; m < k + 2 / dt; m++) most = Math.max(most, apart(drawn[j]![m]!, from));
-          expect(most / DEG, `${j} heard at frame ${k}, visit ${visit}${calm ? ", calm" : ""}`).toBeGreaterThanOrEqual(10);
+    let heardAll = 0;
+    for (let visit = 1; visit <= 7; visit++) {
+      const t = createTwitch(60 + visit);
+      const out: SegmentPlace[] = [];
+      const drawn: Record<string, Q[]> = {};
+      const heard: { j: string; k: number }[] = [];
+      for (const { j } of legs) drawn[j] = [];
+      for (let k = 0; k < 20 / dt; k++) {
+        const s = t.step(dt, visit, false);
+        posePlaces(skeleton, s.angles, at, eye, out, s.head);
+        for (const j of s.rattled) if (j.startsWith("shin")) heard.push({ j, k });
+        for (const { j, i } of legs) {
+          const rel = mul(conj(of(out[skeleton.segments[i]!.parent]!)), of(out[i]!));
+          // Drawn as the shake turns it: the ground holds no leg.
+          expect(apart(rel, own(s.angles[j])), `${j}, visit ${visit}, frame ${k}`).toBeLessThan(1e-6);
+          drawn[j]!.push(rel);
         }
       }
+      // Each shin rattle heard is seen: its drawn turn moves a degree or more within the next tenth of a second (a swing follows every rattle).
+      for (const { j, k } of heard) {
+        if (k === 0 || k + 0.1 / dt > drawn[j]!.length) continue;
+        const from = drawn[j]![k]!;
+        let most = 0;
+        for (let m = k; m < k + 0.1 / dt; m++) most = Math.max(most, apart(drawn[j]![m]!, from));
+        expect(most / DEG, `${j} heard at frame ${k}, visit ${visit}`).toBeGreaterThanOrEqual(1);
+        heardAll++;
+      }
     }
+    expect(heardAll).toBeGreaterThan(10);
   });
 });

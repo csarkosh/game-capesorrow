@@ -6,7 +6,7 @@
  *
  * - **The creature** is its skeleton's segments (`creatureSkeleton.ts`: the body drawn near, cut at its joints), a mesh each, built once
  *   in the creature's own frame (soles at 0, facing +z) and placed each frame where the pose of the stage's joints puts them (`posePlaces`,
- *   `stage.joints`, written by the side from the twitch; at rest where it has none): the pelvis, the root, by the creature's position and
+ *   `stage.joints` and the head's shift in `stage.shake`, written by the side from the shake; at rest where it has none): the pelvis, the root, by the creature's position and
  *   a turn about y, as the one mesh was, and the rest turned about their joints, the head on the eye. Fourteen small meshes placed each
  *   frame (their cost on the medium tier not yet measured), and each keeps the renderer's own opacity and the air's plugin, which a skinned mesh would need a shader of its own
  *   for. Near black, rough and not metal, one material for all of them, wearing the air's plugin so the fog and the rain lie over it.
@@ -16,6 +16,13 @@
  *   eye, is drawn before it, so the figure darkens over its mist as it fades. At nothing it is not drawn; at 1 it is the opaque body it
  *   always was. Where the renderer refuses to fade any segment, the whole figure is shown whole from half its fade (when the director
  *   counts it seen) and hidden under that, coming in under its glow's fade.
+ * - **Its smear**: while a part shakes (`stage.shake.shaking`, its own joint or one it hangs from), it is drawn again at each of the
+ *   shake's kept poses (17, 33 and 50 ms ago, `SMEAR_LAGS`), fainter the older (`SMEAR_OPACITY`), so it reads as a blur and not a strobe.
+ *   Three copies of every segment's mesh are made with the figure, on the body's own material, under an opacity of 1 from their making
+ *   (so their draws are the fading body's blended form, made then, never at a burst's first frame), sorted at the figure's one point in the
+ *   fading body's place (`BODY_FADED_ORDER`), hidden while the part is still. Each is faded with the figure and gone with it; where the
+ *   renderer cannot fade the figure, none is drawn. Each frame anything shakes, the three kept poses are posed (`posePlaces`) and the
+ *   copies of the parts shaking placed: three more draws a part shaking, at most 42 with all fourteen.
  * - **Its glow** is the street film's card built once in its own frame (`localCard`), lit only by itself (`glowPlugin`), blended first of
  *   the see-through draws; each frame it is placed where the director says (behind the creature, on the line from the eye) and turned to
  *   the eye, and its opacity is the director's fade.
@@ -58,6 +65,7 @@ import { HALATION_KERNEL, HALATION_RATIO } from "@csarkosh/engine/game/postFrame
 import { glowParams } from "@csarkosh/engine/game/postParams";
 import { exposureUnder } from "@csarkosh/engine/game/weather";
 import { creatureSkeleton, posePlaces, type SegmentPlace } from "./creatureSkeleton.js";
+import { SMEAR_LAGS, type Joint } from "./twitch.js";
 import type { DoorLeaf, Placed, Stage } from "./director.js";
 import {
   CARD, HOME_LAMP, HOME_LIGHT, TINTS, glowPlugin, homeFalloffAt, homeGainAt, homeNearPlugin, homeScaleAt, localCard, type CardShape, type HomeLightValues,
@@ -77,6 +85,10 @@ export const COLD_HOME_MESH = "coldopen.home";
 export const COLD_DOOR_MESH = "coldopen.door";
 /** The smoke's meshes: this and `.streams`, and this and `.pool`. */
 export const COLD_SMOKE_MESH = "coldopen.smoke";
+/** The smear's copies: this, a dot, the segment's name, a dot, and which of the kept poses (1 the newest). */
+export const COLD_SMEAR_MESH = "coldopen.smear";
+/** Each copy's opacity, by the kept pose it is drawn at, the newest first: the older the fainter (times the figure's fade). */
+export const SMEAR_OPACITY: readonly number[] = Object.freeze([0.5, 0.3, 0.15]);
 
 /** The door's leaf's thickness (m), and its colour: a dark painted door. */
 const DOOR_THICK = 0.05;
@@ -254,6 +266,18 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
     const figure: Mesh[] = [];
     /** How many of `figure` are the body's: the rest, the smoke's, are held under 1 (`SMOKE_OPACITY`). */
     let bodyCount = 0;
+    /**
+     * The smear: for each kept pose, a copy of every segment, and where the pose puts them; whether each is shown and the opacity each
+     * kept pose's copies were last given; the joints that move each segment (its own and those it hangs from); which segments are smeared
+     * this frame; and whether the renderer fades them.
+     */
+    const smear: Mesh[][] = [];
+    const smearPlaces: SegmentPlace[][] = SMEAR_LAGS.map(() => []);
+    const smearShown: boolean[][] = [];
+    const smearOpacity: number[] = SMEAR_LAGS.map(() => -1);
+    let movedBy: Joint[][] = [];
+    const smeared: boolean[] = [];
+    let smears = true;
     let card: Mesh | null = null;
     let home: Mesh | null = null;
     let homeAt: Placed | null = null;
@@ -387,6 +411,48 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         figure.push(...body);
         bodyCount = body.length;
 
+        // The smear's copies, three of each segment on the body's material, under 1 from now on and hidden until a part shakes.
+        const segs = creatureSkeleton().segments;
+        movedBy = segs.map((_, i) => {
+          const out: Joint[] = [];
+          for (let s = i; s >= 0; s = (segs[s] as (typeof segs)[number]).parent) {
+            const j = (segs[s] as (typeof segs)[number]).joint;
+            if (j !== null) out.push(j);
+          }
+          return out;
+        });
+        smeared.length = segs.length;
+        smeared.fill(false);
+        smear.length = 0;
+        smearShown.length = 0;
+        smears = true;
+        SMEAR_LAGS.forEach((_, k) => {
+          const copies: Mesh[] = [];
+          segs.forEach((seg) => {
+            const c = seg.geometry;
+            const mesh = createMeshFromData(make.engine, `${COLD_SMEAR_MESH}.${seg.name}.${k + 1}`, c.positions, c.normals, c.indices, undefined, undefined, undefined, c.colors);
+            mesh.material = skin;
+            mesh.renderOrder = BODY_FADED_ORDER;
+            mesh.sortOrigin = FIGURE_SORT;
+            setMeshVisible(mesh, false);
+            addToScene(make.scene, mesh);
+            if (smears) {
+              try {
+                setMeshOpacity(mesh, SMEAR_OPACITY[k] as number);
+              } catch (e) {
+                smears = false;
+                console.warn("the cold open's smear cannot be faded; the shaking is drawn without it", e);
+              }
+            }
+            copies.push(mesh);
+            made.push(mesh);
+            count(c);
+          });
+          smear.push(copies);
+          smearShown.push(segs.map(() => false));
+          smearOpacity[k] = SMEAR_OPACITY[k] as number;
+        });
+
         // The smoke: one mesh for the streams and one for the pool, made now and never again, in the world as their vertices say, sorted
         // at the world's origin, and below an opacity of 1 from now on.
         const smoky = (name: string, g: SmokeArrays, positions: Float32Array, kind: "stream" | "pool"): Mesh => {
@@ -468,9 +534,10 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
       begin(state, localId, alpha, dt) {
         town.side.begin(state, localId, alpha, dt);
         const c = stage.creature;
+        const shake = stage.shake ?? null;
         if (body.length > 0) {
           if (c !== null) {
-            posePlaces(creatureSkeleton(), stage.joints ?? null, c, stage.eye, places);
+            posePlaces(creatureSkeleton(), stage.joints ?? null, c, stage.eye, places, shake?.head ?? null);
             for (let i = 0; i < body.length; i++) {
               const mesh = body[i] as Mesh;
               const p = places[i] as SegmentPlace;
@@ -513,6 +580,47 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
           const want = c !== null && fadeFigure(stage.fade);
           if (want !== creatureShown) for (const mesh of figure) if (mesh !== pool) setMeshVisible(mesh, want);
           creatureShown = want;
+          // The smear: each part shaking drawn again at the shake's kept poses, faded with the figure.
+          let any = false;
+          for (let i = 0; i < smeared.length; i++) {
+            let on = false;
+            if (shake !== null && want && smears && figureFades) {
+              const by = movedBy[i] as Joint[];
+              for (let m = 0; m < by.length && !on; m++) on = shake.shaking[by[m] as Joint];
+            }
+            smeared[i] = on;
+            if (on) any = true;
+          }
+          for (let k = 0; k < smear.length; k++) {
+            const copies = smear[k] as Mesh[];
+            const shown = smearShown[k] as boolean[];
+            if (any && shake !== null && c !== null) {
+              const then = shake.past[k];
+              const at = smearPlaces[k] as SegmentPlace[];
+              if (then !== undefined) posePlaces(creatureSkeleton(), then.angles, c, stage.eye, at, then.head);
+              const o = Math.min(1, stage.fade) * (SMEAR_OPACITY[k] as number);
+              if (o !== smearOpacity[k]) {
+                try {
+                  for (const mesh of copies) setMeshOpacity(mesh, o);
+                  smearOpacity[k] = o;
+                } catch (e) {
+                  smears = false;
+                  console.warn("the cold open's smear cannot be faded; the shaking is drawn without it", e);
+                }
+              }
+              for (let i = 0; i < copies.length; i++) {
+                if (smeared[i] !== true) continue;
+                const mesh = copies[i] as Mesh;
+                const p = at[i] as SegmentPlace;
+                mesh.position.set(p.x, p.y, p.z);
+                mesh.rotationQuaternion.x = p.qx;
+                mesh.rotationQuaternion.y = p.qy;
+                mesh.rotationQuaternion.z = p.qz;
+                mesh.rotationQuaternion.w = p.qw;
+              }
+            }
+            for (let i = 0; i < copies.length; i++) shown[i] = show(copies[i] as Mesh, smears && smeared[i] === true, shown[i] === true);
+          }
           // The pool with them once it is laid where the figure stands.
           if (pool !== null) poolShown = show(pool, want && c !== null && c.x === laid.x && c.z === laid.z && (stage.smoke?.visit ?? 1) === laid.n, poolShown);
         }
@@ -576,6 +684,10 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         pool = null;
         figure.length = 0;
         bodyCount = 0;
+        smear.length = 0;
+        smearShown.length = 0;
+        smeared.length = 0;
+        movedBy = [];
         smokeMaterials.length = 0;
         drawnGround = null;
         card = null;

@@ -12,6 +12,7 @@ import "../../src/terrain.js";
 
 type FakeMesh = {
   name: string;
+  sortOrigin?: readonly number[];
   colors: Float32Array;
   material?: FakeMaterial;
   renderOrder?: number;
@@ -73,6 +74,8 @@ const { homeLight, homeLightKnob } = await import("../../src/game/coldOpen/creat
 const { TITLE_LOOK } = await import("../../src/titleLook.js");
 const { creatureGeometry, placeCreature } = await import("../../src/game/coldOpen/creature.js");
 const { creatureSkeleton, posePlaces, restAngles } = await import("../../src/game/coldOpen/creatureSkeleton.js");
+const { COLD_SMEAR_MESH, SMEAR_OPACITY } = await import("../../src/game/coldOpen/creatureParts.js");
+const { SMEAR_LAGS, createTwitch } = await import("../../src/game/coldOpen/twitch.js");
 
 const SEED = 20261121;
 
@@ -602,6 +605,126 @@ describe("the cold open's part of the renderer", () => {
       stage.fade = 0.3;
       again.side.begin(frame, 1, 0, 1 / 60);
       for (const m of all) expect(lite.visible.get(m.name), m.name).toBe(false);
+      again.side.releaseBodies();
+    } finally {
+      lite.refuse.clear();
+      warn.mockRestore();
+    }
+  }, timeLimit(120_000));
+
+  it("smears each shaking part: three faded copies of its segment, made once with the figure on the body's material, drawn at its poses 17, 33 and 50 ms ago only while it or what it hangs from shakes, and faded and gone with the figure", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const skeleton = creatureSkeleton();
+      const segs = skeleton.segments;
+      const stage = emptyStage();
+      const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+      side.late(fakeMake);
+      const body = lite.made.filter((m) => m.name === COLD_CREATURE_MESH || m.name.startsWith(`${COLD_CREATURE_MESH}.`));
+      const smear = lite.made.filter((m) => m.name.startsWith(`${COLD_SMEAR_MESH}.`));
+      // A copy of every segment for each of the poses kept, in the body's order.
+      expect(SMEAR_LAGS).toHaveLength(3);
+      expect(smear.map((m) => m.name)).toEqual(SMEAR_LAGS.flatMap((_, k) => segs.map((g) => `${COLD_SMEAR_MESH}.${g.name}.${k + 1}`)));
+      // The older the fainter, every one under 1 from its making: its draws in the blended form the fading body's are, made at the start.
+      expect(SMEAR_OPACITY).toHaveLength(SMEAR_LAGS.length);
+      for (let k = 0; k < SMEAR_OPACITY.length; k++) {
+        expect(SMEAR_OPACITY[k]!).toBeGreaterThan(0);
+        expect(SMEAR_OPACITY[k]!).toBeLessThan(k === 0 ? 1 : SMEAR_OPACITY[k - 1]!);
+      }
+      smear.forEach((m, n) => {
+        const i = n % segs.length;
+        expect(m.positions, m.name).toEqual(segs[i]!.geometry.positions);
+        expect(m.material, m.name).toBe(body[i]!.material);
+        // Among the figure's blended draws, at its one point, in the body's place: after its glow card, before its smoke.
+        expect(m.renderOrder, m.name).toBe(SEE_THROUGH_ORDER.motes - 2);
+        expect(Array.from(m.sortOrigin ?? []), m.name).toEqual([0, 0, 0]);
+        expect(lite.visible.get(m.name), m.name).toBe(false);
+        expect(lite.opacity.get(m.name), m.name).toBe(SMEAR_OPACITY[Math.floor(n / segs.length)]);
+      });
+      const made = lite.made.length;
+      /** The joints that move segment `i`: its own and those of the segments it hangs from. */
+      const movedBy = (i: number): string[] => {
+        const out: string[] = [];
+        for (let s = i; s >= 0; s = segs[s]!.parent) if (segs[s]!.joint !== null) out.push(segs[s]!.joint!);
+        return out;
+      };
+      stage.creature = { x: 10, y: 2, z: 30, yaw: 1.2 };
+      stage.eye = { x: 0, y: 1.6, z: 0 };
+      stage.fade = 1;
+      const tw = createTwitch(3);
+      // Still: no copies.
+      let s = tw.step(1 / 60, 0, false);
+      stage.joints = s.angles;
+      stage.shake = s;
+      side.begin(frame, 1, 0, 1 / 60);
+      for (const m of smear) expect(lite.visible.get(m.name), m.name).toBe(false);
+      // The hold: frame after frame, each copy where its pose of then puts its segment, shown only where it moves.
+      let shown = 0;
+      let hidden = 0;
+      for (let f = 0; f < 150; f++) {
+        s = tw.step(1 / 60, 7, false);
+        stage.joints = s.angles;
+        stage.shake = s;
+        side.begin(frame, 1, 0, 1 / 60);
+        const now = posePlaces(skeleton, s.angles, stage.creature, stage.eye, undefined, s.head);
+        body.forEach((m, i) => expect([m.position.x, m.position.y, m.position.z], m.name).toEqual([now[i]!.x, now[i]!.y, now[i]!.z]));
+        SMEAR_LAGS.forEach((_, k) => {
+          const then = posePlaces(skeleton, s.past[k]!.angles, stage.creature!, stage.eye, undefined, s.past[k]!.head);
+          segs.forEach((g, i) => {
+            const m = smear[k * segs.length + i]!;
+            const on = movedBy(i).some((j) => s.shaking[j as keyof typeof s.shaking]);
+            expect(lite.visible.get(m.name), `${m.name}, frame ${f}`).toBe(on);
+            if (!on) {
+              hidden++;
+              return;
+            }
+            shown++;
+            const p = then[i]!;
+            expect([m.position.x, m.position.y, m.position.z], m.name).toEqual([p.x, p.y, p.z]);
+            expect([m.rotationQuaternion.x, m.rotationQuaternion.y, m.rotationQuaternion.z, m.rotationQuaternion.w], m.name).toEqual([p.qx, p.qy, p.qz, p.qw]);
+            expect(lite.opacity.get(m.name), m.name).toBe(SMEAR_OPACITY[k]);
+          });
+        });
+      }
+      expect(shown).toBeGreaterThan(1000);
+      expect(hidden).toBeGreaterThan(0);
+      // Faded with the figure.
+      stage.fade = 0.5;
+      side.begin(frame, 1, 0, 1 / 60);
+      SMEAR_LAGS.forEach((_, k) => {
+        for (let i = 0; i < segs.length; i++) {
+          const m = smear[k * segs.length + i]!;
+          if (lite.visible.get(m.name)) expect(lite.opacity.get(m.name), m.name).toBeCloseTo(0.5 * SMEAR_OPACITY[k]!, 12);
+        }
+      });
+      // Gone at nothing, and with the figure off the stage.
+      stage.fade = 0;
+      side.begin(frame, 1, 0, 1 / 60);
+      for (const m of smear) expect(lite.visible.get(m.name), m.name).toBe(false);
+      stage.fade = 1;
+      side.begin(frame, 1, 0, 1 / 60);
+      expect(smear.some((m) => lite.visible.get(m.name))).toBe(true);
+      stage.creature = null;
+      side.begin(frame, 1, 0, 1 / 60);
+      for (const m of smear) expect(lite.visible.get(m.name), m.name).toBe(false);
+      // Nothing made as it shook.
+      expect(lite.made.length).toBe(made);
+      side.releaseBodies();
+      // Where the renderer cannot fade the figure, no copies at all.
+      lite.made.length = 0;
+      lite.visible.clear();
+      lite.refuse.add(COLD_CREATURE_MESH);
+      const again = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+      again.side.late(fakeMake);
+      stage.creature = { x: 10, y: 2, z: 30, yaw: 1.2 };
+      for (let f = 0; f < 60; f++) {
+        s = tw.step(1 / 60, 7, false);
+        stage.joints = s.angles;
+        stage.shake = s;
+        stage.fade = f < 30 ? 0.8 : 1;
+        again.side.begin(frame, 1, 0, 1 / 60);
+        for (const m of lite.made.filter((x) => x.name.startsWith(`${COLD_SMEAR_MESH}.`))) expect(lite.visible.get(m.name), m.name).toBe(false);
+      }
       again.side.releaseBodies();
     } finally {
       lite.refuse.clear();

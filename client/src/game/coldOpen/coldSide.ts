@@ -20,12 +20,13 @@
  *   in that frame. Then the controls are the player's again, still facing it.
  * - **The last** (`hold`): after its turn the view follows its head, and the player can neither look away nor move, through any pause,
  *   until the catch; where it had no turn (calm, in the frame) the look held is the one the player has. Her scream is cut by the catch.
- * - **The creature's twitching** (`twitch.ts`, seeded by the world's): stepped each frame by the frame's played time, at the visit whose
+ * - **The creature's shaking** (`twitch.ts`, seeded by the world's): stepped each frame by the frame's played time, at the visit whose
  *   hit has come (from that beat, when the view reaches its head, until the figure has left the stage; none before it, so nothing
- *   twitches or is heard ahead of the hit), calm or not as the visits are (read once), its joints' angles written on the stage for the
- *   renderer's part to pose it by (`stage.joints`); each joint that begins a snap is heard (`coldSnap`) at the stage's fade, a few at most a frame (`SNAPS_A_FRAME`),
- *   placed by its bearing from the eye as the player faces (its joint stood where the figure stands, `jointAt`), and under calm at
- *   `CALM_SNAP_LEVEL`, as quiet as its slow movement. Nothing is heard with nothing on the stage.
+ *   shakes or is heard ahead of the hit), calm or not as the visits are (read once), its joints' angles written on the stage for the
+ *   renderer's part to pose it by (`stage.joints`), with the head's shift, the parts shaking and the poses kept for the smear
+ *   (`stage.shake`); each rattle of a burst is heard as a dry snap (`coldSnap`) at the stage's fade, a few at most a frame
+ *   (`SNAPS_A_FRAME`), placed by its bearing from the eye as the player faces (its joint stood where the figure stands, `jointAt`).
+ *   Under calm nothing shakes and nothing is heard. Nothing is heard with nothing on the stage.
  * - **Its smoke** (`smoke.ts`): the stage's smoke is at the size of the latest visit come, and its clock runs by played time, at a fraction
  *   of its speed under calm (`stepSmoke`), so the renderer's part draws it drifting slowly and still in a pause (`stage.smoke`).
  * - **The scene's sound** (`coldSound.ts`, worn by the cold open's bus, `coldBus.ts`) is started at the first frame, and the bus unlocked then by the
@@ -81,7 +82,7 @@ import { createRenderQueue, sceneRunner } from "./coldQueue.js";
 import { FINISH, catchFinish, type ColdScareMaker } from "./coldScare.js";
 import { coldSoundOf, type ColdFeed } from "./coldSound.js";
 import { jointAt } from "./creatureSkeleton.js";
-import { CALM_SNAP_LEVEL, createTwitch } from "./twitch.js";
+import { createTwitch } from "./twitch.js";
 import { stepSmoke } from "./smoke.js";
 import { homeLight, type HomeLightKnob } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";
@@ -121,7 +122,7 @@ const WALK_LEAD = 0.25, WALK_GAIN = 4;
 const RESUME_EASE = 1;
 /** With no turn (calm), how long after the visit comes the hit is: her breath held first, s. */
 export const BREATH_CATCH = 0.12;
-/** The most joints' snaps heard in one frame: a convulsion is heard as a few, not a dozen at once. */
+/** The most rattles heard in one frame: a body shaking is heard as a few, not a dozen at once. */
 export const SNAPS_A_FRAME = 3;
 
 /** What steps the scene each frame (`visits.ts`, made at the first frame with a player): its beats, the stage it writes, its state, and the console's `coldnext`. */
@@ -279,11 +280,11 @@ export function createColdOpenSide(
   // The render worker is made at the queue's first job (the bus unlocked) and ended with the scene.
   const runner = sceneRunner({ sound, motif: host.ambient, page });
   const queue = createRenderQueue(runner);
-  /** The creature's twitching, by played time; the visit whose hit has come and is still on the stage (0: none); whether the scene is calm (read once). */
+  /** The creature's shaking, by played time; the visit whose hit has come and is still on the stage (0: none); whether the scene is calm (read once). */
   const twitch = createTwitch(host.seed);
   let twitchOn = 0;
   let twitchCalm: boolean | null = null;
-  /** The figure the twitch was last stepped for: another (a visit cut and the next stood in one frame) starts it over. */
+  /** The figure the shake was last stepped for: another (a visit cut and the next stood in one frame) starts it over. */
   let twitchFigure: Placed | null = null;
   /** The visit the smoke is drawn at: the latest come. */
   let smokeVisit = 1;
@@ -470,23 +471,24 @@ export function createColdOpenSide(
     steer.turn(held, held, 0);
     steer.follow(() => held);
   };
-  /** The twitch stepped by `dt` of play at the visit on the stage, its angles on the stage and its snaps heard where its joints are. */
+  /** The shake stepped by `dt` of play at the visit on the stage, its poses on the stage and its rattles heard where its joints are. */
   const twitchStep = (stage: Stage, dt: number, yaw: number): void => {
     // Calm or not as the scene was made, asked once (a scene that says nothing of its state is not).
     twitchCalm ??= (director?.state() ?? null)?.calm === true;
     const calm = twitchCalm;
-    // Once the figure has left, or another stands in its place, nothing twitches until the next visit's hit.
+    // Once the figure has left, or another stands in its place, nothing shakes until the next visit's hit.
     if (stage.creature !== twitchFigure) {
       twitchFigure = stage.creature;
       twitchOn = 0;
     }
     const tw = twitch.step(dt, twitchOn, calm);
     stage.joints = tw.angles;
+    stage.shake = tw;
     const c = stage.creature;
     if (c === null || sound === null || !(stage.fade > 0)) return;
-    const level = (calm ? CALM_SNAP_LEVEL : 1) * Math.min(1, stage.fade);
-    for (let i = 0; i < tw.snapped.length && i < SNAPS_A_FRAME; i++) {
-      const at = jointAt(tw.snapped[i]!, c);
+    const level = Math.min(1, stage.fade);
+    for (let i = 0; i < tw.rattled.length && i < SNAPS_A_FRAME; i++) {
+      const at = jointAt(tw.rattled[i]!, c);
       sound.coldSnap(level, bearingPan(at.x - eye.x, at.z - eye.z, yaw));
     }
   };
@@ -590,7 +592,7 @@ export function createColdOpenSide(
           due = null;
           voice.hit();
           hear({ kind: "hit", n });
-          // The visit twitches from its hit, when the view reaches its head.
+          // The visit shakes from its hit, when the view reaches its head.
           twitchOn = n;
           voice.say(`v${n}` as HerLineId, (peak, lead) => herLevel(n, peak, sound?.coldMix() ?? COLD_MIX, reserveFor(n, lead)));
         }
@@ -608,7 +610,7 @@ export function createColdOpenSide(
           }
           hear(beat);
           if (beat.kind === "visit") {
-            // A visit come: nothing of it twitches before its hit; its smoke at its size.
+            // A visit come: nothing of it shakes before its hit; its smoke at its size.
             twitchOn = 0;
             smokeVisit = beat.n;
             visitCame(beat.n, beat.head, beat.turn, { yaw: self.yaw, pitch: self.pitch });
@@ -628,9 +630,9 @@ export function createColdOpenSide(
             if (scare?.calm === false) sound?.coldZip();
           }
         }
-        // The twitch after the beats: a visit come in this frame has put its predecessor's twitch away first.
+        // The shake after the beats: a visit come in this frame has put its predecessor's shake away first.
         twitchStep(director.stage, playing ? dt : 0, self.yaw);
-        // The smoke by played time, calm as the twitch is (read in it).
+        // The smoke by played time, calm as the shake is (read in it).
         director.stage.smoke ??= { visit: smokeVisit, clock: 0 };
         stepSmoke(director.stage.smoke, playing ? dt : 0, smokeVisit, twitchCalm === true);
         if (opened && !caught.begun) {
