@@ -14,7 +14,8 @@
  */
 import { hasPorch } from "../../sim/town/steps/entries.js";
 import type { Building, BuildingUse, WindowTreatment } from "../../sim/town/types.js";
-import { ON_STEPS, UNTIL_DAWN, nightCode } from "./hours.js";
+import { NIGHT_BASE, OFF_STEPS, ON_STEPS, UNTIL_DAWN, nightCode, nightShare } from "./hours.js";
+import type { WindowLight } from "./townMaterial.js";
 import { hash01, type Rgb } from "./meshBuilder.js";
 
 /** The code of a window that is never lit. */
@@ -78,6 +79,26 @@ export function looseWindowCode(b: Building, k: number, state: WindowTreatment):
   const h = hash01(b.id, 701);
   const share = h < 0.3 ? 0.25 : h < 0.65 ? 0.45 : 0.8;
   return state === "lit" || hash01(b.id * 31 + k, 702) < share ? litCode(b.id, k) : NEVER_CODE;
+}
+
+/** A night code's on-step (`hours.ts`): the step of the evening its light comes on at, 0 up to `ON_STEPS - 1`. */
+export function onStepOf(code: number): number {
+  return Math.floor((code - NIGHT_BASE) / OFF_STEPS);
+}
+
+/**
+ * Whether a scene that keeps one in `every` of the windows lit in play (`WindowLight.litEvery`) keeps the window whose night code is
+ * `code`: one whose on-step is a whole multiple of `every`. A window's on-step is its own hash (`litCode`), so the windows kept are a
+ * scatter, the same set as the shader keeps (`shaders/townWindowLight.wgsl`).
+ */
+export function litEveryKeeps(code: number, every: number): boolean {
+  const on = onStepOf(code);
+  return on - every * Math.floor(on / every) < 0.5;
+}
+
+/** Whether a window whose night code is `code` is drawn in the film's colour by a scene lit by `w`: lit at the hour its lights are lit by (`hour`, else `w.lightsHour`), and kept. */
+export function redInScene(code: number, w: WindowLight, hour: number = w.lightsHour ?? 18): boolean {
+  return code !== NEVER_CODE && nightShare(code, hour) >= 0.5 && litEveryKeeps(code, w.litEvery ?? 1);
 }
 
 /** The top of `windowLight`'s glow: a night-coded surface with a glow above 0 and at most this is a lit window (`shaders/townWindowLight.wgsl`); every lens and porch light glows more. */

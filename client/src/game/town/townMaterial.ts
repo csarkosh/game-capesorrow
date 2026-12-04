@@ -71,7 +71,7 @@
 import {
   ALWAYS_CODE, CODE_BASE, CODE_STRIDE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, HOURS_PER_DAY, NIGHT_BASE, NIGHT_FADE_HOURS, NIGHT_LEAD_HOURS, OFF_FIRST_HOUR, OFF_STEPS, OFF_STEP_HOURS, ON_STEP_HOURS, UNTIL_DAWN,
 } from "./hours.js";
-import { MAX_LAMPS, type LampList } from "./lampLight.js";
+import { MAX_LAMPS, type Lamp, type LampList } from "./lampLight.js";
 import { GLOW_STEPS, HEIGHT_PER_UNIT, KIND_PER_UNIT, SEED_STEPS, SURFACE_PACKED_BYTES, TINT_ONE } from "./surfacePack.js";
 import { KNOCK_OVER, KNOCK_UNDER, PAINT_RANKS } from "./paint.js";
 import type { MaterialPlugin, Texture2DArray } from "@babylonjs/lite";
@@ -83,6 +83,7 @@ import { NEVER_CODE, WINDOW_GLOW_MAX } from "./windowNight.js";
 import windowLightSource from "./shaders/townWindowLight.wgsl?raw";
 import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
+import homeWashSource from "./shaders/townHomeWash.wgsl?raw";
 import { INTERIOR_LAYERS } from "./interiorLayers.js";
 import { PAINT_GAIN, TOWN_LAYERS, WEAR_OVERLAY, layerIndex } from "./townLayers.js";
 import { FENCE_POST, PANELS_MOST } from "./contactShade.js";
@@ -278,6 +279,25 @@ export const ROOM_LIGHT_CODE = roomLightSource.replace(/\/\*[\s\S]*?\*\//g, "").
 export const DARK_WINDOWS_CODE = darkWindowsSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__NEVER_CODE__", f(NEVER_CODE)).replace("__TINT__", TOWN_TINT_VARYING).replace(/\s*\n\s*/g, "").trim();
 export const WINDOW_LIGHT_CODE = windowLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX)).replace(/\s*\n\s*/g, "").trim();
 
+/** How far past a washed house's box its light falls away, metres (`shaders/townHomeWash.wgsl`). */
+export const WASH_FADE = 2;
+/** The least share of the wash a surface gives back, however dark its own colour (`WASH_FLOOR` plus the rest times its colour): a dark roof still reads as lit. */
+export const WASH_FLOOR = 0.35;
+/** The wash's share at the top of the box: a light from below falls off up the walls. */
+export const WASH_TOP = 0.8;
+/** A house washed whole in a light of its own as WGSL (`shaders/townHomeWash.wgsl`, comments stripped, its numbers filled in), spliced into every surface but a sign's; off (and not run) while `townWashC.w` is 0, which is play. */
+export const HOME_WASH_CODE = homeWashSource
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replaceAll("__WASH_FADE__", f(WASH_FADE))
+  .replace("__NEVER_CODE__", f(NEVER_CODE))
+  .replace("__NIGHT_FROM__", f(NIGHT_BASE - 0.5))
+  .replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
+  .replace("__WASH_FLOOR__", f(WASH_FLOOR))
+  .replace("__WASH_REST__", f(1 - WASH_FLOOR))
+  .replace("__WASH_TOP__", f(WASH_TOP))
+  .replace(/\s*\n\s*/g, "")
+  .trim();
+
 /** What a film asks of the lit windows: their light's colour (linear rgb) and its gain; none in play (`townWindowLight` stays `(0,0,0,0)`, and the branch is off). */
 export type WindowLight = {
   colour: readonly [number, number, number];
@@ -290,7 +310,74 @@ export type WindowLight = {
   rooms?: number;
   /** The share of the windows that are never lit in play (above shops and offices, a home's unlit ones) that the film lights in its colour, 0 to 1. Absent, 0. */
   darkWindows?: number;
+  /**
+   * How much of a storefront's light a scene keeps, 0 to 1: every glow with a unit's hours (the room behind its glass and its lit signs) and
+   * every lit sign with none, a dark one lit by the scene as a shut unit is; at 0, the light a shop's window throws on the street is gone too
+   * (`lampsLitBy`). Absent, 1.
+   */
+  shops?: number;
+  /** One in how many of the windows lit in play a scene keeps lit (by each window's own on-step: `litEveryKeeps` in `windowNight.ts`). Absent, 1: all. */
+  litEvery?: number;
 };
+
+/** The uniform's four floats for what a scene keeps of the town's light: the storefronts' share and the one-in-so-many of the lit windows; all kept (1, 1) when it asks for nothing. */
+export function keepLightUniform(w: WindowLight | undefined): [number, number, number, number] {
+  return [w?.shops ?? 1, w?.litEvery ?? 1, 0, 0];
+}
+
+/** The lamps whose light a scene lit by `w` throws: none where its other night lights are out (`others` 0), none of a shop's window light where the storefronts are dark (`shops` 0); else all of them, as given. */
+export function lampsLitBy(lamps: readonly Lamp[], w: WindowLight | undefined): readonly Lamp[] {
+  if (w?.others === 0) return [];
+  if (w?.shops === 0) return lamps.filter((l) => l.hours === undefined);
+  return lamps;
+}
+
+/**
+ * A house washed whole in a light of its own, as the material is told it: its box (its middle, its along axis as a unit vector, its half
+ * extents along and across it, and the heights it runs between), the light's colour (linear), the gain its walls and roof are lit at, and
+ * the gain its windows glow at (`shaders/townHomeWash.wgsl`).
+ */
+export type HomeWash = {
+  readonly cx: number;
+  readonly cz: number;
+  readonly tx: number;
+  readonly tz: number;
+  readonly halfT: number;
+  readonly halfN: number;
+  readonly y0: number;
+  readonly y1: number;
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+  readonly walls: number;
+  readonly windows: number;
+};
+
+/** How much a gain must move before the wash is written again: under it, a frame tells the materials nothing. */
+const WASH_STEP = 0.002;
+
+/** Writes a wash into the uniforms (none: its gain 0, off); whether anything moved, so the materials need telling. */
+export function writeWash(ready: TownReady, w: HomeWash | null): boolean {
+  const a = ready.townWashA;
+  const b = ready.townWashB;
+  const c = ready.townWashC;
+  const d = ready.townWashD;
+  if (w === null) {
+    if (c[3] === 0 && d[0] === 0) return false;
+    c[3] = 0;
+    d[0] = 0;
+    return true;
+  }
+  const same =
+    a[0] === w.cx && a[1] === w.cz && a[2] === w.tx && a[3] === w.tz && b[0] === w.halfT && b[1] === w.halfN && b[2] === w.y0 && b[3] === w.y1 &&
+    c[0] === w.r && c[1] === w.g && c[2] === w.b && Math.abs((c[3] as number) - w.walls) < WASH_STEP && Math.abs((d[0] as number) - w.windows) < WASH_STEP && (c[3] as number) > 0 === w.walls > 0;
+  if (same) return false;
+  ready.townWashA = [w.cx, w.cz, w.tx, w.tz];
+  ready.townWashB = [w.halfT, w.halfN, w.y0, w.y1];
+  ready.townWashC = [w.r, w.g, w.b, w.walls];
+  ready.townWashD = [w.windows, 0, 0, 0];
+  return true;
+}
 
 /** The uniform's four floats for a window light: its colour and gain, or all 0 for none. */
 export function windowLightUniform(w: WindowLight | undefined): [number, number, number, number] {
@@ -319,19 +406,23 @@ export function hoursCodeFor(sign: boolean): string {
   `let noff_t=select(${f(OFF_FIRST_HOUR)}+noff*${f(OFF_STEP_HOURS)},${f(DAWN_HOUR + HOURS_PER_DAY)},noff>${f(UNTIL_DAWN - 0.5)});`,
   `let nin=(nt>=non_t)&&(nt<noff_t);let nd=min(abs(nt-non_t),abs(nt-noff_t));`,
   `let nsh=clamp(0.5+select(-nd,nd,nin)/${f(2 * NIGHT_FADE_HOURS)},0.0,1.0)*select(0.0,1.0,noff_t>non_t);`,
-  "let nown=townGlowC;townGlowC=nown*nsh;",
+  "let nown=townGlowC;townGlowC=nown*nsh;var nlit=nsh;",
   WINDOW_LIGHT_CODE,
   "let nbase=nown/max(tsSurf.w,1.0);",
   "let ndull=mix(nbase,vec3<f32>(dot(nbase,vec3<f32>(0.2126,0.7152,0.0722))*0.6),step(1.0,tsSurf.w));",
-  "baseColor=baseColor+ndull*(1.0-nsh);",
+  "baseColor=baseColor+ndull*(1.0-nlit);",
   "}else{",
   `var hsh=1.0;if(tsWearV.z<${f(ALWAYS_CODE - 0.5)}){`,
   `let hk=tsWearV.z-${f(CODE_BASE)};let ho=floor(hk/${f(CODE_STRIDE)});let hz=hk-ho*${f(CODE_STRIDE)};let hh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
   "let hin=select((hh>=ho)||(hh<hz),(hh>=ho)&&(hh<hz),ho<hz);",
   `let h1=abs(hh-ho);let h2=abs(hh-hz);let hd=min(min(h1,${f(HOURS_PER_DAY)}-h1),min(h2,${f(HOURS_PER_DAY)}-h2));`,
   `hsh=clamp(0.5+select(-hd,hd,hin)/${f(2 * FADE_HOURS)},0.0,1.0);}`,
+  // A scene's dark storefronts (`WindowLight.shops`): the unit's glow kept only by its share, the rest of it lit by the scene as a shut unit's is.
+  "hsh=hsh*material.townKeep.x;",
   `let hown=townGlowC;townGlowC=hown*hsh;${sign ? "" : ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);}`,
   "}",
+  // A lit sign with no unit's hours glows at every hour: a scene's dark storefronts darken it by the same share, its face lit by the scene.
+  sign ? `else{let kown=townGlowC;townGlowC=kown*material.townKeep.x;baseColor=baseColor+kown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-material.townKeep.x);}` : "",
 ].join("");
 }
 
@@ -475,6 +566,7 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     DAY_GLOW_CODE,
     sign ? "" : BLIND_CODE,
     WIRE_CODE,
+    sign ? "" : HOME_WASH_CODE,
     LAMP_CODE,
     ...(night ? [FLASH_CODE] : []),
   ].join("");
@@ -683,10 +775,16 @@ export type TownTextureSet = { readonly color: Texture2DArray; readonly data: Te
  * many of the lamp list's entries are used (0: none, which is the day); and the list itself, `lampP<i>` (a lamp's x, y, z and range) and `lampC<i>` (its colour and
  * strength), one vec4 each, since a uniform array is not a type the material's buffer takes. `markMaterialUboDirty` after changing any.
  */
-export type TownReady = { townReady: number[]; townHour: number[]; townGlow: number[]; townDay: number[]; townWindowLight: number[]; townOtherLight: number[]; townLamps: number[]; townDoors: number[]; townKnocked: number[] } & Record<string, number[]>;
+export type TownReady = {
+  townReady: number[]; townHour: number[]; townGlow: number[]; townDay: number[]; townWindowLight: number[]; townOtherLight: number[]; townKeep: number[];
+  townWashA: number[]; townWashB: number[]; townWashC: number[]; townWashD: number[]; townLamps: number[]; townDoors: number[]; townKnocked: number[];
+} & Record<string, number[]>;
 
 export function emptyTownReady(): TownReady {
-  const r: TownReady = { townReady: [0], townHour: [12], townGlow: [1], townDay: [1], townWindowLight: [0, 0, 0, 0], townOtherLight: [1, 0, 0, 0], townLamps: [0], townDoors: [0], townKnocked: [0] };
+  const r: TownReady = {
+    townReady: [0], townHour: [12], townGlow: [1], townDay: [1], townWindowLight: [0, 0, 0, 0], townOtherLight: [1, 0, 0, 0], townKeep: [1, 1, 0, 0],
+    townWashA: [0, 0, 0, 0], townWashB: [0, 0, 0, 0], townWashC: [0, 0, 0, 0], townWashD: [0, 0, 0, 0], townLamps: [0], townDoors: [0], townKnocked: [0],
+  };
   for (let i = 0; i < MAX_DOORS; i++) {
     r[`doorA${i}`] = [0, 0, 1, 0];
     r[`doorB${i}`] = [0, 1, 1, 0];

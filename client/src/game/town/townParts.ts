@@ -88,7 +88,7 @@ import { heldBy, tradeAt } from "./handHeld.js";
 import { alongAt, walkCapacity, walkerJob, walkerWorld, type Walker } from "./walkers.js";
 import { doorsFor, hiddenByDoor, movingDoors, type DoorBook } from "./openDoors.js";
 import { standInGeometry } from "./props/vehicleStandIn.js";
-import { INTERIOR_SET, MAX_DOORS, RANK_UNITS, emptyTownReady, knockMatrix, otherLightUniform, windowLightUniform, townSurfacePlugin, writeDoors, writeKnocked, writeLamps, type KnockMove, type TownReady, type WindowLight } from "./townMaterial.js";
+import { INTERIOR_SET, MAX_DOORS, RANK_UNITS, emptyTownReady, keepLightUniform, knockMatrix, lampsLitBy, otherLightUniform, windowLightUniform, townSurfacePlugin, writeDoors, writeKnocked, writeLamps, writeWash, type HomeWash, type KnockMove, type TownReady, type WindowLight } from "./townMaterial.js";
 import { fallenBy, knockMoves, newKnocked, stepKnocked, type Down } from "./knocked.js";
 import { MARKS_MOST, markMatrices, newStruck, rockOf, shoveMove, stepStruck, struckMoves, struckSolids } from "./struck.js";
 import { createDamageParts, type DamageParts } from "./damageParts.js";
@@ -225,8 +225,14 @@ const STANDS_FRAMES = 3;
 /** How many times the town's making may wait for the road's, frames: a road that cannot be made does not keep the town from being. */
 const ROAD_FIRST_FRAMES = 600;
 
-/** The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), no people (`people: false`: none outside or in the rooms, and no walkers), and no arm loaded before it is wanted (`armsAhead: false`); `townParts` (play) asks nothing. `StartAway` is the drive in's. */
-export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean } & StartAway): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
+/**
+ * The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), no people (`people: false`: none outside or in the rooms, and no walkers),
+ * no arm loaded before it is wanted (`armsAhead: false`), and a house washed whole in a light of its own (`wash`: read each frame at the eye on the world's seed, none where it answers null); `townParts` (play)
+ * asks nothing. `StartAway` is the drive in's.
+ */
+export const townPartsWith = (
+  opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean } & { wash?: (seed: number, x: number, y: number, z: number) => HomeWash | null } & StartAway,
+): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
   const look = opts.look ?? PORTASHTON_LOOK;
   // Told once the town, the road and the car stand, where the session starts on the road (`from`).
   let whole: Promise<void> | null = null;
@@ -600,6 +606,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
             }
           }
         }
+        // A house washed in light (the cold open's home), at the eye's distance: the materials told only when it moves.
+        if (ready !== null && opts.wash !== undefined && host.forest !== null && writeWash(ready, opts.wash(host.forest.seed, x, y, z))) for (const m of textured) markMaterialUboDirty(m);
       },
     },
 
@@ -627,6 +635,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       ready = emptyTownReady();
       ready.townWindowLight = windowLightUniform(opts.windowLight);
       ready.townOtherLight = otherLightUniform(opts.windowLight);
+      ready.townKeep = keepLightUniform(opts.windowLight);
       ready.townHour[0] = shownHour;
       ready.townGlow[0] = litGainAt(shownHour, look);
       ready.townDay[0] = daylightAt(shownHour);
@@ -803,7 +812,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         : null;
       const roomsThrough = seeThrough?.through ?? null;
       inside = createInsideParts({ engine, scene, material: indoor, order: orders.of(indoor) ?? DRAW_ORDER.scenery, textured: wearsTextures, ground, detail: low ? "low" : "full", uploads: host.uploads, through: roomsThrough === null ? null : { material: roomsThrough, order: orders.of(roomsThrough) ?? DRAW_ORDER.scenery }, interior });
-      lamps = lampSites(ground);
+      lamps = lampsLitBy(lampSites(ground), opts.windowLight);
       lampMax = low ? LOW_LAMPS : MAX_LAMPS;
       // The people and the walkers: none where the town is asked for none (the cold open's empty streets).
       if (opts.people !== false) {
