@@ -24,6 +24,9 @@ export const FOREST_SALT = 0x46524553;
 export const GLADE_COVER = 0.35;
 /** Ground cover is thinned to `GLADE_COVER` out to this distance from a glade's centre, and is back to full at `GLADE_RADIUS`. */
 export const GLADE_COVER_RADIUS = 9;
+/** Ground cover is shut altogether within this distance of a glade's centre (where whatever stands there stands, trodden bare), and is back to `GLADE_COVER` over the ramp beyond it. */
+export const GLADE_CORE = 5;
+export const GLADE_CORE_RAMP = 3;
 /** What is left of loose rock (scattered stones, driftwood) at a glade's centre; back to full where the trees are. */
 export const GLADE_LOOSE = 0.2;
 
@@ -52,6 +55,6 @@ export const PATH_BAND_TREE_RAMP = 1.0;
 export const VALLEY_KEEP = 1000;
 
 export const FOREST_TUNABLES = {
-  FOREST_GEN, FOREST_CELL, FOREST_ORIGIN_X, GLADE_MARGIN, GLADE_RADIUS, GLADE_RAMP, GLADE_ODDS, FOREST_SALT, GLADE_COVER, GLADE_COVER_RADIUS, GLADE_LOOSE,
+  FOREST_GEN, FOREST_CELL, FOREST_ORIGIN_X, GLADE_MARGIN, GLADE_RADIUS, GLADE_RAMP, GLADE_ODDS, FOREST_SALT, GLADE_COVER, GLADE_COVER_RADIUS, GLADE_CORE, GLADE_CORE_RAMP, GLADE_LOOSE,
   PATH_STEP, PATH_WOBBLE, PATH_WAVE, PATH_END, PATH_EASE, PATH_SALT, PATH_BAND_COVER, PATH_BAND_COVER_RAMP, PATH_BAND_TREE, PATH_BAND_TREE_RAMP, VALLEY_KEEP,
 } as const;

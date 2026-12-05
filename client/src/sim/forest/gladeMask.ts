@@ -1,12 +1,12 @@
 /**
- * A glade's feature mask, and the band along the foot paths: the trees shut inside `GLADE_RADIUS` and open again over `GLADE_RAMP`, ground cover thinned out to `GLADE_COVER_RADIUS`, loose rock thinned beside it. Pure; asked by the
+ * A glade's feature mask, and the band along the foot paths: the trees shut inside `GLADE_RADIUS` and open again over `GLADE_RAMP`, ground cover shut within `GLADE_CORE` and thinned out to `GLADE_COVER_RADIUS`, loose rock thinned beside it. Pure; asked by the
  * place's mask through a door. Where the point is in no glade's reach, or in the town's, the input mask itself is returned (nothing is allocated); the glade only ever multiplies, never raises.
  */
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
 import { beyondTown } from "../town/clearing.js";
 import { GLADE_R, gladeNear } from "./cells.js";
 import { PATH_D, pathNear } from "./pathMask.js";
-import { GLADE_COVER, GLADE_COVER_RADIUS, GLADE_LOOSE, GLADE_RADIUS, GLADE_RAMP, PATH_BAND_COVER, PATH_BAND_COVER_RAMP, PATH_BAND_TREE, PATH_BAND_TREE_RAMP } from "./tunables.js";
+import { GLADE_CORE, GLADE_CORE_RAMP, GLADE_COVER, GLADE_COVER_RADIUS, GLADE_LOOSE, GLADE_RADIUS, GLADE_RAMP, PATH_BAND_COVER, PATH_BAND_COVER_RAMP, PATH_BAND_TREE, PATH_BAND_TREE_RAMP } from "./tunables.js";
 
 /** The hit's answer, one object written anew at every hit (see the note on `gladeFeatureMask`). */
 const OUT: { tree: number; clutter: number; meadow: number; bare: number; loose: number } = { tree: 1, clutter: 1, meadow: 0, bare: 0, loose: 1 };
@@ -36,7 +36,10 @@ export function gladeFeatureMask(seed: number, x: number, z: number, mask: Featu
     let c = d <= GLADE_COVER_RADIUS ? 0 : (d - GLADE_COVER_RADIUS) / (GLADE_RADIUS - GLADE_COVER_RADIUS);
     if (c > 1) c = 1;
     c = c * c * c * (c * (c * 6 - 15) + 10);
-    const cover = GLADE_COVER + (1 - GLADE_COVER) * c;
+    let k = d <= GLADE_CORE ? 0 : (d - GLADE_CORE) / GLADE_CORE_RAMP;
+    if (k > 1) k = 1;
+    k = k * k * k * (k * (k * 6 - 15) + 10);
+    const cover = (GLADE_COVER + (1 - GLADE_COVER) * c) * k;
     loose = loose * (GLADE_LOOSE + (1 - GLADE_LOOSE) * t);
     tree = tree * t;
     clutter = clutter * cover;

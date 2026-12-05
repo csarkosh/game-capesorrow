@@ -29,12 +29,21 @@ const open = (): FeatureMask => ({ tree: 1, clutter: 1, meadow: 1, bare: 0 });
 describe("gladeFeatureMask", () => {
   const { x, z } = centre();
 
-  it("is shut at the centre: no trees, thinned cover and loose rock", () => {
+  it("is shut at the centre: no trees, no cover in the core, thinned cover beyond it and thinned loose rock", () => {
     const m = gladeFeatureMask(SEED, x, z, open());
     expect(m.tree).toBe(0);
-    expect(m.clutter).toBe(0.35);
-    expect(m.meadow).toBe(0.35);
+    expect(m.clutter).toBe(0);
+    expect(m.meadow).toBe(0);
     expect(m.loose).toBe(0.2);
+    // The core's edge (5 m) is still shut, half way up its ramp is between, and from 8 to 9 m the cover is the glade's thinned 0.35.
+    expect(gladeFeatureMask(SEED, x + 5, z, open()).clutter).toBe(0);
+    const mid = gladeFeatureMask(SEED, x + 6.5, z, open()).clutter;
+    expect(mid).toBeGreaterThan(0.1);
+    expect(mid).toBeLessThan(0.3);
+    const ring = gladeFeatureMask(SEED, x + 8.5, z, open());
+    expect(ring.clutter).toBeCloseTo(0.35, 12);
+    expect(ring.meadow).toBeCloseTo(0.35, 12);
+    expect(ring.tree).toBe(0);
   });
 
   it("opens over the ramp and returns the very input beyond it", () => {
@@ -49,7 +58,7 @@ describe("gladeFeatureMask", () => {
   });
 
   it("multiplies and never raises, from a partly shut input", () => {
-    const m = gladeFeatureMask(SEED, x, z, { tree: 0.5, clutter: 0.4, meadow: 2, bare: 0.3, loose: 0.5 });
+    const m = gladeFeatureMask(SEED, x + 8.5, z, { tree: 0.5, clutter: 0.4, meadow: 2, bare: 0.3, loose: 0.5 });
     expect(m.tree).toBeCloseTo(0, 12);
     expect(m.clutter).toBeCloseTo(0.14, 12);
     expect(m.meadow).toBeCloseTo(0.7, 12);
