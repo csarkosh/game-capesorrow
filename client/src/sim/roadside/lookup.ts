@@ -364,27 +364,19 @@ export function stopHeight(i: number): number {
   return TABLE.h0[i] as number;
 }
 
-/** The squared distance from (px, pz) to the segment (ax, az)-(bx, bz): numbers only. */
-export function segmentDistanceSquared(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
-  const ex = bx - ax;
-  const ez = bz - az;
-  const l2 = ex * ex + ez * ez;
-  let t = l2 === 0 ? 0 : ((px - ax) * ex + (pz - az) * ez) / l2;
-  if (t < 0) t = 0;
-  if (t > 1) t = 1;
-  const dx = px - (ax + ex * t);
-  const dz = pz - (az + ez * t);
-  return dx * dx + dz * dz;
-}
+/** Where `wayNear` leaves its answer: the distance (m) from the place asked to the nearest way's line. */
+export const WAY_R = new Float64Array(1);
 
 /**
- * How far (x, z) is from a beach access's way down (the line from the crossing's landward end through the head to the foot), metres, or `Infinity` where none is within `WAY_MASK_REACH` of it: what the feature mask keeps
- * trees and rocks off by. For a feature mask, a sample or a frame: where this thread holds no table, `Infinity` and nothing is made (`adopt`).
+ * Whether (x, z) is within `WAY_MASK_REACH` of a beach access's way down (the line from the crossing's landward end through the head to the foot), with the distance to it, metres, left in `WAY_R[0]`: what
+ * the feature mask keeps trees and rocks off by. For a feature mask, a sample or a frame: where this thread holds no table, false and nothing is made (`adopt`). The answer is a truth and the distance a
+ * register, never a number handed back: a fraction a function returns is a new number on the heap wherever the call is not folded into its caller, which is 12 bytes a sample (measured in the cloud's run of
+ * `wayNoAlloc.test.ts`, where the fold did not happen).
  */
-export function wayDistanceAt(seed: number, x: number, z: number): number {
-  if (seed !== SEED[0] && !adopt(seed)) return Infinity;
+export function wayNear(seed: number, x: number, z: number): boolean {
+  if (seed !== SEED[0] && !adopt(seed)) return false;
   const s = Math.floor(z / SLOT) - INDEX_FIRST;
-  if (s < 0 || s >= INDEX_COUNT || WAY_TOUCH[s] === 0) return Infinity;
+  if (s < 0 || s >= INDEX_COUNT || WAY_TOUCH[s] === 0) return false;
   let best = Infinity;
   for (let c = s - 1; c <= s + 1; c++) {
     if (c < 0 || c >= INDEX_COUNT) continue;
@@ -392,11 +384,28 @@ export function wayDistanceAt(seed: number, x: number, z: number): number {
     if (i < 0) continue;
     const b = i * 4;
     if (!(x >= (WAY_BOX[b] as number) && x <= (WAY_BOX[b + 1] as number) && z >= (WAY_BOX[b + 2] as number) && z <= (WAY_BOX[b + 3] as number))) continue;
-    const l = i * 6;
-    const d1 = segmentDistanceSquared(x, z, WAY_LINE[l] as number, WAY_LINE[l + 1] as number, WAY_LINE[l + 2] as number, WAY_LINE[l + 3] as number);
-    const d2 = segmentDistanceSquared(x, z, WAY_LINE[l + 2] as number, WAY_LINE[l + 3] as number, WAY_LINE[l + 4] as number, WAY_LINE[l + 5] as number);
-    const d = d1 < d2 ? d1 : d2;
-    if (d < best) best = d;
+    // The line's two segments, each the squared distance to it, in numbers only.
+    for (let l = i * 6; l < i * 6 + 4; l += 2) {
+      const ax = WAY_LINE[l] as number;
+      const az = WAY_LINE[l + 1] as number;
+      const ex = (WAY_LINE[l + 2] as number) - ax;
+      const ez = (WAY_LINE[l + 3] as number) - az;
+      const l2 = ex * ex + ez * ez;
+      let t = l2 === 0 ? 0 : ((x - ax) * ex + (z - az) * ez) / l2;
+      if (t < 0) t = 0;
+      if (t > 1) t = 1;
+      const dx = x - (ax + ex * t);
+      const dz = z - (az + ez * t);
+      const d = dx * dx + dz * dz;
+      if (d < best) best = d;
+    }
   }
-  return best === Infinity ? Infinity : Math.sqrt(best);
+  if (best === Infinity) return false;
+  WAY_R[0] = Math.sqrt(best);
+  return true;
+}
+
+/** The distance `wayNear` finds, or `Infinity` where no way is near: for a test or a tool, not for a sample (a number handed back may be made on the heap). */
+export function wayDistanceAt(seed: number, x: number, z: number): number {
+  return wayNear(seed, x, z) ? (WAY_R[0] as number) : Infinity;
 }

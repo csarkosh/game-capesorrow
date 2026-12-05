@@ -13,7 +13,7 @@ import v8 from "node:v8";
 import vm from "node:vm";
 import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it, vi } from "vitest";
-import { stopsFor, wayDistanceAt } from "../../src/sim/roadside/lookup.js";
+import { WAY_R, stopsFor, wayDistanceAt, wayNear } from "../../src/sim/roadside/lookup.js";
 import { WAY_STRIDE, W_FX, W_FZ, W_HX, W_HZ } from "../../src/sim/roadside/stair.js";
 import { waysOf, stopStepsNear } from "../../src/sim/roadside/wayStops.js";
 import { installStops } from "../../src/sim/roadside/prepare.js";
@@ -27,10 +27,9 @@ const LOOKUP = readFileSync(new URL("../../src/sim/roadside/lookup.ts", import.m
 const HOT: readonly [string, string][] = [
   ["wayStops.ts", "stopStepsNear"],
   ["wayStops.ts", "waysOf"],
-  ["lookup.ts", "wayDistanceAt"],
-  ["lookup.ts", "segmentDistanceSquared"],
+  ["lookup.ts", "wayNear"],
 ];
-const CALLABLE = new Set(["adopt", "floor", "Math.floor", "sqrt", "Math.sqrt", "waysSwitch", "segmentDistanceSquared"]);
+const CALLABLE = new Set(["adopt", "floor", "Math.floor", "sqrt", "Math.sqrt", "waysSwitch"]);
 
 /** The body of `export function name(...)`, with its comments taken out: from its first brace to the closing brace in column 0. */
 function bodyOf(source: string, name: string): string {
@@ -142,7 +141,7 @@ describe("the ways' heap", () => {
       for (let i = 0; i < n; i++) {
         const j = i % m;
         if (stopStepsNear(SEED, xs[j] as number, zs[j] as number) !== null) sink += 1;
-        sink += wayDistanceAt(SEED, xs[j] as number, zs[j] as number) < 12 ? 1 : 0;
+        if (wayNear(SEED, xs[j] as number, zs[j] as number) && (WAY_R[0] as number) < 12) sink += 1;
       }
       return sink;
     };
