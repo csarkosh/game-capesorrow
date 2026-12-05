@@ -5,9 +5,9 @@
  * **The pacing is a lattice** (`farLattice.ts`): seven ranges of offsets from the window's low edge, one stop at most in each (a gas station in `[3072, 5120)`, a beach access in `[1536, 2560)` and in `[5632, 6656)`, a pull-off in
  * `[512, 1536)`, `[2560, 3072)`, `[5120, 5632)` and `[6656, 7680)`), nothing within 512 m of either edge. The land is read by the home walk itself (`walkSlots`, over the window's 32 slots: the same lot sizes, the cut limit
  * `MAX_CUT`, the face rule, the way down, the side of the road, bridges and the sea, `candidatesOf`), and in a range the stop is the candidate of its kind with the shallowest cut (ties to the lower slot, then a large lot to
- * a small), standing in the range and at least `PACE_FLOOR` (the home walk's floor between two stops, signs ahead included: a sign stands 402 m from its mouth) from every stop already chosen in the window. The ranges are
+ * a small), standing in the range and at least `FAR_PACE_FLOOR` (the home walk's floor between two stops, signs ahead included: a sign stands 402 m from its mouth) from every stop already chosen in the window. The ranges are
  * taken in this order: the gas station, the beach accesses, the pull-offs from the low edge up; so where two ranges touch the one taken first keeps its place and the other gives way to a candidate that clears it, or to none.
- * A range may also be left out by a hash of `(seed, w, q)` (`SHARE_*`; the gas range is never left out), so that not every range is filled.
+ * A range may also be left out by a hash of `(seed, w, q)` (`FAR_SHARE_*`; the gas range is never left out), so that not every range is filled.
  *
  * The stop's record hash, which its state, its name and its picnic table are drawn from, is `farHash(seed, w, q)`.
  *
@@ -21,17 +21,15 @@ import { padsOfWindow } from "./pad.js";
 import { allocate, candidatesOf, tableFromPicks, type StopTable } from "./stops.js";
 import { walkSlots } from "./walk.js";
 import { waysOfWindow } from "./wayStops.js";
-import { GAS, MAX_CUT, PACE_FLOOR, SALT_STOP, SEA_STOPS, SLOT, SLOT_FIRST, SLOT_LAST } from "./tunables.js";
+import { FAR_PACE_FLOOR, FAR_SALT_FILL, FAR_SALT_STOP, FAR_SHARE_BEACH, FAR_SHARE_GAS, FAR_SHARE_PULL, GAS, MAX_CUT, SEA_STOPS, SLOT, SLOT_FIRST, SLOT_LAST } from "./tunables.js";
 
 /**
  * The share of the pull-off ranges and of the beach ranges that are filled where a candidate passes (the rest are left out by the hash): measured so that a far window averages about four stops (`test/roadside/farWalk.test.ts`
- * prints the numbers). The gas range is always filled where a lot passes. These are the far windows' own and are not in the place's tunables: nothing in a running game reads a far window yet.
+ * prints the numbers). The gas range is always filled where a lot passes. They are the far windows' own tunables (`roadsideTuning.ts`, in the level id).
  */
-export const SHARE_PULL = 1;
-export const SHARE_BEACH = 1;
-export const SHARE_GAS = 1;
-/** The salt the left-out draw is made from, apart from the record hash's. */
-const SALT_FILL = 0x3c6ef372;
+export const SHARE_PULL = FAR_SHARE_PULL;
+export const SHARE_BEACH = FAR_SHARE_BEACH;
+export const SHARE_GAS = FAR_SHARE_GAS;
 
 /** The order the lattice's ranges are taken in: the gas station's, the beach accesses', then the pull-offs' from the low edge up. */
 const ORDER: readonly number[] = [3, 1, 5, 0, 2, 4, 6];
@@ -50,13 +48,13 @@ export function farMix(seed: number, w: number, q: number, salt: number): number
 
 /** The record hash of the stop at lattice position `q` of far window `w`: what its station's state and name, and a pull-off's picnic table, are drawn from. */
 export function farHash(seed: number, w: number, q: number): number {
-  return farMix(seed, w, q, SALT_STOP);
+  return farMix(seed, w, q, FAR_SALT_STOP);
 }
 
 /** Whether the range at `q` is filled where a candidate passes: a number in [0, 1) from the hash against the kind's share. */
 function filled(seed: number, w: number, q: number): boolean {
   const share = (LATTICE_KIND[q] as number) === GAS ? SHARE_GAS : (LATTICE_KIND[q] as number) === 1 ? SHARE_BEACH : SHARE_PULL;
-  return farMix(seed, w, q, SALT_FILL) / 4294967296 < share;
+  return farMix(seed, w, q, FAR_SALT_FILL) / 4294967296 < share;
 }
 
 /** Whether far window `w` meets the home stretch: the slots the home walk reads, with the margin its index covers. */
@@ -92,7 +90,7 @@ export function walkWindowLattice(seed: number, w: number): FarTable {
       const off = z - low;
       if (off < (LATTICE_LO[q] as number) || off >= (LATTICE_HI[q] as number)) continue;
       let clear = true;
-      for (const c of chosenZ) if (Math.abs(z - c) < PACE_FLOOR) clear = false;
+      for (const c of chosenZ) if (Math.abs(z - c) < FAR_PACE_FLOOR) clear = false;
       if (!clear) continue;
       if (pick >= 0) {
         const cut = cands.cut[i] as number;

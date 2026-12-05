@@ -13,6 +13,11 @@
 
 /** The version of the table: raised whenever the same world gives different stops. */
 export const ROADSIDE_GEN = 4;
+/**
+ * The version of the far windows' stops (`sim/roadside/farWalk.ts`): raised whenever the same world gives different stops beyond the home stretch (the window's length, the lattice, the pacing, the share left out, the hash salts), so that
+ * peers whose far stops differ do not meet (the level id carries it). The far windows' own numbers, ids and keys are the `FAR_*` below.
+ */
+export const ROADSIDE_FAR_GEN = 1;
 /** The version of the ground a pull-off lays (`groundStop.ts`, with the mask and the paved ground that go with it): raised whenever the same stop would give a different ground, mask or paving. 2: a beach access's lot is laid as a pull-off's pad is (the kinds that lay a lot are `LOT_KIND_MASK`); a pull-off's own ground is as it was. 3: a gas station's lot is laid too (and the engine's cliff bands are kept off its far side, `groundStop.ts`, `stopKeepD`). */
 export const ROADSIDE_GROUND = 3;
 
@@ -243,6 +248,26 @@ export const GAS_MOUTH_POLE_CLEAR = 6.5;
 /** The engine's cliff bands are kept off a gas station's pad and this far beyond its flat (ramped), metres. */
 export const CLIFF_KEEP_RAMP = 20;
 
+/**
+ * The far windows (`sim/roadside/farLattice.ts`, `farWalk.ts`): the highway beyond the home stretch, `FAR_LENGTH` metres at a time. Inside a window the stops stand on a lattice of seven ranges, offsets from its low edge (`FAR_LO_q`
+ * included to `FAR_HI_q` excluded, one stop at most in each; the kinds by position are the lattice's own, `farLattice.ts`), nothing within `FAR_EDGE` of an edge. A stop in a range stands at least `FAR_PACE_FLOOR` from every stop
+ * chosen before it in the window. `FAR_SHARE_*` is the share of the ranges of a kind that are filled where a candidate passes (1: all; the rest are left out by a hash of the window and the range, drawn with `FAR_SALT_FILL`); a
+ * stop's record hash is drawn with `FAR_SALT_STOP`. A far stop's number is `FAR_NUMBER_BASE + 8 * (w + FAR_BIAS) + q` and its ids `FAR_ID_BASE + 16 * (8 * (w + FAR_BIAS) + q) + code`, for |w| up to `FAR_BIAS`.
+ */
+export const FAR_LENGTH = 8192;
+export const FAR_EDGE = 512;
+export const FAR_LO: readonly number[] = [512, 1536, 2560, 3072, 5120, 5632, 6656];
+export const FAR_HI: readonly number[] = [1536, 2560, 3072, 5120, 5632, 6656, 7680];
+export const FAR_PACE_FLOOR = 600;
+export const FAR_SHARE_PULL = 1;
+export const FAR_SHARE_BEACH = 1;
+export const FAR_SHARE_GAS = 1;
+export const FAR_SALT_STOP = 0x5bd1e995;
+export const FAR_SALT_FILL = 0x3c6ef372;
+export const FAR_BIAS = 1 << 20;
+export const FAR_NUMBER_BASE = 1 << 20;
+export const FAR_ID_BASE = 1 << 28;
+
 /** What the table declares of itself for the level id: spread into the place's tunables (`place.ts`). */
 export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   ROADSIDE_GEN,
@@ -379,4 +404,30 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   STATE_SHUT,
   GAS_MOUTH_POLE_CLEAR,
   CLIFF_KEEP_RAMP,
+  ROADSIDE_FAR_GEN,
+  FAR_LENGTH,
+  FAR_EDGE,
+  FAR_LO_0: FAR_LO[0] as number,
+  FAR_LO_1: FAR_LO[1] as number,
+  FAR_LO_2: FAR_LO[2] as number,
+  FAR_LO_3: FAR_LO[3] as number,
+  FAR_LO_4: FAR_LO[4] as number,
+  FAR_LO_5: FAR_LO[5] as number,
+  FAR_LO_6: FAR_LO[6] as number,
+  FAR_HI_0: FAR_HI[0] as number,
+  FAR_HI_1: FAR_HI[1] as number,
+  FAR_HI_2: FAR_HI[2] as number,
+  FAR_HI_3: FAR_HI[3] as number,
+  FAR_HI_4: FAR_HI[4] as number,
+  FAR_HI_5: FAR_HI[5] as number,
+  FAR_HI_6: FAR_HI[6] as number,
+  FAR_PACE_FLOOR,
+  FAR_SHARE_PULL,
+  FAR_SHARE_BEACH,
+  FAR_SHARE_GAS,
+  FAR_SALT_STOP,
+  FAR_SALT_FILL,
+  FAR_BIAS,
+  FAR_NUMBER_BASE,
+  FAR_ID_BASE,
 };

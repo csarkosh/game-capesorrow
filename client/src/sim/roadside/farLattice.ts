@@ -21,25 +21,19 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
+import { FAR_BIAS, FAR_EDGE, FAR_HI, FAR_ID_BASE, FAR_LENGTH, FAR_LO, FAR_NUMBER_BASE, SLOT } from "../town/roadsideTuning.js";
 
-/** A far window's length (metres) and slots. */
-export const FAR_LENGTH = 8192;
-export const FAR_SLOTS = 32;
-/** Nothing stands this near either edge of a far window, metres. */
-export const FAR_EDGE = 512;
+// The numbers are the roadside tunables' (`roadsideTuning.ts`, in the level id); re-exported here for the far windows' code.
+export { FAR_BIAS, FAR_EDGE, FAR_ID_BASE, FAR_LENGTH, FAR_NUMBER_BASE };
+/** A far window's slots. */
+export const FAR_SLOTS = FAR_LENGTH / SLOT;
 /** The lattice's positions. */
 export const FAR_Q = 7;
-/** The kinds of the lattice's ranges, by position (`PULLOFF` 0, `BEACH` 1, `GAS` 2 of `tunables.ts`, written here as numbers: this file imports nothing). */
+/** The kinds of the lattice's ranges, by position (`PULLOFF` 0, `BEACH` 1, `GAS` 2 of `tunables.ts`, written here as numbers). */
 export const LATTICE_KIND: readonly number[] = [0, 1, 0, 2, 0, 1, 0];
 /** The ranges' low (included) and high (excluded) offsets from a window's low edge, by position. */
-export const LATTICE_LO: readonly number[] = [512, 1536, 2560, 3072, 5120, 5632, 6656];
-export const LATTICE_HI: readonly number[] = [1536, 2560, 3072, 5120, 5632, 6656, 7680];
-
-/** The window numbers (and keys) are made for |w| up to this. */
-export const FAR_BIAS = 1 << 20;
-/** The first number and the first id of the far windows' stops. */
-export const FAR_NUMBER_BASE = 1 << 20;
-export const FAR_ID_BASE = 1 << 28;
+export const LATTICE_LO: readonly number[] = FAR_LO;
+export const LATTICE_HI: readonly number[] = FAR_HI;
 
 /** The registry key of far window `w`. */
 export function farKey(w: number): number {
