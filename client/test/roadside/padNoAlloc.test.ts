@@ -16,8 +16,8 @@ import { stopsFor } from "../../src/sim/roadside/lookup.js";
 import { LOT_KIND_MASK } from "../../src/sim/roadside/tunables.js";
 
 const SOURCE = readFileSync(new URL("../../src/sim/roadside/pad.ts", import.meta.url), "utf8");
-const HOT = ["padSurfaceAtU", "stationSurfaceAtU", "padKnock", "padTouching", "constrainPad", "padsOf", "lowerBound", "touchesThing"];
-const CALLABLE = new Set(["padAtU", "loadPad", "padsOf", "padsSwitch", "lowerBound", "touchesThing", "pushOut", "each", "floor", "abs", "max", "sqrt"]);
+const HOT = ["padSurfaceAtU", "stationSurfaceAtU", "padKnock", "padTouching", "constrainPad", "padsOf", "padsFor", "lowerBound", "touchesThing"];
+const CALLABLE = new Set(["padAtU", "loadPad", "padsOf", "padsFor", "padsSwitch", "padsOfWindow", "windowFor", "lowerBound", "touchesThing", "pushOut", "each", "floor", "abs", "max", "sqrt"]);
 const OFFENDERS: readonly RegExp[] = [/(=|return|\(|,|:|\?)\s*\{/, /(=|return|\(|,|:|\?)\s*\[/, /\bnew\b/, /=>/, /\bfunction\b/, /\.\.\./, /`/, /\.(get|set|has|add|map|filter|slice|concat|push|keys|values|entries|forEach|assign)\(|\b(Map|Set|Object|Array|JSON)\b/];
 
 function bodyOf(name: string): string {

@@ -8,8 +8,9 @@
  */
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { padX } from "../../sim/roadside/frame.js";
-import { heldTable } from "../../sim/roadside/lookup.js";
-import { padsOf, type PadStation } from "../../sim/roadside/pad.js";
+import { heldWindows } from "../../sim/roadside/lookup.js";
+import { padsOfWindow, type PadStation } from "../../sim/roadside/pad.js";
+import { homeWindow, type StopWindow } from "../../sim/roadside/windows.js";
 import { STATE_OPEN_ROUND_THE_CLOCK } from "../../sim/roadside/station.js";
 import { hoursNightCode, CANOPY_LAMP } from "./fixtures.js";
 import { LAMP_REACH, type Lamp } from "./lampLight.js";
@@ -20,9 +21,10 @@ import { CANOPY_LAMP_DROP, LAMP_LENS_HEIGHT } from "./padStation.js";
 const ASK = LAMP_REACH + 60;
 
 /** The lamps of one station: none unless it is open round the clock. */
-export function stationLamps(seed: number, st: PadStation): readonly Lamp[] {
-  const t = heldTable(seed);
-  if (t === null || st.state !== STATE_OPEN_ROUND_THE_CLOCK) return [];
+export function stationLamps(seed: number, st: PadStation, win: StopWindow | null = null): readonly Lamp[] {
+  const w = win ?? homeWindow(seed);
+  if (w === null || st.state !== STATE_OPEN_ROUND_THE_CLOCK) return [];
+  const t = w.table;
   const hash = t.hash[st.stop] as number;
   const out: Lamp[] = [];
   const ground = (x: number, z: number): number => elevationSampleAt(seed, x, z).h;
@@ -38,28 +40,33 @@ export function stationLamps(seed: number, st: PadStation): readonly Lamp[] {
   return out;
 }
 
-const MADE = new Map<number, readonly Lamp[]>();
-let MADE_SEED = NaN;
 const NEAR: Lamp[] = [];
+
+/** The lamps of the stations of a window, by stop: what the window keeps of them (`StopWindow.drawn`), let go with it. */
+function lampsOf(w: StopWindow): Map<number, readonly Lamp[]> {
+  let made = w.drawn as Map<number, readonly Lamp[]> | null;
+  if (made === null) {
+    made = new Map();
+    w.drawn = made;
+  }
+  return made;
+}
 
 /** The lamps of the stations of a world whose z is within reach of `ez`: the module's own list (empty at once for the common eye, far from every station), read before the next call. */
 export function stationLampsNear(seed: number, ez: number): readonly Lamp[] {
   NEAR.length = 0;
-  const t = heldTable(seed);
-  if (t === null) return NEAR;
-  const pads = padsOf(seed);
-  for (const st of pads.stations) {
-    if (st.zc < ez - ASK || st.zc > ez + ASK) continue;
-    if (MADE_SEED !== seed) {
-      MADE.clear();
-      MADE_SEED = seed;
+  for (const w of heldWindows(seed)) {
+    if (ez < w.zLo - ASK || ez >= w.zHi + ASK) continue;
+    for (const st of padsOfWindow(w).stations) {
+      if (st.zc < ez - ASK || st.zc > ez + ASK) continue;
+      const made = lampsOf(w);
+      let lamps = made.get(st.stop);
+      if (lamps === undefined) {
+        lamps = stationLamps(seed, st, w);
+        made.set(st.stop, lamps);
+      }
+      for (const l of lamps) NEAR.push(l);
     }
-    let lamps = MADE.get(st.stop);
-    if (lamps === undefined) {
-      lamps = stationLamps(seed, st);
-      MADE.set(st.stop, lamps);
-    }
-    for (const l of lamps) NEAR.push(l);
   }
   return NEAR;
 }

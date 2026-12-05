@@ -8,22 +8,21 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
-import { heldTable } from "./lookup.js";
+import { ASK, homeWindow, windowFor, type StopWindow } from "./windows.js";
 import { WAY_STRIDE, W_CZ } from "./stair.js";
 import { APRON_ROAD_HALF, BEACH, CROSS_HALF, GAS, LOT_KIND_MASK } from "./tunables.js";
 
 import { MOUTH_MARGIN, MOUTH_POLE_CLEAR, MOUTH_SHIFT_MOST, gasMouths, mouthFor } from "./mouthFor.js";
 export { MOUTH_MARGIN, MOUTH_POLE_CLEAR, MOUTH_SHIFT_MOST, gasMouths, mouthFor };
 
-/** Per seed, the spans as triples (low z, high z, side: +1 land, -1 sea), in the table's order of z. */
-const SPANS = new Map<number, Float64Array>();
-
-/** The spans of the pull-offs of a world, or null where this thread holds no table (nothing is made). Made once for the table held. */
-export function mouthSpans(seed: number): Float64Array | null {
-  const t = heldTable(seed);
-  if (t === null) return null;
-  let s = SPANS.get(seed);
-  if (s === undefined) {
+/**
+ * The spans of a window's pull-offs, as triples (low z, high z, side: +1 land, -1 sea), in the table's order of z: made once for the window and held by it.
+ */
+export function mouthSpansOfWindow(w: StopWindow): Float64Array {
+  let s = w.spans;
+  if (s === null) {
+    const seed = w.seed;
+    const t = w.table;
     const list: number[] = [];
     for (let i = 0; i < t.n; i++) {
       if (((LOT_KIND_MASK >> (t.kind[i] as number)) & 1) === 0) continue;
@@ -37,14 +36,32 @@ export function mouthSpans(seed: number): Float64Array | null {
       }
     }
     s = Float64Array.from(list);
-    SPANS.set(seed, s);
+    w.spans = s;
   }
   return s;
 }
 
-/** 1 where this thread holds the world's table, 0 where it does not: what a cached slot of furniture was laid under. */
+/** The spans of the pull-offs of the window of `seed` that holds `z`, or null where this thread holds none (nothing is made). Made once for the window held. */
+export function mouthSpansAt(seed: number, z: number): Float64Array | null {
+  ASK[0] = z;
+  const w = windowFor(seed);
+  return w === null ? null : mouthSpansOfWindow(w);
+}
+
+/** The spans of the pull-offs of a world's home window, or null where this thread holds no table (nothing is made). */
+export function mouthSpans(seed: number): Float64Array | null {
+  const w = homeWindow(seed);
+  return w === null ? null : mouthSpansOfWindow(w);
+}
+
+/** 1 where this thread holds the world's home table, 0 where it does not: what a cached slot of furniture was laid under. */
 export function stopsEpoch(seed: number): number {
-  return heldTable(seed) === null ? 0 : 1;
+  return homeWindow(seed) === null ? 0 : 1;
+}
+
+/** 1 where this thread holds the window that holds the z in `ASK[0]` (the caller writes it first: a fraction is not handed to a call), 0 where it does not: what a cached slot of furniture was laid under, the slot's own window. Makes nothing. */
+export function stopsEpochAsked(seed: number): number {
+  return windowFor(seed) === null ? 0 : 1;
 }
 
 /** Whether z, on the side (+1 land, -1 sea), lies in a span (the span's edges inclusive). */

@@ -24,13 +24,13 @@ import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { whileReadingWithoutStops } from "./reading.js";
 import { mouthFor } from "./mouthFor.js";
 import { WAY_NONE, WAY_STRIDE, planWay, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FY, W_FZ, W_HX, W_HY, W_HZ, W_LEN, W_UX, W_UZ, type WayPlan } from "./stair.js";
-import { draftAt, SLOTS, V_BEACH, V_GAS_LARGE, V_GAS_SMALL, V_PULL, type Drafts } from "./walk.js";
+import { draftAt, V_BEACH, V_GAS_LARGE, V_GAS_SMALL, V_PULL, type Drafts } from "./walk.js";
 import {
   BAY_DEPTH, BAY_LENGTH, BEACH, BENCH_DEPTH, BENCH_LENGTH, GAS, GAS_MOUTHS_LARGE, GAS_MOUTHS_SMALL, LOT_DEPTH, LOT_LENGTH, MAX_CUT, NEAR_LAND, NEAR_SEA, BEACH_GAP, GAS_GAP, PACE_FLOOR, PACE_MAX, PACE_MIN, PACE_PICK, PULLOFF, SALT_STOP, SEA_STOPS,
   SLOT_FIRST, SLOT_LAST, STATION, TIERS, TIER_CUT,
 } from "./tunables.js";
 
-/** The slots the index covers: one before the first and one after the last, so that a pad's reach into the next slot is found. */
+/** The slots the home table's index covers: one before the first and one after the last, so that a pad's reach into the next slot is found. (Any table's own are `firstSlot - 1` and `slotCount + 2`.) */
 export const INDEX_FIRST = SLOT_FIRST - 1;
 export const INDEX_COUNT = SLOT_LAST - SLOT_FIRST + 3;
 
@@ -38,6 +38,9 @@ export const INDEX_COUNT = SLOT_LAST - SLOT_FIRST + 3;
 export type StopTable = {
   readonly seed: number;
   readonly n: number;
+  /** The first slot the table was made over and how many (the home table's are `SLOT_FIRST` and `SLOTS`): its `index` has `slotCount + 2` entries from slot `firstSlot - 1`. Not part of the digest. */
+  readonly firstSlot: number;
+  readonly slotCount: number;
   readonly kind: Uint8Array;
   readonly kinds: Uint8Array;
   readonly slot: Int32Array;
@@ -107,10 +110,12 @@ export type Candidates = {
 export type StopStats = { readonly held: number; readonly capable: readonly [number, number, number] };
 
 /** A table of `n` empty records, with an empty index. */
-function allocate(seed: number, n: number, cx: Float64Array, cxFirst: number): StopTable {
+function allocate(seed: number, n: number, cx: Float64Array, cxFirst: number, firstSlot: number = SLOT_FIRST, slotCount: number = SLOT_LAST - SLOT_FIRST + 1): StopTable {
   return {
     seed,
     n,
+    firstSlot,
+    slotCount,
     kind: new Uint8Array(n),
     kinds: new Uint8Array(n),
     slot: new Int32Array(n),
@@ -137,7 +142,7 @@ function allocate(seed: number, n: number, cx: Float64Array, cxFirst: number): S
     trTo: new Float64Array(0),
     trTop: new Float64Array(0),
     trUnder: new Float64Array(0),
-    index: new Int32Array(INDEX_COUNT).fill(-1),
+    index: new Int32Array(slotCount + 2).fill(-1),
     cx,
     cxFirst,
   };
@@ -172,7 +177,7 @@ function candidatesOf(d: Drafts, maxCut: number, sides: number): { cands: Candid
   const list: C[] = [];
   let held = 0;
   const capable: [number, number, number] = [0, 0, 0];
-  for (let si = 0; si < SLOTS; si++) {
+  for (let si = 0; si < d.slotCount; si++) {
     if (d.blocked[si] === 1) continue;
     const found: C[] = [];
     let mask = 0;
@@ -183,7 +188,7 @@ function candidatesOf(d: Drafts, maxCut: number, sides: number): { cands: Candid
           if ((TIER_CUT[tier] as number) > maxCut) break;
           const at = draftAt(si, side, variant, tier);
           if (Number.isNaN(d.z[at] as number)) continue;
-          if (best === null || tier < best.tier) best = { slot: SLOT_FIRST + si, variant, side, tier, at, mask: 0 };
+          if (best === null || tier < best.tier) best = { slot: d.slotFirst + si, variant, side, tier, at, mask: 0 };
           break;
         }
       }
@@ -369,7 +374,7 @@ export function buildStops(d: Drafts, options: StopOptions = {}): { table: StopT
   for (const i of north) picks.push(i);
 
   const n = picks.length;
-  let table = allocate(d.seed, n, d.cx.slice(), d.cxFirst);
+  let table = allocate(d.seed, n, d.cx.slice(), d.cxFirst, d.slotFirst, d.slotCount);
   const index = table.index;
   const plans: (WayPlan | null)[] = [];
   for (let i = 0; i < n; i++) {
@@ -399,7 +404,7 @@ export function buildStops(d: Drafts, options: StopOptions = {}): { table: StopT
     table.terraced[i] = d.terraced[at] as number;
     table.hash[i] = cands.hash[p] as number;
     table.way[i] = d.way[at] as number;
-    index[(cands.slot[p] as number) - INDEX_FIRST] = i;
+    index[(cands.slot[p] as number) - (d.slotFirst - 1)] = i;
     plans.push(null);
   }
   table = withWays(table, plans);

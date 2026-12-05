@@ -70,6 +70,9 @@ export type Drafts = {
   /** The highway's centre line's x at the stations from `cxFirst` (an index: z = cxFirst * STATION) on, `cx.length` of them. */
   readonly cx: Float64Array;
   readonly cxFirst: number;
+  /** The first slot walked and how many (`SLOT_FIRST` and `SLOTS` for the home walk): per-slot arrays are indexed from `slotFirst`. */
+  readonly slotFirst: number;
+  readonly slotCount: number;
 };
 
 /** The index of a draft. */
@@ -77,16 +80,12 @@ export function draftAt(slotIndex: number, side: number, variant: number, tier: 
   return ((slotIndex * SIDES + side) * VARIANTS + variant) * TIERS + tier;
 }
 
-/** The z range of the stations read: the first and last station index. */
-const K_FIRST = Math.floor((SLOT_FIRST * SLOT - 30) / STATION);
-const K_LAST = Math.floor(((SLOT_LAST + 1) * SLOT - 1 + 30) / STATION);
-const STATIONS = K_LAST - K_FIRST + 1;
 /** The offsets read, seaward first: offset j is `-SEA_REACH + j * OFFSET_STEP`, and `J0` is the centre line's. */
 const J0 = SEA_REACH / OFFSET_STEP;
 const OFFSETS = (SEA_REACH + LAND_REACH) / OFFSET_STEP + 1;
 
 /** The intervals of z the walk keeps clear of, as pairs: the town's reach, the cove, every bridge and its margin; and where the pacing's two walks start (the town's band: the reach or the cove's clearance, the further out). */
-function clearOf(seed: number): { clear: Float64Array; north: number; south: number } {
+function clearOf(seed: number, firstSlot: number, lastSlot: number): { clear: Float64Array; north: number; south: number } {
   const out: number[] = [];
   const reach = townReachOf(planFor(seed));
   let north = COVE_Z + COVE_CLEAR;
@@ -97,7 +96,7 @@ function clearOf(seed: number): { clear: Float64Array; north: number; south: num
     if (COVE_Z + reach.z0 < south) south = COVE_Z + reach.z0;
   }
   out.push(COVE_Z - COVE_CLEAR, COVE_Z + COVE_CLEAR);
-  const spans = spansWithin(seed, SLOT_FIRST * SLOT - 400, (SLOT_LAST + 1) * SLOT + 400);
+  const spans = spansWithin(seed, firstSlot * SLOT - 400, (lastSlot + 1) * SLOT + 400);
   for (const b of spans) out.push(b.zA - BRIDGE_CLEAR, b.zB + BRIDGE_CLEAR);
   return { clear: Float64Array.from(out), north, south };
 }
@@ -127,18 +126,32 @@ function p90Of(a: Float64Array, n: number): number {
 const FP_LENGTH: readonly number[] = [BAY_LENGTH, BENCH_LENGTH, BENCH_LENGTH, LOT_LENGTH];
 const FP_DEPTH: readonly number[] = [BAY_DEPTH, BENCH_DEPTH, BENCH_DEPTH, LOT_DEPTH];
 
-/** The walk of a world: its drafts. Reads the ground without stops (`reading.ts`). */
+/** The walk of a world: its drafts, over the home slots `SLOT_FIRST` to `SLOT_LAST`. Reads the ground without stops (`reading.ts`). */
 export function walkWorld(seed: number): Drafts {
-  return whileReadingWithoutStops(() => walk(seed));
+  return whileReadingWithoutStops(() => walk(seed, SLOT_FIRST, SLOTS));
 }
 
-function walk(seed: number): Drafts {
-  const band = clearOf(seed);
+/**
+ * The walk over any run of slots, `count` of them from slot `first`: the same method and the same arithmetic as the home walk, which is this with the home slots. A slot's drafts depend on its own stations (30 m
+ * past each end of the slot), the clear bands and the face rule's survey, so the drafts of a slot are those of the whole walk's, except for a beach access's way down within about 120 m of the range's ends,
+ * where the way's planner reads the centre line past the strip (`test/roadside/walkRange.test.ts` pins both).
+ */
+export function walkSlots(seed: number, first: number, count: number): Drafts {
+  return whileReadingWithoutStops(() => walk(seed, first, count));
+}
+
+function walk(seed: number, first: number, count: number): Drafts {
+  const last = first + count - 1;
+  /** The z range of the stations read: the first and last station index. */
+  const K_FIRST = Math.floor((first * SLOT - 30) / STATION);
+  const K_LAST = Math.floor(((last + 1) * SLOT - 1 + 30) / STATION);
+  const STATIONS = K_LAST - K_FIRST + 1;
+  const band = clearOf(seed, first, last);
   const clear = band.clear;
-  const blocked = new Uint8Array(SLOTS);
+  const blocked = new Uint8Array(count);
   const need = new Uint8Array(STATIONS);
-  for (let si = 0; si < SLOTS; si++) {
-    const lo = (SLOT_FIRST + si) * SLOT;
+  for (let si = 0; si < count; si++) {
+    const lo = (first + si) * SLOT;
     if (meets(clear, lo, lo + SLOT)) {
       blocked[si] = 1;
       continue;
@@ -186,14 +199,14 @@ function walk(seed: number): Drafts {
     down[k] = s === Infinity ? 0 : (s > BEACH_FROM ? ((H[k * OFFSETS + J0 - BEACH_FROM / OFFSET_STEP] as number) - (H[k * OFFSETS + J0 - s / OFFSET_STEP] as number)) / (s - BEACH_FROM) : 0);
   }
 
-  const n = SLOTS * SIDES * VARIANTS * TIERS;
+  const n = count * SIDES * VARIANTS * TIERS;
   const out: Drafts = {
     seed,
     blocked,
-    hRoad: new Float64Array(SLOTS),
-    gradeMax: new Float64Array(SLOTS),
-    shoreMin: new Float64Array(SLOTS),
-    pathMean: new Float64Array(SLOTS),
+    hRoad: new Float64Array(count),
+    gradeMax: new Float64Array(count),
+    shoreMin: new Float64Array(count),
+    pathMean: new Float64Array(count),
     z: new Float64Array(n).fill(NaN),
     cut: new Float64Array(n),
     p90: new Float64Array(n),
@@ -207,6 +220,8 @@ function walk(seed: number): Drafts {
     startSouth: band.south,
     cx: cx.slice(),
     cxFirst: K_FIRST,
+    slotFirst: first,
+    slotCount: count,
   };
 
   /** What the way down's planner reads: the ground and the centre line, as the table keeps it. */
@@ -336,9 +351,9 @@ function walk(seed: number): Drafts {
     return worst;
   }
 
-  for (let si = 0; si < SLOTS; si++) {
+  for (let si = 0; si < count; si++) {
     if (blocked[si] === 1) continue;
-    const s = SLOT_FIRST + si;
+    const s = first + si;
     const lo = s * SLOT;
     // The slot's own stations: the grade line, the beach and the way down.
     const kA = -Math.floor(-(lo / STATION)) - K_FIRST;

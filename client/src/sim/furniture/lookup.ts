@@ -14,8 +14,9 @@ import type { Car } from "../car/types.js";
 import { FURNITURE_PANEL, FURNITURE_POST_OFF, FURNITURE_RAIL_DEPTH, FURNITURE_SLOT_STATIONS, FURNITURE_STATION } from "../town/furnitureTuning.js";
 import { KNOCK_LOSS, KNOCK_RADIUS, type Knockable } from "../town/knockables.js";
 import { pushOut, STRIDE, type TownSolids } from "../town/solid.js";
-import { stopsEpoch } from "../roadside/mouth.js";
-import { CURVE_SIGN, GRADE_SIGN, NOTHING, ON_RAIL, P0, SEA, SLOT_PANELS, SlotTable, buildSlot, reachOf, terminalHigh, terminalLow } from "./slots.js";
+import { stopsEpochAsked } from "../roadside/mouth.js";
+import { ASK } from "../roadside/windows.js";
+import { CURVE_SIGN, GRADE_SIGN, NOTHING, ON_RAIL, P0, SEA, SLOT_LENGTH, SLOT_PANELS, SlotTable, buildSlot, reachOf, terminalHigh, terminalLow } from "./slots.js";
 
 const floor = Math.floor;
 const abs = Math.abs;
@@ -41,7 +42,9 @@ const POOL: SlotTable[] = [new SlotTable(), new SlotTable(), new SlotTable(), ne
 /** The table of slot `slot` of a seed's world, from the pool (built when the pool holds another): shared, read at once and not kept. */
 export function poolTable(seed: number, slot: number): SlotTable {
   const t = POOL[slot & 7] as SlotTable;
-  if (t.seed !== seed || t.slot !== slot || t.epoch !== stopsEpoch(seed)) buildSlot(seed, slot, t);
+  // Under the window that holds the slot's middle (`roadside/windows.ts`): a slot laid before that window was held is laid again once it is.
+  ASK[0] = slot * SLOT_LENGTH + SLOT_LENGTH / 2;
+  if (t.seed !== seed || t.slot !== slot || t.epoch !== stopsEpochAsked(seed)) buildSlot(seed, slot, t);
   return t;
 }
 

@@ -22,8 +22,9 @@ import { pushOut, STRIDE, type TownSolids } from "../town/solid.js";
 import { reachOf } from "../furniture/slots.js";
 import { mouthFor } from "./mouth.js";
 import { layoutStation, type StationBox, type StationLayout } from "./station.js";
-import { railBoxes } from "./wayStops.js";
-import { PAD_U_HI, PAD_U_LO, PAD_HALF, PAD_Z, PAD_KIND, PAD_SIDE, heldTable, loadPad, padAtU } from "./lookup.js";
+import { railBoxes, railBoxesOf, waysOfWindow } from "./wayStops.js";
+import { PAD_U_HI, PAD_U_LO, PAD_HALF, PAD_Z, PAD_KIND, PAD_SIDE, loadPad, padAtU } from "./lookup.js";
+import { ASK, homeWindow, stopNumber, windowFor, type StopWindow } from "./windows.js";
 import type { StopTable } from "./stops.js";
 import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, CURB_HALF, GAS, LAMP_HALF, LOT_INSET, LOT_KIND_MASK, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_U, SIGN_AHEAD, SIGN_POST_HALF, SIGN_U, STATION } from "./tunables.js";
 
@@ -138,7 +139,7 @@ function stationWalls(t: StopTable, b: StationBox, walls: Wall[]): void {
  * What a gas station is to the car: the walls (the store, each island, the pole sign's post, the lamp posts, the curb's runs), the things it knocks down (two cans, the signs ahead), and its mouths and signs, into the
  * pads' lists. A gas station is a record of the table (`station.ts`): nothing here is made from anything else.
  */
-function stationThings(seed: number, t: StopTable, i: number, p: Pads, reach: Float64Array, kn: Knock[], walls: Wall[]): void {
+function stationThings(seed: number, t: StopTable, i: number, p: Pads, reach: Float64Array, kn: Knock[], walls: Wall[], base: number): void {
   const st = layoutStation(seed, t, i);
   p.mouth[i] = st.mouths[0] as number;
   if (st.mouths.length > 1) p.mouth2[i] = st.mouths[1] as number;
@@ -147,7 +148,7 @@ function stationThings(seed: number, t: StopTable, i: number, p: Pads, reach: Fl
   if (st.sign !== null) stationWalls(t, { u: st.sign.u, z: st.sign.z, hz: SIGN_POST_HALF, hu: SIGN_POST_HALF }, walls);
   for (const post of st.posts) stationWalls(t, { u: post.u, z: post.z, hz: LAMP_HALF, hu: LAMP_HALF }, walls);
   for (const run of st.curb) stationWalls(t, { u: run.u, z: (run.z0 + run.z1) / 2, hz: (run.z1 - run.z0) / 2, hu: CURB_HALF }, walls);
-  const idBase = PAD_ID_BASE + 16 * i;
+  const idBase = PAD_ID_BASE + 16 * (base + i);
   for (let k = 0; k < st.cans.length; k++) {
     const c = st.cans[k] as { u: number; z: number };
     kn.push({ id: idBase + CODE_CAN + k, kind: 1, x: padX(t, c.u, c.z), z: c.z, ux: 1, uz: 0, hu: KNOCK_RADIUS["trash can"], hv: KNOCK_RADIUS["trash can"] });
@@ -165,8 +166,8 @@ function stationThings(seed: number, t: StopTable, i: number, p: Pads, reach: Fl
   p.stations.push({ ...st, signs });
 }
 
-/** The layout of the world's pull-offs from a table held by this thread. */
-export function layoutPads(seed: number, t: StopTable): Pads {
+/** The layout of a window's stops from its table held by this thread (a table with no window, the home one: numbered from 0). Every id is `PAD_ID_BASE` and 16 for each stop's number in the world (`windows.ts`, `stopNumber`). */
+export function layoutPads(seed: number, t: StopTable, w: StopWindow | null = null): Pads {
   const p = new Pads();
   p.seed = seed;
   p.n = t.n;
@@ -175,10 +176,11 @@ export function layoutPads(seed: number, t: StopTable): Pads {
   const reach = reachOf(seed);
   const kn: Knock[] = [];
   const walls: Wall[] = [];
+  const base = w === null ? 0 : w.firstNumber;
   for (let i = 0; i < t.n; i++) {
     const kind = t.kind[i] as number;
     if (kind === GAS && (t.side[i] as number) > 0) {
-      stationThings(seed, t, i, p, reach, kn, walls);
+      stationThings(seed, t, i, p, reach, kn, walls, base);
       continue;
     }
     if (((LOT_KIND_MASK >> kind) & 1) === 0 || (t.side[i] as number) < 0) continue;
@@ -204,7 +206,7 @@ export function layoutPads(seed: number, t: StopTable): Pads {
         walls.push({ x: (xa + xb) / 2, z: (za + zb) / 2, ux: (xb - xa) / len, uz: (zb - za) / len, hu: len / 2 + 0.05, hv: RAIL_HALF_DEPTH });
       }
     }
-    const idBase = PAD_ID_BASE + 16 * i;
+    const idBase = PAD_ID_BASE + 16 * (base + i);
     const bz = zc + BENCH_DZ;
     const nz = zc + BIN_DZ;
     const tangentB = tangentOf(t, bz);
@@ -244,7 +246,7 @@ export function layoutPads(seed: number, t: StopTable): Pads {
     });
   }
   // The handrails of the beach stairs: walls to the car.
-  for (const b of railBoxes(seed)) walls.push({ x: b.cx, z: b.cz, ux: b.ux, uz: b.uz, hu: b.hu, hv: b.hv });
+  for (const b of w === null ? railBoxes(seed) : railBoxesOf(waysOfWindow(w))) walls.push({ x: b.cx, z: b.cz, ux: b.ux, uz: b.uz, hu: b.hu, hv: b.hv });
   kn.sort((a, b) => a.z - b.z || a.id - b.id);
   walls.sort((a, b) => a.z - b.z);
   p.kn = kn.length;
@@ -266,11 +268,10 @@ export function layoutPads(seed: number, t: StopTable): Pads {
   return p;
 }
 
-const MADE = new Map<number, Pads>();
-/** The layout asked about now. */
+/** The home window's layout, kept for `padsOf`. */
 let NOW: Pads = EMPTY;
 
-/** The layout of a world's pull-offs, made once from the table this thread holds: an empty one, and nothing made, where it does not hold it. For what asks once (the drawing, a test). */
+/** The layout of the world's home window's stops, made once from the table this thread holds: an empty one, and nothing made, where it holds none. For what asks once (the drawing, a test, `installStops`). */
 export function padsOf(seed: number): Pads {
   if (NOW.seed === seed) return NOW;
   return padsSwitch(seed);
@@ -278,15 +279,31 @@ export function padsOf(seed: number): Pads {
 
 /** Out of line: the slow road of `padsOf`. */
 function padsSwitch(seed: number): Pads {
-  let p = MADE.get(seed);
-  if (p === undefined) {
-    const t = heldTable(seed);
-    if (t === null) return EMPTY;
-    p = layoutPads(seed, t);
-    MADE.set(seed, p);
+  const w = homeWindow(seed);
+  if (w === null) return EMPTY;
+  NOW = padsOfWindow(w);
+  return NOW;
+}
+
+/** The pads of a window, made once from its table (the window holds them, and lets them go with itself). */
+export function padsOfWindow(w: StopWindow): Pads {
+  let p = w.pads;
+  if (p === null) {
+    p = layoutPads(w.seed, w.table, w);
+    w.pads = p;
   }
-  NOW = p;
   return p;
+}
+
+/**
+ * The layout of the window of `seed` that holds the z in `ASK[0]`: what a car's step asks (the caller writes its z there first: a fraction is not handed to a call). An empty one, and nothing made but the
+ * window's own layout once, where this thread holds none.
+ */
+export function padsFor(seed: number): Pads {
+  const w = windowFor(seed);
+  if (w === null) return EMPTY;
+  const p = w.pads;
+  return p === null ? padsOfWindow(w) : p;
 }
 
 const PAD = new Float64Array(11);
@@ -304,7 +321,8 @@ export function padSurfaceAtU(seed: number, u: number, z: number): boolean {
   const dz = z - (PAD[PAD_Z] as number);
   if (u >= lotLo && u <= (PAD[PAD_U_HI] as number) - LOT_INSET && abs(dz) <= (PAD[PAD_HALF] as number) - LOT_INSET) return true;
   if (u < APRON_ROAD_U || u > lotLo) return false;
-  const mouth = padsOf(seed).mouth[i] as number;
+  ASK[0] = z;
+  const mouth = padsFor(seed).mouth[i] as number;
   const half = APRON_ROAD_HALF + ((APRON_LOT_HALF - APRON_ROAD_HALF) * (u - APRON_ROAD_U)) / (lotLo - APRON_ROAD_U);
   return abs(z - mouth) <= half;
 }
@@ -322,7 +340,8 @@ export function stationSurfaceAtU(seed: number, u: number, z: number): boolean {
   const dz = z - (PAD[PAD_Z] as number);
   if (u >= lotLo && u <= (PAD[PAD_U_HI] as number) - LOT_INSET && abs(dz) <= (PAD[PAD_HALF] as number) - LOT_INSET) return true;
   if (u < APRON_ROAD_U || u > lotLo) return false;
-  const p = padsOf(seed);
+  ASK[0] = z;
+  const p = padsFor(seed);
   const half = APRON_ROAD_HALF + ((APRON_LOT_HALF - APRON_ROAD_HALF) * (u - APRON_ROAD_U)) / (lotLo - APRON_ROAD_U);
   return abs(z - (p.mouth[i] as number)) <= half || abs(z - (p.mouth2[i] as number)) <= half;
 }
@@ -384,7 +403,8 @@ function touchesThing(p: Pads, k: number): boolean {
  */
 export function padKnock(seed: number, car: Car, fromX: number, fromZ: number, fromHx: number, fromHz: number): number {
   if (car.speed * car.speed + car.slip * car.slip < KNOCK_FROM * KNOCK_FROM) return 0;
-  const p = padsOf(seed);
+  ASK[0] = car.z;
+  const p = padsFor(seed);
   if (p.kn === 0) return 0;
   let hits = 0;
   LB[0] = car.z - REACH_Z;
@@ -415,7 +435,8 @@ const SCRATCH = { id: 0, kind: "bench", x: 0, z: 0, r: 0, box: false, ux: 1, uz:
 
 /** Calls `each` with every thing on the pull-offs that touches a car's body at (x, z) heading (hx, hz), through one record (`knock.ts`'s `touching` for the town's). */
 export function padTouching(seed: number, x: number, z: number, hx: number, hz: number, each: (k: Knockable) => void): void {
-  const p = padsOf(seed);
+  ASK[0] = z;
+  const p = padsFor(seed);
   if (p.kn === 0) return;
   LB[0] = z - REACH_Z;
   const start = lowerBound(p.kZ, p.kn);
@@ -453,7 +474,8 @@ type Point = { x: number; y: number; z: number };
  * Answers whether it moved the hull. Makes nothing.
  */
 export function constrainPad(seed: number, pos: Point, vel: Point, radius: number): boolean {
-  const p = padsOf(seed);
+  ASK[0] = pos.z;
+  const p = padsFor(seed);
   if (p.wn === 0) return false;
   let moved = false;
   const reach = radius + 6;

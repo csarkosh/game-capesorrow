@@ -22,7 +22,8 @@ import {
   FURNITURE_RAIL_FRONT, FURNITURE_SLOT_STATIONS, FURNITURE_STATION,
 } from "../town/furnitureTuning.js";
 import { planFor } from "../town/planFor.js";
-import { inMouth, meetsMouth, mouthSpans, stopsEpoch } from "../roadside/mouth.js";
+import { inMouth, meetsMouth, mouthSpansAt, stopsEpochAsked } from "../roadside/mouth.js";
+import { ASK } from "../roadside/windows.js";
 import { regs, type R3 } from "../town/regs.js";
 
 const floor = Math.floor;
@@ -153,9 +154,10 @@ function signOf(v: number): number {
 export function buildSlot(seed: number, slot: number, t: SlotTable): void {
   t.seed = seed;
   t.slot = slot;
-  t.epoch = stopsEpoch(seed);
-  // A pull-off's mouth on its side of the road (`roadside/mouth.ts`): nothing stands there, no run of rail crosses it. Null where the thread holds no table.
-  const mouths = mouthSpans(seed);
+  // The window that holds the slot's middle (`roadside/windows.ts`) is the slot's: its pull-offs' mouths, on their side of the road, are where nothing stands and no run of rail crosses (`roadside/mouth.ts`). Null where the thread holds none.
+  ASK[0] = slot * SLOT_LENGTH + SLOT_LENGTH / 2;
+  t.epoch = stopsEpochAsked(seed);
+  const mouths = mouthSpansAt(seed, slot * SLOT_LENGTH + SLOT_LENGTH / 2);
   reachOf(seed);
   const j0 = slot * SLOT_PANELS;
   const zOf = (g: number): number => (j0 + g) * FURNITURE_PANEL;
