@@ -21,6 +21,7 @@ import { KNOCK_BOX, KNOCK_LOSS, KNOCK_RADIUS, type Knockable } from "../town/kno
 import { pushOut, STRIDE, type TownSolids } from "../town/solid.js";
 import { reachOf } from "../furniture/slots.js";
 import { mouthFor } from "./mouth.js";
+import { railBoxes } from "./wayStops.js";
 import { PAD_U_HI, PAD_U_LO, PAD_HALF, PAD_Z, PAD_KIND, PAD_SIDE, heldTable, loadPad, padAtU } from "./lookup.js";
 import type { StopTable } from "./stops.js";
 import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, LOT_INSET, LOT_KIND_MASK, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_U, SIGN_AHEAD, SIGN_U, STATION } from "./tunables.js";
@@ -102,24 +103,8 @@ export class Pads {
 
 const EMPTY = new Pads();
 
-/** The centre line's x at z as the table keeps it: straight between its stations. */
-export function centreOf(t: StopTable, z: number): number {
-  const f = z / STATION - t.cxFirst;
-  const k = floor(f);
-  return (t.cx[k] as number) + ((t.cx[k + 1] as number) - (t.cx[k] as number)) * (f - k);
-}
-
-/** The world x of a place `u` from the centre line at z. */
-export function padX(t: StopTable, u: number, z: number): number {
-  return centreOf(t, z) + u;
-}
-
-/** The unit vector along the road at z (x, z), from the table's line a station each side. */
-export function tangentOf(t: StopTable, z: number): readonly [number, number] {
-  const dx = centreOf(t, z + STATION / 2) - centreOf(t, z - STATION / 2);
-  const len = sqrt(dx * dx + STATION * STATION);
-  return [dx / len, STATION / len];
-}
+import { centreOf, padX, tangentOf } from "./frame.js";
+export { centreOf, padX, tangentOf };
 
 /** The layout of the world's pull-offs from a table held by this thread. */
 export function layoutPads(seed: number, t: StopTable): Pads {
@@ -194,6 +179,8 @@ export function layoutPads(seed: number, t: StopTable): Pads {
       signs,
     });
   }
+  // The handrails of the beach stairs: walls to the car.
+  for (const b of railBoxes(seed)) walls.push({ x: b.cx, z: b.cz, ux: b.ux, uz: b.uz, hu: b.hu, hv: b.hv });
   kn.sort((a, b) => a.z - b.z || a.id - b.id);
   walls.sort((a, b) => a.z - b.z);
   p.kn = kn.length;

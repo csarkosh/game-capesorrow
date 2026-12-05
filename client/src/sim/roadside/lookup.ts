@@ -17,8 +17,9 @@
  */
 import { roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { INDEX_COUNT, INDEX_FIRST, buildStops, emptyStops, type StopTable } from "./stops.js";
+import { WAY_STRIDE, W_CX, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HZ } from "./stair.js";
 import { walkWorld } from "./walk.js";
-import { REACH, SLOT, STATION } from "./tunables.js";
+import { CROSS_HALF, REACH, SLOT, STATION, WAY_MASK_REACH } from "./tunables.js";
 
 /** The farthest the centre line stands from the engine's own between stations, metres: set by the test that measures it, here as the bound the frame is promised within. */
 export const ROADSIDE_FRAME_ERROR = 0.1;
@@ -33,6 +34,13 @@ type Ready = {
   readonly uHi: Float64Array;
   /** Per slot of the index: 1 where some stop's reach meets the slot. */
   readonly touch: Uint8Array;
+  /**
+   * Per stop, a beach access's way down as the feature mask reads it: the box it lies in grown by `WAY_MASK_REACH` (NaN where the stop has none), the polyline of its line (the crossing's landward end, the head, the foot) as three points,
+   * and per slot 1 where any such box meets it.
+   */
+  readonly wayBox: Float64Array;
+  readonly wayLine: Float64Array;
+  readonly wayTouch: Uint8Array;
   /** Per stop, `GRADE_NODES` nodes 4 m apart from `z - GRADE_SPAN / 2`: the highway's grade line's height and its slope along z, read from the engine once (`loadGrade` interpolates them; a sample asks the engine nothing). */
   readonly grade: Float64Array;
 };
@@ -76,7 +84,29 @@ function ready(table: StopTable): Ready {
       grade[(i * GRADE_NODES + k) * 2 + 1] = g.dz;
     }
   }
-  return { table, zLo, zHi, uLo, uHi, touch, grade };
+  // The beach accesses' ways: where nothing is to grow.
+  const wayBox = new Float64Array(n * 4).fill(NaN);
+  const wayLine = new Float64Array(n * 6).fill(NaN);
+  const wayTouch = new Uint8Array(INDEX_COUNT);
+  for (let i = 0; i < n; i++) {
+    if ((table.wayForm[i] as number) === 0) continue;
+    const o = i * WAY_STRIDE;
+    const ax = (table.wayAt[o + W_CX] as number) - (table.wayAt[o + W_DX] as number) * CROSS_HALF;
+    const az = (table.wayAt[o + W_CZ] as number) - (table.wayAt[o + W_DZ] as number) * CROSS_HALF;
+    const hx = table.wayAt[o + W_HX] as number;
+    const hz = table.wayAt[o + W_HZ] as number;
+    const fx = table.wayAt[o + W_FX] as number;
+    const fz = table.wayAt[o + W_FZ] as number;
+    wayLine.set([ax, az, hx, hz, fx, fz], i * 6);
+    wayBox[i * 4] = Math.min(ax, hx, fx) - WAY_MASK_REACH;
+    wayBox[i * 4 + 1] = Math.max(ax, hx, fx) + WAY_MASK_REACH;
+    wayBox[i * 4 + 2] = Math.min(az, hz, fz) - WAY_MASK_REACH;
+    wayBox[i * 4 + 3] = Math.max(az, hz, fz) + WAY_MASK_REACH;
+    const a = Math.floor((wayBox[i * 4 + 2] as number) / SLOT) - INDEX_FIRST;
+    const b = Math.floor((wayBox[i * 4 + 3] as number) / SLOT) - INDEX_FIRST;
+    for (let s = a < 0 ? 0 : a; s <= b && s < INDEX_COUNT; s++) wayTouch[s] = 1;
+  }
+  return { table, zLo, zHi, uLo, uHi, touch, grade, wayBox, wayLine, wayTouch };
 }
 
 // The table asked about now, and its seed.
@@ -92,6 +122,9 @@ let INDEX: Int32Array = new Int32Array(INDEX_COUNT).fill(-1);
 let CX: Float64Array = new Float64Array(0);
 let CX0 = 0;
 let GRADE: Float64Array = new Float64Array(0);
+let WAY_BOX: Float64Array = new Float64Array(0);
+let WAY_LINE: Float64Array = new Float64Array(0);
+let WAY_TOUCH: Uint8Array = new Uint8Array(INDEX_COUNT);
 
 /** Makes `ready` the table asked about. */
 function select(seed: number, r: Ready): void {
@@ -105,6 +138,9 @@ function select(seed: number, r: Ready): void {
   CX = r.table.cx;
   CX0 = r.table.cxFirst;
   GRADE = r.grade;
+  WAY_BOX = r.wayBox;
+  WAY_LINE = r.wayLine;
+  WAY_TOUCH = r.wayTouch;
   SEED[0] = seed;
 }
 
@@ -326,4 +362,41 @@ export function stopCut(i: number): number {
 }
 export function stopHeight(i: number): number {
   return TABLE.h0[i] as number;
+}
+
+/** The squared distance from (px, pz) to the segment (ax, az)-(bx, bz): numbers only. */
+function segmentDistanceSquared(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const ex = bx - ax;
+  const ez = bz - az;
+  const l2 = ex * ex + ez * ez;
+  let t = l2 === 0 ? 0 : ((px - ax) * ex + (pz - az) * ez) / l2;
+  if (t < 0) t = 0;
+  if (t > 1) t = 1;
+  const dx = px - (ax + ex * t);
+  const dz = pz - (az + ez * t);
+  return dx * dx + dz * dz;
+}
+
+/**
+ * How far (x, z) is from a beach access's way down (the line from the crossing's landward end through the head to the foot), metres, or `Infinity` where none is within `WAY_MASK_REACH` of it: what the feature mask keeps
+ * trees and rocks off by. For a feature mask, a sample or a frame: where this thread holds no table, `Infinity` and nothing is made (`adopt`).
+ */
+export function wayDistanceAt(seed: number, x: number, z: number): number {
+  if (seed !== SEED[0] && !adopt(seed)) return Infinity;
+  const s = Math.floor(z / SLOT) - INDEX_FIRST;
+  if (s < 0 || s >= INDEX_COUNT || WAY_TOUCH[s] === 0) return Infinity;
+  let best = Infinity;
+  for (let c = s - 1; c <= s + 1; c++) {
+    if (c < 0 || c >= INDEX_COUNT) continue;
+    const i = INDEX[c] as number;
+    if (i < 0) continue;
+    const b = i * 4;
+    if (!(x >= (WAY_BOX[b] as number) && x <= (WAY_BOX[b + 1] as number) && z >= (WAY_BOX[b + 2] as number) && z <= (WAY_BOX[b + 3] as number))) continue;
+    const l = i * 6;
+    const d1 = segmentDistanceSquared(x, z, WAY_LINE[l] as number, WAY_LINE[l + 1] as number, WAY_LINE[l + 2] as number, WAY_LINE[l + 3] as number);
+    const d2 = segmentDistanceSquared(x, z, WAY_LINE[l + 2] as number, WAY_LINE[l + 3] as number, WAY_LINE[l + 4] as number, WAY_LINE[l + 5] as number);
+    const d = d1 < d2 ? d1 : d2;
+    if (d < best) best = d;
+  }
+  return best === Infinity ? Infinity : Math.sqrt(best);
 }

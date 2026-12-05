@@ -167,7 +167,7 @@ export const SHED_HEIGHT = 2.5;
  * The way down on foot (`stair.ts`), metres. From the drive's mouth, `CROSS_DZ` along the road either way (the first that serves), a walker crosses the highway (nothing is drawn there) and the railroad on a boarded crossing
  * across the line: its boards `CROSS_HALF` each side of the track's centre and `CROSS_WIDE` each side of its axis, their top `CROSS_TOP` over the bed (the rails' heads are 0.36) on ramps `CROSS_RAMP` long; then
  * down the seaward bank on a line sheared up to `WAY_SHEAR` of its length along the road, to where the ground is `WAY_FOOT_H` over the sea or less (and `WAY_FOOT_MIN` or more: not water). The flight is
- * `WAY_HALF` each side of its line, within `WAY_LENGTH_MOST` long, its risers at most `WAY_RISER_MOST`, its posts at most `WAY_POST_MOST` tall; where the ground along the line never climbs steeper than `WAY_PATH_SLOPE` over 2 m it is a gravel path, not a stair.
+ * `WAY_HALF` each side of its line, within `WAY_LENGTH_MOST` long, its treads laid down it by `stair.ts`'s rule (a riser of `WAY_RISE` wherever the ground leaves room, a level landing after `WAY_FLIGHT` risers), its risers at most `WAY_RISER_MOST`, its posts at most `WAY_POST_MOST` tall; where the ground along the line never climbs steeper than `WAY_PATH_SLOPE` over 2 m it is a gravel path, not a stair.
  */
 export const CROSS_DZ = 9;
 export const CROSS_HALF = 1.9;
@@ -182,6 +182,14 @@ export const WAY_LENGTH_MOST = 80;
 export const WAY_RISER_MOST = 0.3;
 export const WAY_POST_MOST = 2.5;
 export const WAY_PATH_SLOPE = 0.25;
+/** The stair's treads: its rise and its run, a flight is at most `WAY_FLIGHT` risers and is followed by a level landing `WAY_LANDING` long; a tread stands `WAY_CLEAR` over the highest ground under it where it lies on the ground. */
+/** The feature mask keeps trees, ground cover and rocks off the way down as it does the pad (`PAD_TREE_SHUT` and the rest, measured from the line), and a source's box reaches this far past it. */
+export const WAY_MASK_REACH = 12;
+export const WAY_RISE = 0.17;
+export const WAY_RUN = 0.3;
+export const WAY_FLIGHT = 10;
+export const WAY_LANDING = 1.2;
+export const WAY_CLEAR = 0.08;
 
 /** What the table declares of itself for the level id: spread into the place's tunables (`place.ts`). */
 export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
@@ -274,5 +282,11 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   WAY_RISER_MOST,
   WAY_POST_MOST,
   WAY_PATH_SLOPE,
+  WAY_RISE,
+  WAY_MASK_REACH,
+  WAY_RUN,
+  WAY_FLIGHT,
+  WAY_LANDING,
+  WAY_CLEAR,
   LOT_KIND_MASK,
 };

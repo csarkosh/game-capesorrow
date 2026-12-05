@@ -6,6 +6,7 @@
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
+import type { Steps } from "./steps/field.js";
 
 export type RoadsideHooks = {
   /** A pull-off's pad laid over the staged ground (`groundStop.ts`, `padGroundInto`): answers whether it changed it, and leaves the answer in `groundR` (height, then the partials in x and z). */
@@ -19,6 +20,8 @@ export type RoadsideHooks = {
   readonly prepare: (seed: number) => unknown;
   readonly install: (seed: number, prepared: unknown) => boolean;
   readonly isPrepared: (seed: number) => boolean;
+  /** The steps of a beach access's way down and its shed near a point of the world (`wayStops.ts`), or null where this thread holds no table or none is near: the walked ground's (`steps/field.ts`), the stand and its handrails. */
+  readonly stepsNear: (seed: number, x: number, z: number) => Steps | null;
 };
 
 let hooks: RoadsideHooks | null = null;

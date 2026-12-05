@@ -27,7 +27,7 @@ import { RAIL_BANK_EXTRA, RAIL_BANK_MIN, RAIL_BANK_SLOPE } from "../town/railBan
 import { readingSite } from "../town/reading.js";
 import { regs, readView } from "../town/regs.js";
 import type { R3 } from "../town/regs.js";
-import { PAD_HALF, PAD_H0, PAD_KIND, PAD_SA, PAD_SC, PAD_SIDE, PAD_TERRACED, PAD_U_HI, PAD_U_LO, PAD_Z, loadGrade, loadPad, offsetAt, padAt, padAtU } from "./lookup.js";
+import { wayDistanceAt, PAD_HALF, PAD_H0, PAD_KIND, PAD_SA, PAD_SC, PAD_SIDE, PAD_TERRACED, PAD_U_HI, PAD_U_LO, PAD_Z, loadGrade, loadPad, offsetAt, padAt, padAtU } from "./lookup.js";
 import { readingWithoutStops } from "./reading.js";
 import { LOT_KIND_MASK, PAD_CLUTTER_RAMP, PAD_CLUTTER_SHUT, PAD_FLAT_NEAR, PAD_RAMP, PAD_TREE_RAMP, PAD_TREE_SHUT } from "./tunables.js";
 
@@ -155,11 +155,17 @@ export function padGroundD(seed: number, z: number, u: number, uDz: number, sh: 
  */
 export function padFeatureMask(seed: number, x: number, z: number, mask: FeatureMask): FeatureMask {
   const i = padAt(seed, x, z);
-  if (i < 0) return mask;
-  loadPad(i, PAD);
-  if (((LOT_KIND_MASK >> (PAD[PAD_KIND] as number)) & 1) === 0 || (PAD[PAD_SIDE] as number) < 0) return mask;
-  const u = offsetAt(x, z);
-  const d = flatDistance(u, z);
+  // A beach access's way down: the mask is shut about its line as about the flat.
+  const wd = wayDistanceAt(seed, x, z);
+  let d = wd;
+  if (i >= 0) {
+    loadPad(i, PAD);
+    if (((LOT_KIND_MASK >> (PAD[PAD_KIND] as number)) & 1) === 1 && (PAD[PAD_SIDE] as number) >= 0) {
+      const fd = flatDistance(offsetAt(x, z), z);
+      if (fd < d) d = fd;
+    }
+  }
+  if (d === Infinity) return mask;
   const tree = d < PAD_TREE_SHUT + PAD_TREE_RAMP ? (smootherstepInto(PAD_TREE_SHUT, PAD_TREE_SHUT + PAD_TREE_RAMP, d), STEP_R[0] as number) : 1;
   const clutter = d < PAD_CLUTTER_SHUT + PAD_CLUTTER_RAMP ? (smootherstepInto(PAD_CLUTTER_SHUT, PAD_CLUTTER_SHUT + PAD_CLUTTER_RAMP, d), STEP_R[0] as number) : 1;
   if (tree === 1 && clutter === 1) return mask;

@@ -3,9 +3,13 @@
  * of a stop near and far are held between a floor and a cap, a stop built twice is the same arrays in any order, and no two faces that look the same way lie within 2 cm, over the beach accesses of three worlds.
  */
 import "../../src/terrain.js";
+import { writeFileSync } from "node:fs";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
+import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import { padArrays, signArrays, type MeshArrays } from "../../src/game/town/padGeometry.js";
+import { PAD_FULL, PAD_LOW } from "../../src/game/town/padParts.js";
+import { deviation } from "./deviation.js";
 import { installStops } from "../../src/sim/roadside/prepare.js";
 import { padsOf } from "../../src/sim/roadside/pad.js";
 import { BEACH } from "../../src/sim/roadside/tunables.js";
@@ -18,10 +22,10 @@ const WORLDS = [SEED, 1, 7];
 for (const s of WORLDS) installStops(s, walked(s).table);
 
 /** Vertices a beach access near and far, and a sign near and far, are held between. */
-const NEAR = { floor: 150, cap: 1000 };
-const FAR = { floor: 20, cap: 200 };
-const SIGN_NEAR = { floor: 70, cap: 250 };
-const SIGN_FAR = { floor: 20, cap: 40 };
+const NEAR = { floor: 1200, cap: 3300 };
+const FAR = { floor: 350, cap: 850 };
+const SIGN_NEAR = { floor: 170, cap: 230 };
+const SIGN_FAR = { floor: 24, cap: 34 };
 
 const verts = (a: MeshArrays | null): number => (a === null ? 0 : a.positions.length / 3);
 const beaches = (seed: number): number[] => padsOf(seed).layouts.filter((l) => l.kind === BEACH).map((l) => l.stop);
@@ -56,7 +60,7 @@ describe("a beach access's vertices", () => {
       }
     }
     expect(stops).toBeGreaterThan(6);
-    if (process.env.BEACH_SEEN !== undefined) console.log(seen.join("\n"));
+    if (process.env.BEACH_SEEN !== undefined) writeFileSync(process.env.BEACH_SEEN, seen.join("\n"));
   }, 120_000);
 });
 
@@ -92,5 +96,27 @@ describe("the faces of a beach access", () => {
         expect(found.flat).toBe(0);
       }
     }
+  }, 300_000);
+});
+
+describe("the level change at a beach access", () => {
+  /** A metre at distance d is this many pixels on a 1,080-pixel frame whose vertical field of view is the game's. */
+  const pixels = (metres: number, distance: number): number => (metres * 1080) / (2 * distance * Math.tan(GAME_FOV / 2));
+
+  it("is placed where the far form differs from the near by under two pixels: the stair, the boards, the shed and the lot included, and the wave sign", () => {
+    let worstPad = 0;
+    let worstSign = 0;
+    for (const seed of [SEED, 1]) {
+      for (const stop of beaches(seed)) {
+        const near = padArrays(seed, stop, 0);
+        const far = padArrays(seed, stop, 1);
+        worstPad = Math.max(worstPad, deviation(near.solid, far.solid), deviation(near.flat, far.flat));
+        const l = padsOf(seed).layouts.find((q) => q.stop === stop);
+        for (let k = 0; k < (l?.signs.length ?? 0); k++) worstSign = Math.max(worstSign, deviation(signArrays(seed, stop, k, 0).solid, signArrays(seed, stop, k, 1).solid));
+      }
+    }
+    expect(pixels(worstPad, PAD_FULL.near), `a beach access deviates ${worstPad.toFixed(2)} m: ${pixels(worstPad, PAD_FULL.near).toFixed(2)} px at ${PAD_FULL.near} m`).toBeLessThan(2);
+    expect(pixels(worstSign, PAD_FULL.near), `a sign deviates ${worstSign.toFixed(2)} m`).toBeLessThan(2);
+    expect((pixels(worstPad, PAD_LOW.near) * 720) / 1080, "the low tier's").toBeLessThan(2);
   }, 300_000);
 });

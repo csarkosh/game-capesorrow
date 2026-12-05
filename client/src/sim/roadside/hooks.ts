@@ -5,6 +5,7 @@
 import { setRoadsideHooks } from "../town/roadsideHooks.js";
 import { PAD_GROUND_R, padFeatureMask, padGroundInto, padPavedDistance } from "./groundStop.js";
 import { installStops, prepareHeld, stopsPrepared } from "./prepare.js";
+import { stopStepsNear } from "./wayStops.js";
 
 export function registerRoadsideHooks(): void {
   setRoadsideHooks({
@@ -15,5 +16,6 @@ export function registerRoadsideHooks(): void {
     prepare: prepareHeld,
     install: installStops,
     isPrepared: stopsPrepared,
+    stepsNear: stopStepsNear,
   });
 }

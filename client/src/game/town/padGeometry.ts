@@ -20,8 +20,11 @@ import {
   type PadLayout, type PadRun, type PadSign,
 } from "../../sim/roadside/pad.js";
 import { heldTable } from "../../sim/roadside/lookup.js";
+import { WAY_NONE, WAY_PATH, WAY_STAIR, WAY_STRIDE, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HY, W_HZ, W_UX, W_UZ } from "../../sim/roadside/stair.js";
+import { flightOf } from "../../sim/roadside/wayStops.js";
 import type { StopTable } from "../../sim/roadside/stops.js";
-import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, LOT_INSET, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_HEIGHT } from "../../sim/roadside/tunables.js";
+import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, CROSS_HALF, CROSS_RAMP, CROSS_TOP, CROSS_WIDE, LOT_INSET, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_HEIGHT, WAY_HALF } from "../../sim/roadside/tunables.js";
+import { RAIL_GAUGE } from "../../sim/town/rail.js";
 import { withMat } from "./materials.js";
 import { MeshBuilder, withKnock, withRetro, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { SHEETING } from "./roadsideGeometry.js";
@@ -407,8 +410,173 @@ function table(m: MeshBuilder, t: StopTable, u: number, z: number, lod: PadLod, 
   });
 }
 
+
+// ---- The way down: the boarded crossing, the stair and its handrails, or the gravel path.
+
+/** The crossing's boards: a flangeway's width beside each rail's centre line, kept open; the boards' thickness under their top, and the stair's tread, post and rail, metres. */
+const FLANGEWAY = 0.1;
+const BOARD_THICK = 0.12;
+const TREAD = { thick: 0.22, board: 0.05, solidUnder: 0.35, post: 0.05, postEvery: 6, railHeight: 0.95, railPost: 0.03, railHalf: 0.055, postSpacing: 2.4, railBeam: 0.06 } as const;
+
+/** A point on the crossing's line: `o` along it from its landward end (positive toward the sea), `s` across (positive to the right of the way down), at the height `y`. */
+type Frame = { ax: number; az: number; dx: number; dz: number };
+const onFrame = (f: Frame, o: number, s: number, y: number): Vec3 => [f.ax + f.dx * o + f.dz * s, y, f.az + f.dz * o - f.dx * s];
+
 /**
- * One pull-off's gravel and standing things at a level of detail, in slices (the scheduler's discipline: a slice of the work, then a yield). Null layers where it has nothing; nothing of a gas station or a beach access.
+ * The boards over the railroad, laid between and beside the rails (a flangeway kept clear of each rail's head): three decks over the bench, level with the rails' heads on a ramp at each end of the whole, the walked
+ * stand's own (`wayStops.ts`: `CROSS_TOP`, `CROSS_RAMP`). Timber; a face's depth below its top is `BOARD_THICK` or down to the ground.
+ */
+function crossing(m: MeshBuilder, t: StopTable, i: number, lod: PadLod, ground: (x: number, z: number) => number): void {
+  const o = i * WAY_STRIDE;
+  const f: Frame = { ax: (t.wayAt[o + W_CX] as number) - (t.wayAt[o + W_DX] as number) * CROSS_HALF, az: (t.wayAt[o + W_CZ] as number) - (t.wayAt[o + W_DZ] as number) * CROSS_HALF, dx: t.wayAt[o + W_DX] as number, dz: t.wayAt[o + W_DZ] as number };
+  const y0 = t.wayAt[o + W_CY] as number;
+  const y1 = t.wayAt[o + W_HY] as number;
+  const len = 2 * CROSS_HALF;
+  // The top's height `a` along the line: the stand's own profile.
+  const topAt = (a: number): number => {
+    if (a <= CROSS_RAMP) return y0 + (CROSS_TOP * a) / CROSS_RAMP;
+    if (a >= len - CROSS_RAMP) return y1 + CROSS_TOP - (CROSS_TOP * (a - (len - CROSS_RAMP))) / CROSS_RAMP;
+    return y0 + CROSS_TOP + ((y1 - y0) * (a - CROSS_RAMP)) / (len - 2 * CROSS_RAMP);
+  };
+  const rail = RAIL_GAUGE / 2;
+  const mid = len / 2;
+  // The three decks, each from `a0` to `a1` along the line: before the first rail, between the two, after the second.
+  const decks: [number, number][] = [[0, mid - rail - FLANGEWAY], [mid - rail + FLANGEWAY, mid + rail - FLANGEWAY], [mid + rail + FLANGEWAY, len]];
+  withMat("wood", () => {
+    for (const [a0, a1] of decks) {
+      // Cut at the ramps' ends so that every top is one plane.
+      const cuts = [a0, ...[CROSS_RAMP, len - CROSS_RAMP].filter((c) => c > a0 + 1e-6 && c < a1 - 1e-6), a1];
+      for (let k = 0; k + 1 < cuts.length; k++) {
+        const b0 = cuts[k] as number;
+        const b1 = cuts[k + 1] as number;
+        const corner = (a: number, s: number, y: number): Vec3 => onFrame(f, a, s, y);
+        const floor = (a: number, s: number): number => Math.min(topAt(a) - BOARD_THICK, ground(corner(a, s, 0)[0], corner(a, s, 0)[2]) - 0.02);
+        const top = [corner(b0, -CROSS_WIDE, topAt(b0)), corner(b1, -CROSS_WIDE, topAt(b1)), corner(b1, CROSS_WIDE, topAt(b1)), corner(b0, CROSS_WIDE, topAt(b0))];
+        m.poly(top, [0, 1, 0], TIMBER_TOP);
+        if (lod === 1) continue;
+        // The two long sides and the two ends, each from the top down to `floor`.
+        for (const sgn of [-1, 1]) {
+          const s = sgn * CROSS_WIDE;
+          m.poly([corner(b0, s, topAt(b0)), corner(b0, s, floor(b0, s)), corner(b1, s, floor(b1, s)), corner(b1, s, topAt(b1))], [f.dz * sgn, 0, -f.dx * sgn], TIMBER);
+        }
+        for (const [a, sgn] of [[b0, -1], [b1, 1]] as const) {
+          if ((a === a0 || a === a1) === false) continue;
+          const lo = -CROSS_WIDE;
+          const hi = CROSS_WIDE;
+          m.poly([corner(a, lo, topAt(a)), corner(a, lo, floor(a, lo)), corner(a, hi, floor(a, hi)), corner(a, hi, topAt(a))], [f.dx * sgn, 0, f.dz * sgn], TIMBER);
+        }
+      }
+    }
+  });
+}
+
+/** The stair: its treads as timber blocks standing on the bank (a block under 0.35 m clear of the ground goes down to it; a higher one stands on posts), a post under each end of a landing and under every sixth tread, and a handrail each side. */
+function stair(m: MeshBuilder, t: StopTable, i: number, lod: PadLod, ground: (x: number, z: number) => number): void {
+  const flight = flightOf(t, i);
+  if (flight === null) return;
+  const { ax, az, ux, uz, half, treads, length } = flight;
+  const vx = uz;
+  const vz = -ux;
+  const at = (s: number, c: number, y: number): Vec3 => [ax + ux * s + vx * half * c, y, az + uz * s + vz * half * c];
+  const groundAt = (s: number, c = 0): number => {
+    const p = at(s, c, 0);
+    return ground(p[0], p[2]);
+  };
+  const first = treads[0];
+  const last = treads[treads.length - 1];
+  if (first === undefined || last === undefined) return;
+  if (lod === 1) {
+    // Far: a timber prism from tread to tread, every fifth tread's start (the landing's a stop of it), following the flight's steps to within a few tens of centimetres.
+    const stops: { s: number; y: number }[] = [];
+    treads.forEach((tr, k) => {
+      if (k % 5 === 0) stops.push({ s: tr.from, y: tr.top });
+    });
+    stops.push({ s: last.to, y: last.top });
+    withMat("wood", () => {
+      for (let k = 0; k + 1 < stops.length; k++) {
+        const a = stops[k] as { s: number; y: number };
+        const b = stops[k + 1] as { s: number; y: number };
+        // As deep as the stair stands over the ground at either end (its posts, drawn near, are not): the far form is a wedge from the ground up to the treads.
+        const deep = Math.max(0.14, a.y - groundAt(a.s), b.y - groundAt(b.s));
+        beam(m, [ax + ux * a.s, a.y - deep, az + uz * a.s], [ax + ux * b.s, b.y - deep, az + uz * b.s], half, deep, TIMBER, TIMBER_TOP);
+      }
+    });
+    // And a rail beam each side at the handrail's height, from stop to stop.
+    withMat("steel", () => {
+      for (const side of [-1, 1]) {
+        for (let k = 0; k + 1 < stops.length; k++) {
+          const a = stops[k] as { s: number; y: number };
+          const b = stops[k + 1] as { s: number; y: number };
+          const pa = at(a.s, side * ((half + 0.12) / half), a.y + TREAD.railHeight - TREAD.railBeam);
+          const pb = at(b.s, side * ((half + 0.12) / half), b.y + TREAD.railHeight - TREAD.railBeam);
+          beam(m, pa, pb, TREAD.railHalf, TREAD.railBeam, GALVANISED, GALVANISED);
+        }
+      }
+    });
+    return;
+  }
+  const centre = (s: number): { x: number; z: number } => ({ x: ax + ux * s, z: az + uz * s });
+  withMat("wood", () => {
+    for (const tr of treads) {
+      const c0 = (tr.from + tr.to) / 2;
+      const c = centre(c0);
+      const lo = Math.min(groundAt(tr.from, -1), groundAt(tr.to, 1), groundAt(c0));
+      const clear = tr.top - lo;
+      const bottom = clear < TREAD.solidUnder ? lo - 0.05 : tr.top - TREAD.thick;
+      m.box(c.x, c.z, bottom, ux, uz, (tr.to - tr.from) / 2, half, tr.top - bottom, TIMBER, TIMBER_TOP, true, null);
+    }
+    // The posts: under each end of a landing (a tread of a metre or more) and every sixth tread, where the block stands off the ground.
+    treads.forEach((tr, k) => {
+      const long = tr.to - tr.from >= 0.9;
+      if (!long && k % TREAD.postEvery !== 0) return;
+      for (const s of long ? [tr.from + 0.12, tr.to - 0.12] : [(tr.from + tr.to) / 2]) {
+        for (const side of [-1, 1]) {
+          const c = at(s, side * 0.92, 0);
+          const lo = ground(c[0], c[2]);
+          if (tr.top - TREAD.thick - lo < 0.15) continue;
+          m.box(c[0], c[2], lo - 0.1, ux, uz, TREAD.post, TREAD.post, tr.top - TREAD.thick - lo + 0.1, TIMBER, TIMBER, true, null);
+        }
+      }
+    });
+  });
+  // The handrails: posts every `postSpacing` m on the treads' tops outside the blocks, and a rail along their tops, the walls the simulation holds a hull out of (`flightSteps`).
+  const out = half + 0.12;
+  const topAtS = (s: number): number => (treads.find((q) => s < q.to) ?? last).top;
+  const posts = Math.max(2, Math.ceil(length / TREAD.postSpacing));
+  withMat("steel", () => {
+    for (const side of [-1, 1]) {
+      let prev: Vec3 | null = null;
+      for (let k = 0; k <= posts; k++) {
+        const s = (length * k) / posts;
+        const p = at(s, side * (out / half), topAtS(s));
+        m.box(p[0], p[2], p[1], ux, uz, TREAD.railPost, TREAD.railPost, TREAD.railHeight, STEEL, STEEL, true, null);
+        const top: Vec3 = [p[0], p[1] + TREAD.railHeight, p[2]];
+        if (prev !== null) beam(m, [prev[0], prev[1] - TREAD.railBeam / 2, prev[2]], [top[0], top[1] - TREAD.railBeam / 2, top[2]], TREAD.railHalf, TREAD.railBeam, GALVANISED, GALVANISED);
+        prev = top;
+      }
+    }
+  });
+}
+
+/** The gravel path: a strip of quads 2 m apart down the line, `WAY_HALF` each side, laid on the ground in the flat layer. */
+function pathStrip(surf: Surface, t: StopTable, i: number): void {
+  const o = i * WAY_STRIDE;
+  const hx = t.wayAt[o + W_HX] as number;
+  const hz = t.wayAt[o + W_HZ] as number;
+  const ux = t.wayAt[o + W_UX] as number;
+  const uz = t.wayAt[o + W_UZ] as number;
+  const len = Math.hypot((t.wayAt[o + W_FX] as number) - hx, (t.wayAt[o + W_FZ] as number) - hz);
+  const n = Math.max(1, Math.ceil(len / 2));
+  for (let k = 0; k < n; k++) {
+    const a = (len * k) / n;
+    const b = (len * (k + 1)) / n;
+    const q = (s: number, c: number): [number, number] => [hx + ux * s + uz * WAY_HALF * c, hz + uz * s - ux * WAY_HALF * c];
+    surf.pave([q(a, -1), q(a, 1), q(b, 1), q(b, -1)], GRAVEL_LIFT, GRAVEL, { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 });
+  }
+}
+
+/**
+ * One lot's gravel and standing things at a level of detail, in slices (the scheduler's discipline: a slice of the work, then a yield). Null layers where it has nothing; nothing of a gas station or a beach access.
  */
 export function* padSlices(seed: number, stop: number, lod: PadLod): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
   const s = stopOf(seed, stop);
@@ -430,6 +598,11 @@ export function* padSlices(seed: number, stop: number, lod: PadLod): Slices<{ fl
   bin(solid, t, l.bin.z, lod, ground);
   if (l.table !== null) table(solid, t, l.table.u, l.table.z, lod, ground);
   if (l.shed !== null) shed(solid, t, l.shed, lod, ground);
+  if (t.kind[stop] === BEACH && (t.wayForm[stop] as number) !== WAY_NONE) {
+    crossing(solid, t, stop, lod, ground);
+    if (t.wayForm[stop] === WAY_STAIR) stair(solid, t, stop, lod, ground);
+    if (t.wayForm[stop] === WAY_PATH) pathStrip(surf, t, stop);
+  }
   if (sliceDue()) yield;
   return { flat: flat.vertices > 0 ? flat.take() : null, solid: solid.vertices > 0 ? solid.take() : null };
 }

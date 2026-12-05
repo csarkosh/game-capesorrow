@@ -1,0 +1,167 @@
+/**
+ * What a beach access is to a walker on foot: the boarded crossing over the railroad, the stair (or the gravel path) down the seaward bank, its handrails, and the toilet shed on the lot, as the steps of the town are
+ * (`sim/town/steps/field.ts`): stands that are ground for a person (`withSteps`) and bars a hull is held out of (`constrainSteps`). The table holds the way (`stair.ts`, made with it); this reads it, once for a
+ * world, from the table this thread holds (never making it), and answers `stepsNear` for the walked ground through the place's hooks.
+ *
+ * - **The crossing** is one stand: its top is the bench's height at the landward end, `CROSS_TOP` over it on the boards (a ramp of `CROSS_RAMP` at each end, so no step is taken that a foot cannot), and the bench's
+ *   at the seaward end where the head is. Its sides are not walls (a board is under half a metre high, which a walker steps on).
+ * - **The stair** is the town's public stair laid over the bank (`flightSteps`, the flight `stairOver` made when the table was): a stand over the treads, with the aprons before the first and after the last, and a
+ *   handrail on each side as a run of walls. A path has no stand: the land is walked.
+ * - **The shed** is a bar: a box a walker is held out of.
+ * The handrails are walls to the car too (`pad.ts` adds them to the pads' walls). The sources are kept by seed and looked up by a box of the world, in typed arrays: a lookup makes nothing, and a thread that
+ * holds no table answers null.
+ *
+ * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
+ */
+import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
+import { HULL_RADIUS } from "../town/hull.js";
+import { flightSteps, type Bar, type Stand, type Steps } from "../town/steps/field.js";
+import type { PublicStair, Tread } from "../town/steps/entries.js";
+import { padX, tangentOf } from "./frame.js";
+import { heldTable } from "./lookup.js";
+import type { StopTable } from "./stops.js";
+import { WAY_NONE, WAY_STAIR, WAY_STRIDE, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HY, W_HZ, W_LEN, W_UX, W_UZ } from "./stair.js";
+import { BEACH, CROSS_HALF, CROSS_RAMP, CROSS_TOP, CROSS_WIDE, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_U, WAY_HALF } from "./tunables.js";
+
+const { max, min } = Math;
+
+/** How far past a stop's way or shed a source's box reaches, metres: a hull's radius and the push of a side, and room. */
+const ROOM = 4;
+
+/** One source: the box of the world it lies in, and its steps. */
+export type WaySource = { readonly stop: number; readonly kind: "way" | "shed"; readonly steps: Steps };
+
+/** A world's beach accesses as the walked ground has them. */
+export class Ways {
+  seed = NaN;
+  n = 0;
+  x0 = new Float64Array(0);
+  x1 = new Float64Array(0);
+  z0 = new Float64Array(0);
+  z1 = new Float64Array(0);
+  sources: WaySource[] = [];
+  /** The flight of stop `i`, for the drawing and the car's walls: by stop index; null where there is none. */
+  flights: (PublicStair | null)[] = [];
+}
+
+const EMPTY = new Ways();
+
+/** The flight of stop `i` of a table as `stairOver` made it: from the head along the line, its treads from the pool. */
+export function flightOf(t: StopTable, i: number): PublicStair | null {
+  if (t.wayForm[i] !== WAY_STAIR) return null;
+  const o = i * WAY_STRIDE;
+  const treads: Tread[] = [];
+  const first = t.trFirst[i] as number;
+  for (let k = 0; k < (t.trCount[i] as number); k++) treads.push({ from: t.trFrom[first + k] as number, to: t.trTo[first + k] as number, top: t.trTop[first + k] as number, under: t.trUnder[first + k] as number });
+  return { ax: t.wayAt[o + W_HX] as number, az: t.wayAt[o + W_HZ] as number, ux: t.wayAt[o + W_UX] as number, uz: t.wayAt[o + W_UZ] as number, length: t.wayAt[o + W_LEN] as number, half: WAY_HALF, treads };
+}
+
+/** The crossing's stand: along its line from the railroad's centre less `CROSS_HALF` to its seaward end; the boards' top over the bench. */
+function crossingStand(t: StopTable, i: number): Stand {
+  const o = i * WAY_STRIDE;
+  const dx = t.wayAt[o + W_DX] as number;
+  const dz = t.wayAt[o + W_DZ] as number;
+  const ax = (t.wayAt[o + W_CX] as number) - dx * CROSS_HALF;
+  const az = (t.wayAt[o + W_CZ] as number) - dz * CROSS_HALF;
+  const y0 = t.wayAt[o + W_CY] as number;
+  const y1 = t.wayAt[o + W_HY] as number;
+  const len = 2 * CROSS_HALF;
+  const w = { ax, az, tx: dz, tz: -dx, nx: dx, nz: dz };
+  const top: [number, number][] = [[0, y0], [CROSS_RAMP, y0 + CROSS_TOP], [len - CROSS_RAMP, y1 + CROSS_TOP], [len, y1]];
+  return { kind: "beach crossing", building: -1, w, s0: -CROSS_WIDE, s1: CROSS_WIDE, top, drawn: [0, len], sides: false };
+}
+
+/** The lot's shed as a bar a walker is held out of. */
+function shedBar(t: StopTable, i: number): Bar {
+  const zc = t.z[i] as number;
+  const tan = tangentOf(t, zc);
+  return { cx: padX(t, SHED_U, zc), cz: zc, ux: tan[0], uz: tan[1], hu: SHED_HALF_ALONG, hv: SHED_HALF_ACROSS, radius: HULL_RADIUS };
+}
+
+/** The ways of a held table. Makes ground samples (the aprons of the stair's ends): once, where the table is held. */
+export function layoutWays(seed: number, t: StopTable): Ways {
+  const w = new Ways();
+  w.seed = seed;
+  const heightAt = (x: number, z: number): number => elevationSampleAt(seed, x, z).h;
+  const boxes: number[] = [];
+  const sources: WaySource[] = [];
+  w.flights = [];
+  for (let i = 0; i < t.n; i++) {
+    w.flights.push(null);
+    if (t.kind[i] !== BEACH || (t.side[i] as number) < 0) continue;
+    const bar = shedBar(t, i);
+    const r = max(bar.hu, bar.hv) + ROOM;
+    boxes.push(bar.cx - r, bar.cx + r, bar.cz - r, bar.cz + r);
+    sources.push({ stop: i, kind: "shed", steps: { stands: [], bars: [bar] } });
+    if ((t.wayForm[i] as number) === WAY_NONE) continue;
+    const o = i * WAY_STRIDE;
+    const stands: Stand[] = [crossingStand(t, i)];
+    const bars: Bar[] = [];
+    const flight = flightOf(t, i);
+    w.flights[i] = flight;
+    if (flight !== null) {
+      const f = flightSteps(flight, heightAt, () => false);
+      for (const s of f.stands) stands.push(s);
+      for (const b of f.bars) bars.push(b);
+    }
+    const xs = [t.wayAt[o + W_CX] as number, t.wayAt[o + W_HX] as number, t.wayAt[o + W_FX] as number];
+    const zs = [t.wayAt[o + W_CZ] as number, t.wayAt[o + W_HZ] as number, t.wayAt[o + W_FZ] as number];
+    const pad = CROSS_HALF + WAY_HALF + ROOM + 2;
+    boxes.push(min(...xs) - pad, max(...xs) + pad, min(...zs) - pad, max(...zs) + pad);
+    sources.push({ stop: i, kind: "way", steps: { stands, bars } });
+  }
+  w.n = sources.length;
+  w.sources = sources;
+  w.x0 = Float64Array.from(sources, (_, k) => boxes[k * 4] as number);
+  w.x1 = Float64Array.from(sources, (_, k) => boxes[k * 4 + 1] as number);
+  w.z0 = Float64Array.from(sources, (_, k) => boxes[k * 4 + 2] as number);
+  w.z1 = Float64Array.from(sources, (_, k) => boxes[k * 4 + 3] as number);
+  return w;
+}
+
+const MADE = new Map<number, Ways>();
+const SEED = new Float64Array(1);
+SEED[0] = NaN;
+let NOW: Ways = EMPTY;
+
+/** The ways of a world, made once from the table this thread holds: empty, and nothing made, where it holds none. For what asks once (the drawing, a test, the pads' walls). */
+export function waysOf(seed: number): Ways {
+  if (seed === SEED[0]) return NOW;
+  return waysSwitch(seed);
+}
+
+/** Out of line: the slow road of `waysOf`. */
+function waysSwitch(seed: number): Ways {
+  let w = MADE.get(seed);
+  if (w === undefined) {
+    const t = heldTable(seed);
+    if (t === null) return EMPTY;
+    w = layoutWays(seed, t);
+    MADE.set(seed, w);
+  }
+  NOW = w;
+  SEED[0] = seed;
+  return w;
+}
+
+/**
+ * The steps a walker meets near (x, z): a beach access's crossing and stair with their handrails, or its shed; null where none is within `ROOM` of the point or this thread holds no table. Makes nothing once the world's ways are made.
+ */
+export function stopStepsNear(seed: number, x: number, z: number): Steps | null {
+  const w = seed === SEED[0] ? NOW : waysSwitch(seed);
+  for (let k = 0; k < w.n; k++) {
+    if (x >= (w.x0[k] as number) && x <= (w.x1[k] as number) && z >= (w.z0[k] as number) && z <= (w.z1[k] as number)) return (w.sources[k] as WaySource).steps;
+  }
+  return null;
+}
+
+/** The handrails of a world's stairs as boxes (centre x, z, unit along, half along, half across), for the car's walls: a stair's rails are walls to a car as the shed is. */
+export function railBoxes(seed: number): { cx: number; cz: number; ux: number; uz: number; hu: number; hv: number }[] {
+  const out: { cx: number; cz: number; ux: number; uz: number; hu: number; hv: number }[] = [];
+  const w = waysOf(seed);
+  for (const s of w.sources) {
+    if (s.kind !== "way") continue;
+    for (const b of s.steps.bars) out.push({ cx: b.cx, cz: b.cz, ux: b.ux, uz: b.uz, hu: b.hu, hv: b.hv });
+  }
+  return out;
+}

@@ -27,7 +27,8 @@ import { planFor } from "../planFor.js";
 import { siteFor } from "../siteFor.js";
 import { streetLiftD } from "../streetField.js";
 import type { Building, Street } from "../types.js";
-import { STEP_TREAD, STEP_WIDER, doorFlight, frontDock, houseEntry, industrialDoors, plainDoor, publicStair, roleOf, sideOpenings, steepleOf, unitDoorSpans, type Dock, type Flight, type GroundOff } from "./entries.js";
+import { STEP_TREAD, STEP_WIDER, doorFlight, frontDock, houseEntry, industrialDoors, plainDoor, publicStair, roleOf, sideOpenings, steepleOf, unitDoorSpans, type Dock, type Flight, type GroundOff, type PublicStair } from "./entries.js";
+import { roadsideHooks } from "../roadsideHooks.js";
 import { buildingLevels, roofHeights, wallBlocked, wallsOf, type StepGround, type WallRef } from "./levels.js";
 import { PROFILE } from "./profile.js";
 
@@ -52,7 +53,7 @@ export const STEP_CELL = 8;
 const CLEAR = 1e-6;
 
 /** Which way in a stand is of, for a test and for a reader of one. */
-export type StandKind = "door steps" | "house steps" | "porch" | "porch steps" | "church stoop" | "dock" | "public stair";
+export type StandKind = "door steps" | "house steps" | "porch" | "porch steps" | "church stoop" | "dock" | "public stair" | "beach crossing";
 
 /** A rectangle that is walked on: a frame (`a`, along `t`, out `n`), its stations and its reach, and its top as points `[o, y]` with lines between. */
 export type Stand = {
@@ -223,9 +224,18 @@ const RAIL_PIECE = 2;
 export function stairSteps(g: StepGround, st: Street): Steps {
   const f = publicStair(g, st);
   if (f === null) return { stands: [], bars: [] };
+  return flightSteps(f, (x, z) => g.heightAt(x, z), (px, pz) => onStreet(g.plan.streets, st.id, px - g.anchor.x, pz - g.anchor.z));
+}
+
+/**
+ * The stand and the handrails of a flight over the land (`heightAt`): the stand's top runs from an apron before the first tread, over the treads and their risers (walked over `RISER_RUN` at most), to an apron after the last; a
+ * handrail on each side in pieces of `RAIL_PIECE`, each a wall unless `skipRail` says its middle lies where none stands (the town's stair over another street's roadway). The beach stair of the highway's stops
+ * (`sim/roadside/wayStops.ts`) is laid by it, its flight made by `stairOver`.
+ */
+export function flightSteps(f: PublicStair, heightAt: (x: number, z: number) => number, skipRail: (x: number, z: number) => boolean): Steps {
   // Out is down the street from `a`, along is across it.
   const w = { ax: f.ax, az: f.az, tx: f.uz, tz: -f.ux, nx: f.ux, nz: f.uz };
-  const groundAt: GroundOff = (s, off) => g.heightAt(w.ax + w.tx * s + w.nx * off, w.az + w.tz * s + w.nz * off);
+  const groundAt: GroundOff = (s, off) => heightAt(w.ax + w.tx * s + w.nx * off, w.az + w.tz * s + w.nz * off);
   const { treads } = f;
   const first = treads[0] as (typeof treads)[number];
   const last = treads[treads.length - 1] as (typeof treads)[number];
@@ -253,9 +263,9 @@ export function stairSteps(g: StepGround, st: Street): Steps {
     for (let k = 0; k < pieces; k++) {
       const o0 = (f.length * k) / pieces;
       const o1 = (f.length * (k + 1)) / pieces;
-      const px = w.ax + w.tx * s + (w.nx * (o0 + o1)) / 2 - g.anchor.x;
-      const pz = w.az + w.tz * s + (w.nz * (o0 + o1)) / 2 - g.anchor.z;
-      if (!onStreet(g.plan.streets, st.id, px, pz)) bars.push(barOn(w, s - RAIL_THICK, s + RAIL_THICK, o0, o1, RAIL_RADIUS));
+      const px = w.ax + w.tx * s + (w.nx * (o0 + o1)) / 2;
+      const pz = w.az + w.tz * s + (w.nz * (o0 + o1)) / 2;
+      if (!skipRail(px, pz)) bars.push(barOn(w, s - RAIL_THICK, s + RAIL_THICK, o0, o1, RAIL_RADIUS));
     }
   }
   return { stands: [{ kind: "public stair", building: -1, w, s0: -f.half, s1: f.half, top, drawn: [0, f.length], sides: false }], bars };
@@ -344,6 +354,12 @@ function touches(cx: number, cz: number, ex: number, ez: number, x: number, z: n
 
 /** The steps near a place of the world. */
 export function stepsNear(seed: number, x: number, z: number): Steps {
+  // The highway's stops' own (a beach access's crossing and stair, its shed): far from the town's grid, held by the stops' code per thread (`sim/roadside/wayStops.ts`). Nothing is made here.
+  const stops = roadsideHooks();
+  if (stops !== null) {
+    const own = stops.stepsNear(seed, x, z);
+    if (own !== null) return own;
+  }
   const g = gridFor(seed);
   const c = floor((x - g.x0) / STEP_CELL);
   const r = floor((z - g.z0) / STEP_CELL);
@@ -447,7 +463,7 @@ export function withSteps(base: GroundField, seed: number): GroundField {
  * The steps' version, part of the place's tunables and so of the level id: two machines that walk on different steps must not meet. Raise it when a
  * flight's, a porch's, a dock's or a stair's place or size changes with the plan and the ground as they were, or the way it is walked.
  */
-export const STEP_TUNABLES: Readonly<Record<string, number>> = { STEPS: 1, STEP_SIDE: LOW, STEP_SKIRT: SKIRT, STEP_PUSH: PUSH };
+export const STEP_TUNABLES: Readonly<Record<string, number>> = { STEPS: 2, STEP_SIDE: LOW, STEP_SKIRT: SKIRT, STEP_PUSH: PUSH };
 
 type Point = { x: number; y: number; z: number };
 

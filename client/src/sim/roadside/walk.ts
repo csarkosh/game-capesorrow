@@ -22,6 +22,8 @@ import { bankWidthD } from "../town/railBank.js";
 import { townReachOf } from "../town/clearing.js";
 import { planFor } from "../town/planFor.js";
 import { whileReadingWithoutStops } from "./reading.js";
+import { mouthFor } from "./mouthFor.js";
+import { chooseWay } from "./stair.js";
 import {
   BAY_DEPTH, BAY_LENGTH, BEACH_FROM, FACE_MAX, FACE_PEAK, FACE_ZONE, BEACH_MAX_HEIGHT, BEACH_SHORE, BEACH_SLOPE, BENCH_DEPTH, BENCH_LENGTH, BRIDGE_CLEAR, COVE_CLEAR, GAS_GRADE, LAND_REACH, LOT_DEPTH, LOT_LENGTH,
   NEAR_LAND, NEAR_SEA, OFFSET_STEP, PULLOFF_MIN_HEIGHT, SCORE_MAX_SHARE, SEA_REACH, SLOT, SLOT_FIRST, SLOT_LAST, STATION, TERRACE_ALONG, TERRACE_CROSS, TERRACE_HEIGHT,
@@ -60,6 +62,8 @@ export type Drafts = {
   readonly sa: Float64Array;
   readonly sc: Float64Array;
   readonly terraced: Uint8Array;
+  /** Per draft: for a beach access on the land side, the way down's option plus one (`stair.ts`), 0 for the rest: a beach access the land gives no way down is no draft. */
+  readonly way: Uint8Array;
   /** Where the two walks of the pacing start, z: the north one at the edge of the town's excluded band (the cove's 900 m or the town's reach, whichever is further out), the south one likewise. */
   readonly startNorth: number;
   readonly startSouth: number;
@@ -198,12 +202,22 @@ function walk(seed: number): Drafts {
     sa: new Float64Array(n),
     sc: new Float64Array(n),
     terraced: new Uint8Array(n),
+    way: new Uint8Array(n),
     startNorth: band.north,
     startSouth: band.south,
     cx: cx.slice(),
     cxFirst: K_FIRST,
   };
 
+  /** What the way down's planner reads: the ground and the centre line, as the table keeps it. */
+  const way_world = {
+    heightAt: (x: number, z: number): number => elevationSampleAt(seed, x, z).h,
+    centreAt: (z: number): number => {
+      const f = z / STATION - K_FIRST;
+      const k = Math.floor(f);
+      return (cx[k] as number) + ((cx[k + 1] as number) - (cx[k] as number)) * (f - k);
+    },
+  };
   const buf = new Float64Array(64);
   // What a candidate's evaluation leaves: p90, max, mean, plane height, along slope, across slope, residual p90, residual max, plane height less the grade line's at the centre, and 1 where any sample of it is water.
   const st = new Float64Array(10);
@@ -399,7 +413,16 @@ function walk(seed: number): Drafts {
           const cutNeeded = terraced === 1 ? (st[7] as number) : (st[1] as number);
           const p = terraced === 1 ? (st[6] as number) : (st[0] as number);
           const score = p + SCORE_MAX_SHARE * cutNeeded;
-          // Every tier at or above the one it holds at keeps its best.
+          // Every tier at or above the one it holds at keeps its best, when it would win at one.
+          let wins = false;
+          for (let t = tier; t < TIERS; t++) if (score < (out.score[draftAt(si, side, variant, t)] as number)) wins = true;
+          if (!wins) continue;
+          // A beach access on the land side needs a way down on foot that the land gives (`stair.ts`): none, no candidate.
+          let way = 0;
+          if (variant === V_BEACH && side === 0) {
+            way = chooseWay(way_world, mouthFor(seed, zc));
+            if (way === 0) continue;
+          }
           for (let t = tier; t < TIERS; t++) {
             const at = draftAt(si, side, variant, t);
             if (score < (out.score[at] as number)) {
@@ -408,6 +431,7 @@ function walk(seed: number): Drafts {
               out.cut[at] = cutNeeded;
               out.p90[at] = p;
               out.terraced[at] = terraced;
+              out.way[at] = way;
               if (terraced === 1) {
                 // A terrace stands at its own height: its plane is the ground's fit (slopes in x and z), through its middle.
                 out.h0[at] = st[3] as number;

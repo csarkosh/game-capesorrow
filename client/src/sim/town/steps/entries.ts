@@ -319,15 +319,17 @@ const STAIR_SUNK = 0.1;
  * a step's rise, so a stair over a hump climbs it and comes down, and none is buried in the hill or stands off it.
  */
 export function publicStair(g: { readonly anchor: StepGround["anchor"]; heightAt(x: number, z: number): number }, st: Street): PublicStair | null {
-  const ax = g.anchor.x + st.a.x;
-  const az = g.anchor.z + st.a.z;
-  const bx = g.anchor.x + st.b.x;
-  const bz = g.anchor.z + st.b.z;
+  return stairOver(g, g.anchor.x + st.a.x, g.anchor.z + st.a.z, g.anchor.x + st.b.x, g.anchor.z + st.b.z, st.roadway / 2);
+}
+
+/**
+ * The treads of a stair from (ax, az) to (bx, bz) in the world, `half` wide each side of its line, that follow the ground as a public stair's do (the highway's beach stair is laid by the same rule): null where it is no longer than a metre.
+ */
+export function stairOver(g: { heightAt(x: number, z: number): number }, ax: number, az: number, bx: number, bz: number, half: number): PublicStair | null {
   const length = sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
   if (!(length > 1)) return null;
   const ux = (bx - ax) / length;
   const uz = (bz - az) / length;
-  const half = st.roadway / 2;
   const n = floor(length / STAIR_RUN);
   // The highest and the lowest ground across the stair at each of the least treads' edges.
   const high: number[] = [];

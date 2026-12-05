@@ -20,10 +20,14 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt`, `imul` only.
  */
+import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
+import { whileReadingWithoutStops } from "./reading.js";
+import { mouthFor } from "./mouthFor.js";
+import { WAY_NONE, WAY_STRIDE, planWay, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FY, W_FZ, W_HX, W_HY, W_HZ, W_LEN, W_UX, W_UZ, type WayPlan } from "./stair.js";
 import { draftAt, SLOTS, V_BEACH, V_GAS_LARGE, V_GAS_SMALL, V_PULL, type Drafts } from "./walk.js";
 import {
   BAY_DEPTH, BAY_LENGTH, BEACH, BENCH_DEPTH, BENCH_LENGTH, GAS, GAS_MOUTHS_LARGE, GAS_MOUTHS_SMALL, LOT_DEPTH, LOT_LENGTH, MAX_CUT, NEAR_LAND, NEAR_SEA, BEACH_GAP, GAS_GAP, PACE_FLOOR, PACE_MAX, PACE_MIN, PACE_PICK, PULLOFF, SALT_STOP, SEA_STOPS,
-  SLOT_FIRST, SLOT_LAST, TIERS, TIER_CUT,
+  SLOT_FIRST, SLOT_LAST, STATION, TIERS, TIER_CUT,
 } from "./tunables.js";
 
 /** The slots the index covers: one before the first and one after the last, so that a pad's reach into the next slot is found. */
@@ -51,6 +55,19 @@ export type StopTable = {
   readonly tier: Uint8Array;
   readonly terraced: Uint8Array;
   readonly hash: Uint32Array;
+  /**
+   * A beach access's way down (`stair.ts`): per stop, `way` the option the walk chose plus one (0: none), `wayForm` its form (`WAY_NONE`, `WAY_PATH`, `WAY_STAIR`), `wayAt` its numbers (`WAY_STRIDE` a stop: the crossing, the head, the line, the foot) and
+   * `trFirst`, `trCount` the stop's treads in the pool `trFrom`, `trTo`, `trTop`, `trUnder` (from where to where along the line, the top and the box's bottom of each). Made with the table, outside any sample.
+   */
+  readonly way: Uint8Array;
+  readonly wayForm: Uint8Array;
+  readonly wayAt: Float64Array;
+  readonly trFirst: Int32Array;
+  readonly trCount: Int32Array;
+  readonly trFrom: Float64Array;
+  readonly trTo: Float64Array;
+  readonly trTop: Float64Array;
+  readonly trUnder: Float64Array;
   /** Per slot from `INDEX_FIRST` (`INDEX_COUNT` of them): the index of the stop standing in it, or -1. */
   readonly index: Int32Array;
   /** The centre line's x at the stations from `cxFirst` (an index: z = cxFirst * STATION). */
@@ -111,6 +128,15 @@ function allocate(seed: number, n: number, cx: Float64Array, cxFirst: number): S
     tier: new Uint8Array(n),
     terraced: new Uint8Array(n),
     hash: new Uint32Array(n),
+    way: new Uint8Array(n),
+    wayForm: new Uint8Array(n),
+    wayAt: new Float64Array(n * WAY_STRIDE).fill(NaN),
+    trFirst: new Int32Array(n),
+    trCount: new Int32Array(n),
+    trFrom: new Float64Array(0),
+    trTo: new Float64Array(0),
+    trTop: new Float64Array(0),
+    trUnder: new Float64Array(0),
     index: new Int32Array(INDEX_COUNT).fill(-1),
     cx,
     cxFirst,
@@ -343,8 +369,9 @@ export function buildStops(d: Drafts, options: StopOptions = {}): { table: StopT
   for (const i of north) picks.push(i);
 
   const n = picks.length;
-  const table = allocate(d.seed, n, d.cx.slice(), d.cxFirst);
+  let table = allocate(d.seed, n, d.cx.slice(), d.cxFirst);
   const index = table.index;
+  const plans: (WayPlan | null)[] = [];
   for (let i = 0; i < n; i++) {
     const p = picks[i] as number;
     const variant = cands.variant[p] as number;
@@ -371,14 +398,84 @@ export function buildStops(d: Drafts, options: StopOptions = {}): { table: StopT
     table.tier[i] = cands.tier[p] as number;
     table.terraced[i] = d.terraced[at] as number;
     table.hash[i] = cands.hash[p] as number;
+    table.way[i] = d.way[at] as number;
     index[(cands.slot[p] as number) - INDEX_FIRST] = i;
+    plans.push(null);
   }
+  table = withWays(table, plans);
   return { table, stats: { held, capable }, candidates: cands };
+}
+
+/**
+ * The table with each beach access's way down made (`stair.ts`) from the option the walk chose: the line, the head and the foot in `wayAt`, the treads in the pool. Reads the ground without stops (the way lies seaward of
+ * the railroad's bench, where no pad's ground is, and the table is not yet held). Outside any sample.
+ */
+function withWays(table: StopTable, plans: (WayPlan | null)[]): StopTable {
+  const n = table.n;
+  let any = false;
+  for (let i = 0; i < n; i++) if ((table.way[i] as number) > 0) any = true;
+  if (!any) return table;
+  const seed = table.seed;
+  const cx = table.cx;
+  const cx0 = table.cxFirst;
+  const world = {
+    heightAt: (x: number, z: number): number => elevationSampleAt(seed, x, z).h,
+    centreAt: (z: number): number => {
+      const f = z / STATION - cx0;
+      const k = Math.floor(f);
+      return (cx[k] as number) + ((cx[k + 1] as number) - (cx[k] as number)) * (f - k);
+    },
+  };
+  let total = 0;
+  whileReadingWithoutStops(() => {
+    for (let i = 0; i < n; i++) {
+      const way = table.way[i] as number;
+      const plan = way > 0 ? planWay(world, mouthFor(seed, table.z[i] as number), way - 1) : null;
+      if (way > 0 && plan === null) throw new Error(`stop ${i} of world ${seed}: the walk chose a way down the land does not give`);
+      plans[i] = plan;
+      if (plan !== null) total += plan.treads.length;
+    }
+  });
+  const trFrom = new Float64Array(total);
+  const trTo = new Float64Array(total);
+  const trTop = new Float64Array(total);
+  const trUnder = new Float64Array(total);
+  let at = 0;
+  for (let i = 0; i < n; i++) {
+    const plan = plans[i] ?? null;
+    table.wayForm[i] = plan === null ? WAY_NONE : plan.form;
+    if (plan === null) continue;
+    const o = i * WAY_STRIDE;
+    table.wayAt[o + W_CX] = plan.cx;
+    table.wayAt[o + W_CZ] = plan.cz;
+    table.wayAt[o + W_CY] = plan.cy;
+    table.wayAt[o + W_DX] = plan.dx;
+    table.wayAt[o + W_DZ] = plan.dz;
+    table.wayAt[o + W_HX] = plan.hx;
+    table.wayAt[o + W_HZ] = plan.hz;
+    table.wayAt[o + W_HY] = plan.hy;
+    table.wayAt[o + W_UX] = plan.ux;
+    table.wayAt[o + W_UZ] = plan.uz;
+    table.wayAt[o + W_LEN] = plan.length;
+    table.wayAt[o + W_FX] = plan.fx;
+    table.wayAt[o + W_FZ] = plan.fz;
+    table.wayAt[o + W_FY] = plan.fy;
+    table.trFirst[i] = at;
+    table.trCount[i] = plan.treads.length;
+    for (const t of plan.treads) {
+      trFrom[at] = t.from;
+      trTo[at] = t.to;
+      trTop[at] = t.top;
+      trUnder[at] = t.under;
+      at++;
+    }
+  }
+  return { ...table, trFrom, trTo, trTop, trUnder };
 }
 
 /** The typed arrays of a table, in the order the digest reads them. */
 function arraysOf(t: StopTable): readonly ArrayBufferView[] {
-  return [t.kind, t.kinds, t.slot, t.side, t.z, t.near, t.depth, t.length, t.h0, t.sa, t.sc, t.mouthIn, t.mouthOut, t.cut, t.tier, t.terraced, t.hash, t.index, t.cx];
+  return [t.kind, t.kinds, t.slot, t.side, t.z, t.near, t.depth, t.length, t.h0, t.sa, t.sc, t.mouthIn, t.mouthOut, t.cut, t.tier, t.terraced, t.hash, t.index, t.cx, t.way, t.wayForm, t.wayAt, t.trFirst, t.trCount, t.trFrom, t.trTo, t.trTop, t.trUnder];
 }
 
 /** A 32-bit hash (FNV-1a over the bytes) of the whole table: every record's every field, the index and the centre line. */

@@ -8,29 +8,12 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
-import { polesIn } from "../town/powerLine.js";
 import { heldTable } from "./lookup.js";
-import { APRON_ROAD_HALF, LOT_KIND_MASK } from "./tunables.js";
+import { WAY_STRIDE, W_CZ } from "./stair.js";
+import { APRON_ROAD_HALF, BEACH, CROSS_HALF, LOT_KIND_MASK } from "./tunables.js";
 
-/** How far the drive's mouth may be moved along the pad to clear a pole, and the clearance it keeps of one, metres. */
-export const MOUTH_SHIFT_MOST = 12;
-export const MOUTH_POLE_CLEAR = 6.5;
-/** The furniture keeps this far clear of the apron's edge along the road, metres. */
-export const MOUTH_MARGIN = 2;
-
-/** The drive's mouth for a pad centred on station `zc`: moved along the pad by the least of 0, +-2, ... that keeps `MOUTH_POLE_CLEAR` of every pole of the power line. */
-export function mouthFor(seed: number, zc: number): number {
-  const poles = polesIn(seed, zc - MOUTH_SHIFT_MOST - MOUTH_POLE_CLEAR - 2, zc + MOUTH_SHIFT_MOST + MOUTH_POLE_CLEAR + 2);
-  for (let shift = 0; shift <= MOUTH_SHIFT_MOST; shift += 2) {
-    for (const sign of shift === 0 ? [1] : [1, -1]) {
-      const m = zc + sign * shift;
-      let clear = true;
-      for (const p of poles) if (Math.abs(p.z - m) < MOUTH_POLE_CLEAR) clear = false;
-      if (clear) return m;
-    }
-  }
-  return zc;
-}
+import { MOUTH_MARGIN, MOUTH_POLE_CLEAR, MOUTH_SHIFT_MOST, mouthFor } from "./mouthFor.js";
+export { MOUTH_MARGIN, MOUTH_POLE_CLEAR, MOUTH_SHIFT_MOST, mouthFor };
 
 /** Per seed, the spans as triples (low z, high z, side: +1 land, -1 sea), in the table's order of z. */
 const SPANS = new Map<number, Float64Array>();
@@ -46,6 +29,11 @@ export function mouthSpans(seed: number): Float64Array | null {
       if (((LOT_KIND_MASK >> (t.kind[i] as number)) & 1) === 0) continue;
       const m = mouthFor(seed, t.z[i] as number);
       list.push(m - APRON_ROAD_HALF - MOUTH_MARGIN, m + APRON_ROAD_HALF + MOUTH_MARGIN, t.side[i] as number);
+      // A beach access's crossing, on the sea side: the posts and the guardrail keep clear of the walker's way across the highway to the railroad.
+      if (t.kind[i] === BEACH && (t.wayForm[i] as number) !== 0) {
+        const cz = t.wayAt[i * WAY_STRIDE + W_CZ] as number;
+        list.push(cz - CROSS_HALF - MOUTH_MARGIN, cz + CROSS_HALF + MOUTH_MARGIN, -1);
+      }
     }
     s = Float64Array.from(list);
     SPANS.set(seed, s);
