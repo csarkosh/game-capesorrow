@@ -23,7 +23,7 @@ import { reachOf } from "../furniture/slots.js";
 import { mouthFor } from "./mouth.js";
 import { PAD_U_HI, PAD_U_LO, PAD_HALF, PAD_Z, PAD_KIND, PAD_SIDE, heldTable, loadPad, padAtU } from "./lookup.js";
 import type { StopTable } from "./stops.js";
-import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, LOT_INSET, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SIGN_AHEAD, SIGN_U, STATION } from "./tunables.js";
+import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, LOT_INSET, LOT_KIND_MASK, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_U, SIGN_AHEAD, SIGN_U, STATION } from "./tunables.js";
 
 const floor = Math.floor;
 const abs = Math.abs;
@@ -67,6 +67,10 @@ export type PadLayout = {
   readonly bin: { readonly u: number; readonly z: number; readonly id: number };
   readonly table: { readonly u: number; readonly z: number } | null;
   readonly signs: readonly PadSign[];
+  /** 0 a pull-off, 1 a beach access. */
+  readonly kind: number;
+  /** A beach access's toilet shed: its middle (across from the centre line, along z) and the unit vector along its length; null for a pull-off. A wall to the car, and to a walker (`wayStops.ts`). */
+  readonly shed: { readonly u: number; readonly z: number; readonly x: number; readonly ux: number; readonly uz: number } | null;
 };
 
 /** A world's pull-offs laid out: the records, and the typed arrays the car asks. */
@@ -127,14 +131,19 @@ export function layoutPads(seed: number, t: StopTable): Pads {
   const kn: { id: number; kind: number; x: number; z: number; ux: number; uz: number; hu: number; hv: number }[] = [];
   const walls: { x: number; z: number; ux: number; uz: number; hu: number; hv: number }[] = [];
   for (let i = 0; i < t.n; i++) {
-    if (t.kind[i] !== PULLOFF || (t.side[i] as number) < 0) continue;
+    const kind = t.kind[i] as number;
+    if (((LOT_KIND_MASK >> kind) & 1) === 0 || (t.side[i] as number) < 0) continue;
     const zc = t.z[i] as number;
     const mouth = mouthFor(seed, zc);
     p.mouth[i] = mouth;
-    const rail: PadRun[] = [
-      { u: RAIL_U, z0: zc - RAIL_HALF, z1: mouth - RAIL_GAP },
-      { u: RAIL_U, z0: mouth + RAIL_GAP, z1: zc + RAIL_HALF },
-    ];
+    // A pull-off's view is over the road: a rail along its near edge. A beach access has no rail: the way down is across the road.
+    const rail: PadRun[] =
+      kind === PULLOFF
+        ? [
+            { u: RAIL_U, z0: zc - RAIL_HALF, z1: mouth - RAIL_GAP },
+            { u: RAIL_U, z0: mouth + RAIL_GAP, z1: zc + RAIL_HALF },
+          ]
+        : [];
     for (const run of rail) {
       const n = max(1, -floor(-(run.z1 - run.z0) / RAIL_PANEL));
       for (let k = 0; k < n; k++) {
@@ -152,7 +161,7 @@ export function layoutPads(seed: number, t: StopTable): Pads {
     const tangentB = tangentOf(t, bz);
     kn.push({ id: idBase + CODE_BENCH, kind: 0, x: padX(t, BENCH_U, bz), z: bz, ux: tangentB[0], uz: tangentB[1], hu: (KNOCK_BOX.bench[0] as number) / 2, hv: (KNOCK_BOX.bench[1] as number) / 2 });
     kn.push({ id: idBase + CODE_BIN, kind: 1, x: padX(t, BIN_U, nz), z: nz, ux: 1, uz: 0, hu: KNOCK_RADIUS["trash can"], hv: KNOCK_RADIUS["trash can"] });
-    const table = ((t.hash[i] as number) & TABLE_BIT) !== 0 ? { u: TABLE_U, z: zc + TABLE_DZ } : null;
+    const table = kind === PULLOFF && ((t.hash[i] as number) & TABLE_BIT) !== 0 ? { u: TABLE_U, z: zc + TABLE_DZ } : null;
     if (table !== null) {
       const tan = tangentOf(t, table.z);
       walls.push({ x: padX(t, table.u, table.z), z: table.z, ux: tan[0], uz: tan[1], hu: TABLE_HALF_ALONG, hv: TABLE_HALF_ACROSS });
@@ -166,7 +175,15 @@ export function layoutPads(seed: number, t: StopTable): Pads {
       signs.push({ u, z, reads, id: idBase + code });
       kn.push({ id: idBase + code, kind: 2, x: padX(t, u, z), z, ux: 1, uz: 0, hu: KNOCK_RADIUS["sign post"], hv: KNOCK_RADIUS["sign post"] });
     }
+    let shed: PadLayout["shed"] = null;
+    if (kind === BEACH) {
+      const tan = tangentOf(t, zc);
+      shed = { u: SHED_U, z: zc, x: padX(t, SHED_U, zc), ux: tan[0], uz: tan[1] };
+      walls.push({ x: shed.x, z: zc, ux: tan[0], uz: tan[1], hu: SHED_HALF_ALONG, hv: SHED_HALF_ACROSS });
+    }
     p.layouts.push({
+      kind,
+      shed,
       stop: i,
       zc,
       mouth,
@@ -231,7 +248,7 @@ export function padSurfaceAtU(seed: number, u: number, z: number): boolean {
   const i = padAtU(seed, u, z);
   if (i < 0) return false;
   loadPad(i, PAD);
-  if (PAD[PAD_KIND] !== PULLOFF || (PAD[PAD_SIDE] as number) < 0) return false;
+  if (((LOT_KIND_MASK >> (PAD[PAD_KIND] as number)) & 1) === 0 || (PAD[PAD_SIDE] as number) < 0) return false;
   const lotLo = (PAD[PAD_U_LO] as number) + LOT_INSET;
   const dz = z - (PAD[PAD_Z] as number);
   if (u >= lotLo && u <= (PAD[PAD_U_HI] as number) - LOT_INSET && abs(dz) <= (PAD[PAD_HALF] as number) - LOT_INSET) return true;

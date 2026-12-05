@@ -21,7 +21,7 @@ import {
 } from "../../sim/roadside/pad.js";
 import { heldTable } from "../../sim/roadside/lookup.js";
 import type { StopTable } from "../../sim/roadside/stops.js";
-import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, LOT_INSET } from "../../sim/roadside/tunables.js";
+import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, LOT_INSET, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_HEIGHT } from "../../sim/roadside/tunables.js";
 import { withMat } from "./materials.js";
 import { MeshBuilder, withKnock, withRetro, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { SHEETING } from "./roadsideGeometry.js";
@@ -175,8 +175,37 @@ function camera(m: MeshBuilder, c: Plane): void {
   put(frame(0.16, 0.05, 0.23, 0.10), SIGN_BROWN, LENS_OFF);
 }
 
+
+/**
+ * The wave on the plate, white on the brown: a border and three ribbons of a wave, each a run of parallelograms (a vertical band between consecutive points of the wave, so neighbours meet on a shared edge and
+ * lie over nothing). The wave's points are the sine's at every eighth of its period, written out (no trigonometry in the file's rules, and a pictogram does not show the fourth decimal).
+ */
+const WAVE_Y: readonly number[] = [0, 0.7071, 1, 0.7071, 0, -0.7071, -1, -0.7071];
+function wave(m: MeshBuilder, c: Plane): void {
+  const K = PICTO_SCALE;
+  const h = SIGN.half;
+  const w = 0.025 * K;
+  const inset = 0.03 * K;
+  const frame = (u0: number, v0: number, u1: number, v1: number): readonly (readonly [number, number])[] => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+  const e = h - inset;
+  for (const bar of [frame(-e, e - w, e, e), frame(-e, -e, e, -e + w), frame(-e, -e + w, -e + w, e - w), frame(e - w, -e + w, e, e - w)]) shape(m, c, bar, SIGN_WHITE, BORDER_OFF);
+  // Three ribbons, one period and a half long each: 12 points a ribbon, 0.05 apart in the plate's own 0.8 m frame.
+  const STEPS = 12;
+  const du = 0.048;
+  const amp = 0.05;
+  const band = 0.032;
+  for (const row of [0.15, 0, -0.15]) {
+    const at = (i: number): readonly [number, number] => [(i - STEPS / 2) * du * K, (row + amp * (WAVE_Y[i % 8] as number)) * K];
+    for (let i = 0; i < STEPS; i++) {
+      const [u0, v0] = at(i);
+      const [u1, v1] = at(i + 1);
+      shape(m, c, [[u0, v0 - band * K], [u1, v1 - band * K], [u1, v1 + band * K], [u0, v0 + band * K]], SIGN_WHITE, BORDER_OFF);
+    }
+  }
+}
+
 /** A sign ahead: its post and plate, built under `withKnock` (a car knocks it down), the plate facing the traffic that reads it. */
-function sign(m: MeshBuilder, t: StopTable, s: PadSign, lod: PadLod, ground: (x: number, z: number) => number): void {
+function sign(m: MeshBuilder, t: StopTable, s: PadSign, kind: number, lod: PadLod, ground: (x: number, z: number) => number): void {
   const x = padX(t, s.u, s.z);
   const y0 = ground(x, s.z);
   const tan = tangentOf(t, s.z);
@@ -189,7 +218,7 @@ function sign(m: MeshBuilder, t: StopTable, s: PadSign, lod: PadLod, ground: (x:
       const pts: [number, number][] = [[-h, -h], [h, -h], [h, h], [-h, h]];
       // The plate's face and the camera on it are sheeted (retroreflective, as the highway's signs are: `withRetro`), the plate at a third of the camera's share; its back and its post are not.
       withRetro(PLATE_SHEETING, () => m.poly(pts.map(([u, v]) => corner(c, u, v, PLATE_OFF)), [c.nx, 0, c.nz], SIGN_BROWN));
-      if (lod === 0) withRetro(CAMERA_SHEETING, () => camera(m, c));
+      if (lod === 0) withRetro(CAMERA_SHEETING, () => (kind === BEACH ? wave(m, c) : camera(m, c)));
       m.poly(pts.map(([u, v]) => corner(c, -u, v, PLATE_BACK)).reverse(), [-c.nx, 0, -c.nz], SIGN_BACK);
     });
   });
@@ -201,7 +230,7 @@ export function* signSlices(seed: number, stop: number, which: number, lod: PadL
   const sg = s?.l.signs[which];
   if (s === null || sg === undefined) return { solid: null };
   const m = new MeshBuilder();
-  sign(m, s.t, sg, lod, (x, z) => elevationSampleAt(seed, x, z).h);
+  sign(m, s.t, sg, s.l.kind, lod, (x, z) => elevationSampleAt(seed, x, z).h);
   if (sliceDue()) yield;
   return { solid: m.vertices > 0 ? m.take() : null };
 }
@@ -263,6 +292,77 @@ function bench(m: MeshBuilder, t: StopTable, z: number, lod: PadLod, ground: (x:
     });
   });
 }
+
+
+const SHED_WALL: Rgb = [0.56, 0.55, 0.52];
+const SHED_ROOF: Rgb = [0.3, 0.32, 0.34];
+const SHED_DOOR: Rgb = [0.2, 0.34, 0.3];
+const SHED_VENT: Rgb = [0.09, 0.09, 0.1];
+/** The shed: block walls to `SHED_WALL_H`, a gable roof over them (the ridge along its length, eaves over the two long sides), its door and a vent drawn as faces on the wall toward the road. */
+const SHED_WALL_H = SHED_HEIGHT - 0.3;
+const SHED_RIDGE = SHED_HEIGHT + 0.35;
+const SHED_EAVE = 0.2;
+/** A thing on the door's wall stands this far off it, metres (more than the depth buffer's 2 cm). */
+const DOOR_OFF = 0.03;
+
+function shed(m: MeshBuilder, t: StopTable, sh: NonNullable<PadLayout["shed"]>, lod: PadLod, ground: (x: number, z: number) => number): void {
+  const { ux, uz } = sh;
+  // `v`, across the shed, is `(uz, -ux)`: inland, away from the road. The door's wall is the one at -v.
+  const vx = uz;
+  const vz = -ux;
+  const y0 = ground(sh.x, sh.z);
+  const hu = SHED_HALF_ALONG;
+  const hv = SHED_HALF_ACROSS;
+  const at = (a: number, b: number, y: number): Vec3 => [sh.x + ux * a + vx * b, y0 + y, sh.z + uz * a + vz * b];
+  withMat("concrete", () => {
+    if (lod === 1) {
+      m.box(sh.x, sh.z, y0, ux, uz, hu, hv, SHED_WALL_H + 0.3, SHED_WALL, SHED_ROOF, true, null);
+      return;
+    }
+    m.box(sh.x, sh.z, y0, ux, uz, hu, hv, SHED_WALL_H, SHED_WALL, SHED_WALL, false, null);
+  });
+  if (lod === 1) return;
+  // The roof: two planes from the eaves to the ridge, each with a face under it, and the two ends closed under the planes.
+  const ou = hu + SHED_EAVE;
+  const ov = hv + SHED_EAVE;
+  const eave = SHED_WALL_H - 0.02;
+  const skin = 0.06;
+  withMat("painted", () => {
+    for (const side of [-1, 1]) {
+      const e0 = at(-ou, side * ov, eave);
+      const e1 = at(ou, side * ov, eave);
+      const r1 = at(ou, 0, SHED_RIDGE);
+      const r0 = at(-ou, 0, SHED_RIDGE);
+      // The plane's normal leans away from the ridge: up and out over the eave.
+      const slope = (SHED_RIDGE - eave) / ov;
+      const n: Vec3 = [(vx * side * slope) / Math.sqrt(1 + slope * slope), 1 / Math.sqrt(1 + slope * slope), (vz * side * slope) / Math.sqrt(1 + slope * slope)];
+      m.poly([e0, e1, r1, r0], n, SHED_ROOF);
+      // Its underside, `skin` lower, facing down and in.
+      const lower = (p: Vec3): Vec3 => [p[0], p[1] - skin, p[2]];
+      m.poly([lower(e0), lower(r0), lower(r1), lower(e1)], [-n[0], -n[1], -n[2]], scaledRoof());
+      // The edge of the plane at the eave: a strip `skin` high.
+      m.poly([e0, lower(e0), lower(e1), e1], [vx * side, 0, vz * side], SHED_ROOF);
+    }
+    // The gable ends: a triangle under the roof's underside on each end wall, set in a hand from the end of the roof.
+    for (const end of [-1, 1]) {
+      const g0 = at(end * hu, -hv, SHED_WALL_H);
+      const g1 = at(end * hu, hv, SHED_WALL_H);
+      const g2 = at(end * hu, 0, SHED_RIDGE - skin - 0.02);
+      m.poly([g0, g1, g2], [ux * end, 0, uz * end], SHED_WALL);
+    }
+  });
+  // The door and the vent: faces on the road's wall (at -v), `DOOR_OFF` off it.
+  withMat("painted", () => {
+    const wallFace = -hv - DOOR_OFF;
+    const door = [at(0.1, wallFace, 0.0), at(1.1, wallFace, 0.0), at(1.1, wallFace, 2.0), at(0.1, wallFace, 2.0)];
+    // Facing the road: toward -v.
+    m.poly(door, [-vx, 0, -vz], SHED_DOOR);
+    const vent = [at(-1.1, wallFace, 1.85), at(-0.5, wallFace, 1.85), at(-0.5, wallFace, 2.1), at(-1.1, wallFace, 2.1)];
+    m.poly(vent, [-vx, 0, -vz], SHED_VENT);
+  });
+  void t;
+}
+const scaledRoof = (): Rgb => [SHED_ROOF[0] * 0.6, SHED_ROOF[1] * 0.6, SHED_ROOF[2] * 0.6];
 
 /** A bin: a round steel can with a lid, built under `withKnock`. */
 function bin(m: MeshBuilder, t: StopTable, z: number, lod: PadLod, ground: (x: number, z: number) => number): void {
@@ -329,6 +429,7 @@ export function* padSlices(seed: number, stop: number, lod: PadLod): Slices<{ fl
   bench(solid, t, l.bench.z, lod, ground);
   bin(solid, t, l.bin.z, lod, ground);
   if (l.table !== null) table(solid, t, l.table.u, l.table.z, lod, ground);
+  if (l.shed !== null) shed(solid, t, l.shed, lod, ground);
   if (sliceDue()) yield;
   return { flat: flat.vertices > 0 ? flat.take() : null, solid: solid.vertices > 0 ? solid.take() : null };
 }

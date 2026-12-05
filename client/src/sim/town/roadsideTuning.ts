@@ -13,8 +13,8 @@
 
 /** The version of the table: raised whenever the same world gives different stops. */
 export const ROADSIDE_GEN = 4;
-/** The version of the ground a pull-off lays (`groundStop.ts`, with the mask and the paved ground that go with it): raised whenever the same stop would give a different ground, mask or paving. */
-export const ROADSIDE_GROUND = 1;
+/** The version of the ground a pull-off lays (`groundStop.ts`, with the mask and the paved ground that go with it): raised whenever the same stop would give a different ground, mask or paving. 2: a beach access's lot is laid as a pull-off's pad is (the kinds that lay a lot are `LOT_KIND_MASK`); a pull-off's own ground is as it was. */
+export const ROADSIDE_GROUND = 2;
 
 /** A slot is this much of the highway's length, metres: `s = floor(z / SLOT)`. */
 export const SLOT = 256;
@@ -68,6 +68,8 @@ export const PULLOFF = 0;
 export const BEACH = 1;
 export const GAS = 2;
 export const KINDS = 3;
+/** The kinds whose lot is laid on the ground (graded, gravelled, with a drive from the highway): a pull-off's and a beach access's. A gas station's is a later stage's. */
+export const LOT_KIND_MASK = (1 << PULLOFF) | (1 << BEACH);
 
 /** A footprint (along the road by across it), metres: a bay for a pull-off, a bench for a beach access and a small gas station, a lot for a large one. */
 export const BAY_LENGTH = 40;
@@ -153,6 +155,34 @@ export const RAIL_HALF = 18.6;
 export const SIGN_AHEAD = 402;
 export const SIGN_U = 8.2;
 
+/**
+ * What stands on a beach access's lot, from the pad's centre (across from the highway's centre line, along z), metres: a toilet shed at the lot's far end (a solid box, its door toward the road), half along and half across.
+ * The bench and the bin stand where a pull-off's do (`pad.ts`).
+ */
+export const SHED_U = 28.5;
+export const SHED_HALF_ALONG = 1.5;
+export const SHED_HALF_ACROSS = 1.2;
+export const SHED_HEIGHT = 2.5;
+/**
+ * The way down on foot (`stair.ts`), metres. From the drive's mouth, `CROSS_DZ` along the road either way (the first that serves), a walker crosses the highway (nothing is drawn there) and the railroad on a boarded crossing
+ * across the line: its boards `CROSS_HALF` each side of the track's centre and `CROSS_WIDE` each side of its axis, their top `CROSS_TOP` over the bed (the rails' heads are 0.36) on ramps `CROSS_RAMP` long; then
+ * down the seaward bank on a line sheared up to `WAY_SHEAR` of its length along the road, to where the ground is `WAY_FOOT_H` over the sea or less (and `WAY_FOOT_MIN` or more: not water). The flight is
+ * `WAY_HALF` each side of its line, within `WAY_LENGTH_MOST` long, its risers at most `WAY_RISER_MOST`, its posts at most `WAY_POST_MOST` tall; where the ground along the line never climbs steeper than `WAY_PATH_SLOPE` over 2 m it is a gravel path, not a stair.
+ */
+export const CROSS_DZ = 9;
+export const CROSS_HALF = 1.9;
+export const CROSS_WIDE = 0.7;
+export const CROSS_TOP = 0.34;
+export const CROSS_RAMP = 0.55;
+export const WAY_SHEAR = 0.35;
+export const WAY_HALF = 0.6;
+export const WAY_FOOT_H = 3;
+export const WAY_FOOT_MIN = 0.7;
+export const WAY_LENGTH_MOST = 80;
+export const WAY_RISER_MOST = 0.3;
+export const WAY_POST_MOST = 2.5;
+export const WAY_PATH_SLOPE = 0.25;
+
 /** What the table declares of itself for the level id: spread into the place's tunables (`place.ts`). */
 export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   ROADSIDE_GEN,
@@ -227,4 +257,22 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   RAIL_HALF,
   SIGN_AHEAD,
   SIGN_U,
+  SHED_U,
+  SHED_HALF_ALONG,
+  SHED_HALF_ACROSS,
+  SHED_HEIGHT,
+  CROSS_DZ,
+  CROSS_HALF,
+  CROSS_WIDE,
+  CROSS_TOP,
+  CROSS_RAMP,
+  WAY_SHEAR,
+  WAY_HALF,
+  WAY_FOOT_H,
+  WAY_FOOT_MIN,
+  WAY_LENGTH_MOST,
+  WAY_RISER_MOST,
+  WAY_POST_MOST,
+  WAY_PATH_SLOPE,
+  LOT_KIND_MASK,
 };

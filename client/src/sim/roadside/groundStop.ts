@@ -16,8 +16,7 @@
  * comparisons.
  *
  * **Not here:** the engine's cliff bands (`cliffKeepD`): a pull-off's pad lies at `|u|` of 20 or less, where the engine's cliff mask is exactly zero (`CLIFF_ROAD_NEAR` 30), so keeping the bands off it changes
- * nothing; the stage that lays a lot as wide as a gas station's adds the keep. Gas stations and beach accesses (and every sea-side record, which the table does not hold at `SEA_STOPS` 0): their records
- * stay in the table and lay nothing.
+ * nothing; the stage that lays a lot as wide as a gas station's adds the keep. A beach access's lot is laid the same way (`LOT_KIND_MASK`: its bench is 40 by 25, a pull-off's bay 40 by 10); a gas station's (and every sea-side record, which the table does not hold at `SEA_STOPS` 0) lays nothing here.
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only. Nothing is allocated per sample (`test/roadside/groundNoAlloc.test.ts`).
  */
@@ -30,7 +29,7 @@ import { regs, readView } from "../town/regs.js";
 import type { R3 } from "../town/regs.js";
 import { PAD_HALF, PAD_H0, PAD_KIND, PAD_SA, PAD_SC, PAD_SIDE, PAD_TERRACED, PAD_U_HI, PAD_U_LO, PAD_Z, loadGrade, loadPad, offsetAt, padAt, padAtU } from "./lookup.js";
 import { readingWithoutStops } from "./reading.js";
-import { PAD_CLUTTER_RAMP, PAD_CLUTTER_SHUT, PAD_FLAT_NEAR, PAD_RAMP, PAD_TREE_RAMP, PAD_TREE_SHUT, PULLOFF } from "./tunables.js";
+import { LOT_KIND_MASK, PAD_CLUTTER_RAMP, PAD_CLUTTER_SHUT, PAD_FLAT_NEAR, PAD_RAMP, PAD_TREE_RAMP, PAD_TREE_SHUT } from "./tunables.js";
 
 /** Where `padGroundInto` leaves the ground with the pad laid over it. Read at once, before any other call. */
 export const PAD_GROUND_R = regs<R3>(3);
@@ -58,7 +57,7 @@ export function padGroundInto(seed: number, z: number, u: number, uDz: number, s
   if (i < 0) return false;
   loadPad(i, PAD);
 
-  if (PAD[PAD_KIND] !== PULLOFF || (PAD[PAD_SIDE] as number) < 0) return false;
+  if (((LOT_KIND_MASK >> (PAD[PAD_KIND] as number)) & 1) === 0 || (PAD[PAD_SIDE] as number) < 0) return false;
   const dzc = z - (PAD[PAD_Z] as number);
   const along = (dzc < 0 ? -dzc : dzc) - (PAD[PAD_HALF] as number);
   const across = u - (PAD[PAD_U_HI] as number);
@@ -158,7 +157,7 @@ export function padFeatureMask(seed: number, x: number, z: number, mask: Feature
   const i = padAt(seed, x, z);
   if (i < 0) return mask;
   loadPad(i, PAD);
-  if (PAD[PAD_KIND] !== PULLOFF || (PAD[PAD_SIDE] as number) < 0) return mask;
+  if (((LOT_KIND_MASK >> (PAD[PAD_KIND] as number)) & 1) === 0 || (PAD[PAD_SIDE] as number) < 0) return mask;
   const u = offsetAt(x, z);
   const d = flatDistance(u, z);
   const tree = d < PAD_TREE_SHUT + PAD_TREE_RAMP ? (smootherstepInto(PAD_TREE_SHUT, PAD_TREE_SHUT + PAD_TREE_RAMP, d), STEP_R[0] as number) : 1;
@@ -186,7 +185,7 @@ export function padPavedDistance(seed: number, x: number, z: number): number {
   const i = padAt(seed, x, z);
   if (i < 0) return Infinity;
   loadPad(i, PAD);
-  if (PAD[PAD_KIND] !== PULLOFF || (PAD[PAD_SIDE] as number) < 0) return Infinity;
+  if (((LOT_KIND_MASK >> (PAD[PAD_KIND] as number)) & 1) === 0 || (PAD[PAD_SIDE] as number) < 0) return Infinity;
   const d = flatDistance(offsetAt(x, z), z);
   return d <= 0 ? -1 : d * SHRINK;
 }

@@ -11,7 +11,7 @@ import { FURNITURE_PANEL, FURNITURE_SLOT_STATIONS, FURNITURE_STATION, ROADSIDE_F
 import { bridgeOfValley } from "../../src/sim/town/bridgeDeck.js";
 import { installStops } from "../../src/sim/roadside/prepare.js";
 import { padMouth, padsOf } from "../../src/sim/roadside/pad.js";
-import { APRON_ROAD_HALF, PULLOFF } from "../../src/sim/roadside/tunables.js";
+import { APRON_ROAD_HALF, LOT_KIND_MASK, PULLOFF } from "../../src/sim/roadside/tunables.js";
 import { walked, WORLDS } from "./worlds.js";
 
 const MARGIN = 2;
@@ -51,7 +51,7 @@ describe("the furniture and a pull-off's mouth", () => {
     for (const seed of WORLDS) {
       const t = walked(seed).table;
       const stops: number[] = [];
-      for (let i = 0; i < t.n; i++) if (t.kind[i] === PULLOFF) stops.push(i);
+      for (let i = 0; i < t.n; i++) if (((LOT_KIND_MASK >> (t.kind[i] as number)) & 1) === 1) stops.push(i);
       // What stood there before the table was held: built first, in this thread, with none.
       const before = new Map<number, ReturnType<typeof slotTable>>();
       for (const i of stops) for (const s of slotsAround(t.z[i] as number, 40)) if (!before.has(s)) before.set(s, slotTable(seed, s));

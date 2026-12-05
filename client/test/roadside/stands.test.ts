@@ -22,8 +22,8 @@ describe("the versions and the level id", () => {
   it("spreads the stops' tunables into the place's, each with its own value, so the level id moves with them", () => {
     const placed = PORTASHTON_PLACE.tunables ?? {};
     for (const [key, v] of Object.entries(ROADSIDE_TUNABLES)) expect(placed[key], `${key} is in the place's tunables`).toBe(v);
-    expect(placed.ROADSIDE_GROUND).toBe(1);
-    expect(ROADSIDE_TUNABLES.ROADSIDE_GROUND).toBe(1);
+    expect(placed.ROADSIDE_GROUND).toBe(2);
+    expect(ROADSIDE_TUNABLES.ROADSIDE_GROUND).toBe(2);
     for (const v of Object.values(ROADSIDE_TUNABLES)) expect(Number.isFinite(v)).toBe(true);
     expect(ROADSIDE_TUNABLES.ROADSIDE_GEN).toBe(4);
     for (const key of ["PACE_MIN", "PACE_MAX", "PACE_FLOOR", "PACE_PICK", "GAS_GAP", "BEACH_GAP"]) expect(ROADSIDE_TUNABLES[key], key).toBeGreaterThan(0);

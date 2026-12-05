@@ -15,7 +15,10 @@ import { elevationSampleAt, terrainVariant } from "@csarkosh/engine/sim/terrain"
 import { describe, expect, it } from "vitest";
 import { installStops } from "../../src/sim/roadside/prepare.js";
 import { whileReadingWithoutStops } from "../../src/sim/roadside/reading.js";
-import { PULLOFF, ROADSIDE_GROUND, PAD_FLAT_NEAR, PAD_BANK_MOST } from "../../src/sim/roadside/tunables.js";
+import { LOT_KIND_MASK, PULLOFF, ROADSIDE_GROUND, PAD_FLAT_NEAR, PAD_BANK_MOST } from "../../src/sim/roadside/tunables.js";
+
+/** Whether stop `i` of a table lays a lot (a pull-off's or a beach access's). */
+const lotOf = (t: { kind: Uint8Array }, i: number): boolean => ((LOT_KIND_MASK >> (t.kind[i] as number)) & 1) === 1;
 import { padGroundD } from "../../src/sim/roadside/groundStop.js";
 import { loadGrade, stopsFor } from "../../src/sim/roadside/lookup.js";
 import { whileReadingSite } from "../../src/sim/town/reading.js";
@@ -43,9 +46,9 @@ function plane(t: ReturnType<typeof held>, i: number, u: number, z: number): num
   return (t.h0[i] as number) + (t.sa[i] as number) * (z - (t.z[i] as number)) + (t.sc[i] as number) * (u - uMid);
 }
 
-describe("a pull-off's ground", () => {
-  it("is versioned: ROADSIDE_GROUND 1", () => {
-    expect(ROADSIDE_GROUND).toBe(1);
+describe("a lot's ground (a pull-off's and a beach access's)", () => {
+  it("is versioned: ROADSIDE_GROUND 2 (a beach access's lot is laid as a pull-off's)", () => {
+    expect(ROADSIDE_GROUND).toBe(2);
   });
 
   it("lays the pad's plane over the pad and the strip to the highway, within 5 cm, in every world", () => {
@@ -54,7 +57,7 @@ describe("a pull-off's ground", () => {
     for (const seed of SEEDS) {
       const t = held(seed);
       for (let i = 0; i < t.n; i++) {
-        if (t.kind[i] !== PULLOFF) continue;
+        if (!lotOf(t, i)) continue;
         pads++;
         const zc = t.z[i] as number;
         const half = (t.length[i] as number) / 2;
@@ -78,7 +81,7 @@ describe("a pull-off's ground", () => {
       const w = walked(seed);
       const t = held(seed);
       for (let i = 0; i < t.n; i++) {
-        if (t.kind[i] !== PULLOFF) continue;
+        if (!lotOf(t, i)) continue;
         const reach = (t.length[i] as number) / 2 + PAD_BANK_MOST;
         expect(Math.abs((t.z[i] as number) - COVE_Z) - reach, `stop ${i} of world ${seed} near the cove`).toBeGreaterThanOrEqual(850);
         expect((t.z[i] as number) + reach <= w.reachZ[0] || (t.z[i] as number) - reach >= w.reachZ[1], `stop ${i} of world ${seed} in the town's reach`).toBe(true);
@@ -114,7 +117,7 @@ describe("a pull-off's ground", () => {
     for (const seed of SEEDS) {
       const t = held(seed);
       for (let i = 0; i < t.n; i++) {
-        if (t.kind[i] !== PULLOFF) continue;
+        if (!lotOf(t, i)) continue;
         const zc = t.z[i] as number;
         const half = (t.length[i] as number) / 2;
         const uHi = (t.near[i] as number) + (t.depth[i] as number);
@@ -174,7 +177,7 @@ describe("a pull-off's ground", () => {
     for (const seed of SEEDS) {
       const t = held(seed);
       for (let i = 0; i < t.n; i++) {
-        if (t.kind[i] !== PULLOFF) continue;
+        if (!lotOf(t, i)) continue;
         const zc = t.z[i] as number;
         const half = (t.length[i] as number) / 2;
         // The bed (and the ramp's first metre beyond it), the railroad's bench and the strip between, at the pad's z and past it by the widest bank.
@@ -195,7 +198,7 @@ describe("a pull-off's ground", () => {
     for (const seed of [20261121, 1, 7]) {
       const t = held(seed);
       for (let i = 0; i < t.n; i++) {
-        if (t.kind[i] !== PULLOFF) continue;
+        if (!lotOf(t, i)) continue;
         const zc = t.z[i] as number;
         const x = xAt(seed, 14, zc);
         const real = elevationSampleAt(seed, x, zc);
@@ -212,7 +215,7 @@ describe("a pull-off's ground", () => {
     const t = held(seed);
     let checked = 0;
     for (let i = 0; i < t.n; i++) {
-      if (t.kind[i] !== PULLOFF) continue;
+      if (!lotOf(t, i)) continue;
       const zc = t.z[i] as number;
       const half = (t.length[i] as number) / 2;
       for (const [u, dz] of [[6.8, half + 6], [14, half + 3], [24, 0], [26, 9], [30, -half - 5], [36, 4], [8, -half - 9]] as const) {
@@ -258,7 +261,7 @@ describe("a pull-off's feature mask", () => {
     for (const seed of SEEDS) {
       const t = held(seed);
       for (let i = 0; i < t.n; i++) {
-        if (t.kind[i] !== PULLOFF) continue;
+        if (!lotOf(t, i)) continue;
         const zc = t.z[i] as number;
         const half = (t.length[i] as number) / 2;
         const uHi = (t.near[i] as number) + (t.depth[i] as number);

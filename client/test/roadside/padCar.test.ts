@@ -17,7 +17,7 @@ import { GRAVEL, OPEN, PAVED } from "../../src/sim/car/types.js";
 import { WALK_RULES, type Walker } from "../../src/sim.js";
 import { PAD_ID_BASE, TABLE_BIT, constrainPad, padKnock, padMouth, padSurfaceAtU, padTouching, padsOf, centreOf } from "../../src/sim/roadside/pad.js";
 import { installStops } from "../../src/sim/roadside/prepare.js";
-import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, GAS, LOT_INSET, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SIGN_AHEAD, SIGN_U } from "../../src/sim/roadside/tunables.js";
+import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, GAS, LOT_INSET, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SHED_HALF_ACROSS, SHED_HALF_ALONG, SIGN_AHEAD, SIGN_U } from "../../src/sim/roadside/tunables.js";
 import { polesIn } from "../../src/sim/town/powerLine.js";
 import { knockablesFor } from "../../src/sim/town/knockables.js";
 import { spanAt } from "../../src/sim/town/bridgeDeck.js";
@@ -60,36 +60,51 @@ function steerTo(car: Car, tx: number, tz: number): number {
   return Math.max(-1, Math.min(1, (3 * (dx * car.hz - dz * car.hx)) / len));
 }
 
-describe("the layout of the pull-offs", () => {
-  it("has a rail, a bench, a bin and the table where the hash has it, and a sign each way where it can stand, at every pull-off of 41 worlds; and nothing at a gas station or a beach access", () => {
+describe("the layout of the lots", () => {
+  it("has a rail, a bench, a bin and the table where the hash has it, and a sign each way where it can stand, at every pull-off of 41 worlds; a shed, a bench, a bin and the signs and no rail at every beach access; and nothing at a gas station", () => {
     let withTable = 0;
     let pull = 0;
+    let beach = 0;
     let signs = 0;
     for (const seed of WORLDS) {
       const t = walked(seed).table;
       installStops(seed, t);
       const p = padsOf(seed);
       const reach = reachOf(seed);
-      expect(p.layouts.length).toBe(t.kind.reduce((n, k) => n + (k === PULLOFF ? 1 : 0), 0));
+      expect(p.layouts.length).toBe(t.kind.reduce((n, k) => n + (k === PULLOFF || k === BEACH ? 1 : 0), 0));
       for (const l of p.layouts) {
-        pull++;
         const zc = t.z[l.stop] as number;
+        if (l.kind === PULLOFF) pull++;
+        else beach++;
+        expect(l.kind).toBe(t.kind[l.stop]);
         // The mouth is the table's station moved along the pad, clear of every pole of the power line.
         expect(Math.abs(l.mouth - zc)).toBeLessThanOrEqual(12);
         for (const pole of polesIn(seed, l.mouth - 20, l.mouth + 20)) expect(Math.abs(pole.z - l.mouth), `a pole in the drive of stop ${l.stop} of world ${seed}`).toBeGreaterThanOrEqual(6.5);
-        // The rail: two runs on the pad's near edge with the mouth's gap between, inside the pad.
-        expect(l.rail.length).toBe(2);
-        expect(l.rail[0]?.z1).toBeCloseTo(l.mouth - RAIL_GAP, 9);
-        expect(l.rail[1]?.z0).toBeCloseTo(l.mouth + RAIL_GAP, 9);
-        for (const run of l.rail) {
-          expect(run.u).toBe(RAIL_U);
-          expect(run.z0).toBeGreaterThanOrEqual(zc - RAIL_HALF - 1e-9);
-          expect(run.z1).toBeLessThanOrEqual(zc + RAIL_HALF + 1e-9);
+        if (l.kind === PULLOFF) {
+          // The rail: two runs on the pad's near edge with the mouth's gap between, inside the pad.
+          expect(l.rail.length).toBe(2);
+          expect(l.rail[0]?.z1).toBeCloseTo(l.mouth - RAIL_GAP, 9);
+          expect(l.rail[1]?.z0).toBeCloseTo(l.mouth + RAIL_GAP, 9);
+          for (const run of l.rail) {
+            expect(run.u).toBe(RAIL_U);
+            expect(run.z0).toBeGreaterThanOrEqual(zc - RAIL_HALF - 1e-9);
+            expect(run.z1).toBeLessThanOrEqual(zc + RAIL_HALF + 1e-9);
+          }
+          expect(l.shed).toBeNull();
+          if (l.table !== null) withTable++;
+          expect(l.table !== null).toBe((((t.hash[l.stop] as number) & TABLE_BIT) !== 0));
+        } else {
+          // A beach access: no rail and no table; a shed at the lot's far end, inside the pad, off the drive's apron.
+          expect(l.rail.length).toBe(0);
+          expect(l.table).toBeNull();
+          expect(l.shed).not.toBeNull();
+          const sh = l.shed as NonNullable<typeof l.shed>;
+          expect(sh.u - SHED_HALF_ACROSS).toBeGreaterThan((t.near[l.stop] as number) + LOT_INSET);
+          expect(sh.u + SHED_HALF_ACROSS).toBeLessThan((t.near[l.stop] as number) + (t.depth[l.stop] as number) - LOT_INSET);
+          expect(Math.abs(sh.z - zc) + SHED_HALF_ALONG).toBeLessThan((t.length[l.stop] as number) / 2 - LOT_INSET);
         }
         expect(l.bench.id).toBe(PAD_ID_BASE + 16 * l.stop);
         expect(l.bin.id).toBe(PAD_ID_BASE + 16 * l.stop + 1);
-        if (l.table !== null) withTable++;
-        expect(l.table !== null).toBe((((t.hash[l.stop] as number) & TABLE_BIT) !== 0));
         // Signs: 402 m before the mouth for the traffic that comes to it, outside the town's reach and off every bridge.
         for (const s of l.signs) {
           signs++;
@@ -100,10 +115,11 @@ describe("the layout of the pull-offs", () => {
           expect(spanAt(seed, s.z)).toBeNull();
         }
       }
-      // No gas station or beach access has an id or a wall.
-      for (let i = 0; i < t.n; i++) if (t.kind[i] === GAS || t.kind[i] === BEACH) expect(Number.isNaN(p.mouth[i] as number)).toBe(true);
+      // No gas station has an id or a wall.
+      for (let i = 0; i < t.n; i++) if (t.kind[i] === GAS) expect(Number.isNaN(p.mouth[i] as number)).toBe(true);
     }
     expect(pull).toBeGreaterThan(500);
+    expect(beach).toBeGreaterThan(100);
     expect(withTable, "some pads have a table and some do not").toBeGreaterThan(pull / 4);
     expect(withTable).toBeLessThan((3 * pull) / 4);
     expect(signs).toBeGreaterThan(pull);

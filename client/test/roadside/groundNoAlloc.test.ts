@@ -18,7 +18,7 @@ import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it, vi } from "vitest";
 import { padGroundInto, PAD_GROUND_R } from "../../src/sim/roadside/groundStop.js";
 import { missed, padAt, padAtU, stopsFor } from "../../src/sim/roadside/lookup.js";
-import { PULLOFF } from "../../src/sim/roadside/tunables.js";
+import { LOT_KIND_MASK } from "../../src/sim/roadside/tunables.js";
 
 const GROUND = readFileSync(new URL("../../src/sim/roadside/groundStop.ts", import.meta.url), "utf8");
 const LOOKUP = readFileSync(new URL("../../src/sim/roadside/lookup.ts", import.meta.url), "utf8");
@@ -112,7 +112,7 @@ function places(): { us: Int32Array; zs: Int32Array } {
   const us: number[] = [];
   const zs: number[] = [];
   for (let i = 0; i < t.n; i++) {
-    if (t.kind[i] !== PULLOFF) continue;
+    if (((LOT_KIND_MASK >> (t.kind[i] as number)) & 1) === 0) continue;
     const zc = Math.round(t.z[i] as number);
     for (let dz = -60; dz <= 60; dz += 6) for (const u of [-20, 0, 3, 6, 8, 10, 15, 19, 21, 25, 30, 40, 55]) {
       us.push(u);

@@ -17,7 +17,7 @@ import { PAD_FULL, PAD_LOW } from "../../src/game/town/padParts.js";
 import { HIGHWAY_CELL, highwayCell, highwayWorld } from "../../src/game/town/highwayCells.js";
 import { installStops } from "../../src/sim/roadside/prepare.js";
 import { padsOf } from "../../src/sim/roadside/pad.js";
-import { PULLOFF } from "../../src/sim/roadside/tunables.js";
+import { GAS, PULLOFF } from "../../src/sim/roadside/tunables.js";
 import { RULE, unsafePatches } from "../townWorld/townFaces.js";
 import { trianglesOf as nearTriangles, type Tri } from "../townWorld/nearPlanes.js";
 import { walked } from "./worlds.js";
@@ -45,7 +45,8 @@ installStops(SEED, walked(SEED).table);
 for (const s of OTHER) installStops(s, walked(s).table);
 
 const verts = (a: MeshArrays | null): number => (a === null ? 0 : a.positions.length / 3);
-const stopsOf = (seed: number): number[] => padsOf(seed).layouts.map((l) => l.stop);
+/** The pull-offs' stops (a beach access's geometry is `beachGeometry.test.ts`'s). */
+const stopsOf = (seed: number): number[] => padsOf(seed).layouts.filter((l) => l.kind === PULLOFF).map((l) => l.stop);
 
 describe("a pull-off's vertices", () => {
   it("stay between a floor and a cap, near and far, and a sign ahead's too, in three worlds", () => {
@@ -76,11 +77,11 @@ describe("a pull-off's vertices", () => {
     expect(pads).toBeGreaterThan(40);
   }, 120_000);
 
-  it("are nothing at a gas station or a beach access", () => {
+  it("are nothing at a gas station", () => {
     const t = walked(SEED).table;
     let others = 0;
     for (let i = 0; i < t.n; i++) {
-      if (t.kind[i] === PULLOFF) continue;
+      if (t.kind[i] !== GAS) continue;
       const a = padArrays(SEED, i, 0);
       expect(a.flat).toBeNull();
       expect(a.solid).toBeNull();

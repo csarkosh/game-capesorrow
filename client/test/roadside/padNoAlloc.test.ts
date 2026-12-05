@@ -13,7 +13,7 @@ import { CAR_RADIUS } from "../../src/sim/car/body.js";
 import type { Car } from "../../src/sim/car/types.js";
 import { constrainPad, padKnock, padSurfaceAtU, padsOf } from "../../src/sim/roadside/pad.js";
 import { stopsFor } from "../../src/sim/roadside/lookup.js";
-import { PULLOFF } from "../../src/sim/roadside/tunables.js";
+import { LOT_KIND_MASK } from "../../src/sim/roadside/tunables.js";
 
 const SOURCE = readFileSync(new URL("../../src/sim/roadside/pad.ts", import.meta.url), "utf8");
 const HOT = ["padSurfaceAtU", "padKnock", "padTouching", "constrainPad", "padsOf", "lowerBound", "touchesThing"];
@@ -79,7 +79,7 @@ describe("the car's lookups' heap", () => {
     const cars: Car[] = [];
     const hulls: { x: number; y: number; z: number }[] = [];
     for (let i = 0; i < t.n; i++) {
-      if (t.kind[i] !== PULLOFF) continue;
+      if (((LOT_KIND_MASK >> (t.kind[i] as number)) & 1) === 0) continue;
       const zc = Math.round(t.z[i] as number);
       for (let dz = -30; dz <= 30; dz += 6) {
         for (const u of [0, 4, 8, 11, 14, 18, 22, 40]) {

@@ -10,7 +10,7 @@
  */
 import { polesIn } from "../town/powerLine.js";
 import { heldTable } from "./lookup.js";
-import { APRON_ROAD_HALF, PULLOFF } from "./tunables.js";
+import { APRON_ROAD_HALF, LOT_KIND_MASK } from "./tunables.js";
 
 /** How far the drive's mouth may be moved along the pad to clear a pole, and the clearance it keeps of one, metres. */
 export const MOUTH_SHIFT_MOST = 12;
@@ -43,7 +43,7 @@ export function mouthSpans(seed: number): Float64Array | null {
   if (s === undefined) {
     const list: number[] = [];
     for (let i = 0; i < t.n; i++) {
-      if (t.kind[i] !== PULLOFF) continue;
+      if (((LOT_KIND_MASK >> (t.kind[i] as number)) & 1) === 0) continue;
       const m = mouthFor(seed, t.z[i] as number);
       list.push(m - APRON_ROAD_HALF - MOUTH_MARGIN, m + APRON_ROAD_HALF + MOUTH_MARGIN, t.side[i] as number);
     }
