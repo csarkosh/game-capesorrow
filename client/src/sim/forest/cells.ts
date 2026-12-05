@@ -14,7 +14,10 @@ export function cellJ(z: number): number {
   return Math.floor(z / FOREST_CELL);
 }
 
-/** An unsigned 32-bit hash of the seed and the cell, from `Math.imul`, xor and shifts only. */
+/**
+ * A 30-bit hash of the seed and the cell, from `Math.imul`, xor and shifts only. Thirty bits and not thirty-two: a number past 2^30 is a heap number wherever the call is not inlined, and this is asked at every
+ * feature mask's ask; the fields read from it (the odds, the centre's two jitters, the facing, the cabin's) are all within its low thirty bits.
+ */
 export function cellHash(seed: number, i: number, j: number): number {
   let h = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b);
   h ^= Math.imul(i, 0xcc9e2d51);
@@ -22,7 +25,7 @@ export function cellHash(seed: number, i: number, j: number): number {
   h ^= Math.imul(j, 0x1b873593);
   h = Math.imul(h ^ (h >>> 13), 0x297a2d39);
   h ^= h >>> 16;
-  return h >>> 0;
+  return h >>> 2;
 }
 
 /** Whether cell `(i, j)` holds a glade. */
