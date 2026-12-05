@@ -7,10 +7,13 @@
  */
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { cabinPlan, type CabinPlan } from "../../sim/forest/cabin.js";
+import { LINK_EAST, LINK_NORTH, linkIn } from "../../sim/forest/path.js";
 import { FOREST_CELL, FOREST_ORIGIN_X } from "../../sim/forest/tunables.js";
 import { cabinSlices } from "./cabinGeometry.js";
+import { pathChunks, pathSlices } from "./pathGeometry.js";
+import { routeLink, type PathPiece } from "./pathRoute.js";
 import type { RailDraw } from "../town/railParts.js";
-import { createStreamedPart, type PartReach, type StreamedPart } from "../town/streamedPart.js";
+import { createStreamedPart, type PartReach, type PartStats, type StreamedPart } from "../town/streamedPart.js";
 
 /**
  * The reaches, metres: a cabin is built within 700 m (its far level is boxes: a few hundred vertices), let go past 820, and its near level within 160 m, where a board, a pane and a step are over two pixels on a 1,080-pixel
@@ -79,11 +82,105 @@ export function forestMemoSize(): number {
   return MEMO.size;
 }
 
+/**
+ * The foot paths: a second kind of item, one chunk of one piece of one link's route (`pathRoute.ts`, cut into chunks of `PATH_CHUNK` metres by `pathGeometry.ts`), built in the flat layer (one level of detail) within `build` of its middle.
+ * A link is routed once, when a chunk of it is first named, and kept in a memo of at most `PATH_MEMO_MOST` links (the oldest dropped), so a camera flying across many cells routes each link once and the memo stays where it is.
+ */
+export const PATH_FULL: PartReach = { build: 260, release: 320, near: 260 };
+export const PATH_LOW: PartReach = { build: 160, release: 220, near: 160 };
+
+/** An item of the path stream: the stations `from` to `to` of piece `piece` of link (i, j, kind). */
+export type PathItem = {
+  readonly key: number;
+  readonly seed: number;
+  readonly i: number;
+  readonly j: number;
+  readonly kind: number;
+  readonly piece: number;
+  readonly from: number;
+  readonly to: number;
+  /** The chunk's middle, for the distance. */
+  readonly x: number;
+  readonly z: number;
+  readonly path: PathPiece;
+};
+
+/** The distance from (x, z) to the chunk's middle, metres. */
+export function distanceToPathItem(item: PathItem, x: number, z: number): number {
+  const dx = x - item.x;
+  const dz = z - item.z;
+  return Math.sqrt(dx * dx + dz * dz);
+}
+
+export const PATH_MEMO_MOST = 128;
+type LinkMemo = { readonly seed: number; readonly i: number; readonly j: number; readonly kind: number; readonly items: readonly PathItem[] };
+const PATH_MEMO = new Map<number, LinkMemo>();
+const PATH_RING: number[] = [];
+let pathHead = 0;
+
+const linkKey = (i: number, j: number, kind: number): number => (i * 8192 + (j + 4096)) * 2 + kind;
+
+/** The link's chunks, routed on the first ask and kept. */
+function chunksOf(seed: number, i: number, j: number, kind: number): readonly PathItem[] {
+  const key = linkKey(i, j, kind);
+  const kept = PATH_MEMO.get(key);
+  if (kept !== undefined && kept.seed === seed && kept.i === i && kept.j === j && kept.kind === kind) return kept.items;
+  const items: PathItem[] = [];
+  const route = routeLink(seed, i, j, kind);
+  route.pieces.forEach((path, piece) => {
+    const at = pathChunks(path);
+    for (let c = 0; c + 1 < at.length; c++) {
+      const from = at[c] as number;
+      const to = at[c + 1] as number;
+      const mid = (from + to) >> 1;
+      items.push({ key: key * 4096 + piece * 64 + c, seed, i, j, kind, piece, from, to, x: path.xs[mid] as number, z: path.zs[mid] as number, path });
+    }
+  });
+  if (kept === undefined) {
+    if (PATH_RING.length < PATH_MEMO_MOST) PATH_RING.push(key);
+    else {
+      PATH_MEMO.delete(PATH_RING[pathHead] as number);
+      PATH_RING[pathHead] = key;
+      pathHead = (pathHead + 1) % PATH_MEMO_MOST;
+    }
+  }
+  PATH_MEMO.set(key, { seed, i, j, kind, items });
+  return items;
+}
+
+/** The chunks of every link that may lie within `reach` of (x, z) and whose middle is within it, in a fixed order (columns, then rows, upward; east then north), written into `out`. */
+export function forestPathItemsNear(seed: number, x: number, z: number, reach: number, out: PathItem[]): void {
+  out.length = 0;
+  // A link runs from its cell's glade into the next cell east or north: the cells one before the reach's may hold a link that comes into it.
+  const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / FOREST_CELL) - 1);
+  const i1 = Math.floor((x + reach - FOREST_ORIGIN_X) / FOREST_CELL);
+  const j0 = Math.floor((z - reach) / FOREST_CELL) - 1;
+  const j1 = Math.floor((z + reach) / FOREST_CELL);
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      for (let kind = LINK_EAST; kind <= LINK_NORTH; kind++) {
+        if (!linkIn(seed, i, j, kind)) continue;
+        const items = chunksOf(seed, i, j, kind);
+        for (let q = 0; q < items.length; q++) {
+          const item = items[q] as PathItem;
+          if (distanceToPathItem(item, x, z) <= reach) out.push(item);
+        }
+      }
+    }
+  }
+}
+
+/** How many links the path memo holds now, for a test. */
+export function forestPathMemoSize(): number {
+  return PATH_MEMO.size;
+}
+
+/** The forest's streams, the cabins' and the paths', driven as one. */
 export type ForestStream = StreamedPart;
 
 export function createForestStream(host: RenderHost, draw: RailDraw, seed: number, low: boolean): ForestStream {
   const out: ForestItem[] = [];
-  return createStreamedPart<ForestItem>(host, draw, {
+  const cabins = createStreamedPart<ForestItem>(host, draw, {
     name: "forest",
     items: [],
     near: (x, z, reach) => {
@@ -97,4 +194,38 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
     full: FOREST_FULL,
     low: FOREST_LOW,
   }, low);
+  const near: PathItem[] = [];
+  const paths = createStreamedPart<PathItem>(host, draw, {
+    name: "forest_path",
+    items: [],
+    near: (x, z, reach) => {
+      forestPathItemsNear(seed, x, z, reach, near);
+      return near;
+    },
+    distance: distanceToPathItem,
+    *build(it) {
+      return yield* pathSlices(it.seed, it.path, it.from, it.to);
+    },
+    full: PATH_FULL,
+    low: PATH_LOW,
+  }, low);
+  return {
+    seen(planes) {
+      cabins.seen(planes);
+      paths.seen(planes);
+    },
+    stats() {
+      const a = cabins.stats();
+      const b = paths.stats();
+      const sum: PartStats = {
+        items: a.items + b.items, meshes: a.meshes + b.meshes, vertices: a.vertices + b.vertices, triangles: a.triangles + b.triangles,
+        bytes: a.bytes + b.bytes, pending: a.pending + b.pending, byLod: [a.byLod[0] + b.byLod[0], a.byLod[1] + b.byLod[1]],
+      };
+      return sum;
+    },
+    dispose() {
+      cabins.dispose();
+      paths.dispose();
+    },
+  };
 }

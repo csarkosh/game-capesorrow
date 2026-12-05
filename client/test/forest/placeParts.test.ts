@@ -3,10 +3,22 @@
  * with a stable key, at the plan's distance to the cabin's centre, and the reaches.
  */
 import "../../src/terrain.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
 import { placesMade } from "../../src/sim/forest/record.js";
 import { distanceToForestItem, FOREST_FULL, FOREST_LOW, forestItemsNear, forestMemoSize, MEMO_MOST, type ForestItem } from "../../src/game/forest/placeParts.js";
+
+import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
+import { LINK_EAST, LINK_NORTH, linkIn } from "../../src/sim/forest/path.js";
+import * as route from "../../src/game/forest/pathRoute.js";
+import type { RailDraw } from "../../src/game/town/railParts.js";
+import { PATH_FULL, PATH_LOW, PATH_MEMO_MOST, createForestStream, distanceToPathItem, forestPathItemsNear, forestPathMemoSize, type PathItem } from "../../src/game/forest/placeParts.js";
+
+// The router is wrapped so that its calls can be counted; it still does its work.
+vi.mock("../../src/game/forest/pathRoute.js", async (orig) => {
+  const m = await orig<typeof import("../../src/game/forest/pathRoute.js")>();
+  return { ...m, routeLink: vi.fn(m.routeLink) };
+});
 
 const SEED = 20261121;
 
@@ -82,5 +94,80 @@ describe("the forest's items", () => {
     }
     expect(FOREST_FULL).toEqual({ build: 700, release: 820, near: 160 });
     expect(FOREST_LOW).toEqual({ build: 450, release: 570, near: 110 });
+  });
+});
+
+describe("the forest's path items", () => {
+  /** A place near the first link found. */
+  function aLink(): { x: number; z: number } {
+    for (let i = 0; i < 12; i++) for (let j = -12; j < 12; j++) for (const kind of [LINK_EAST, LINK_NORTH]) {
+      if (!linkIn(SEED, i, j, kind)) continue;
+      const out: PathItem[] = [];
+      const piece = route.routeLink(SEED, i, j, kind).pieces[0];
+      if (piece === undefined) continue;
+      forestPathItemsNear(SEED, piece.xs[0] as number, piece.zs[0] as number, 100, out);
+      if (out.length > 0) return { x: piece.xs[0] as number, z: piece.zs[0] as number };
+    }
+    throw new Error("no link");
+  }
+
+  it("names chunks of the links round a point, in a fixed order, the same objects each time, at their middle's distance", () => {
+    const at = aLink();
+    const a: PathItem[] = [];
+    const b: PathItem[] = [];
+    forestPathItemsNear(SEED, at.x, at.z, PATH_FULL.release, a);
+    expect(a.length).toBeGreaterThan(2);
+    forestPathItemsNear(SEED, at.x, at.z, PATH_FULL.release, b);
+    expect(b.length).toBe(a.length);
+    for (let k = 0; k < a.length; k++) {
+      expect(b[k]).toBe(a[k]);
+      expect(distanceToPathItem(a[k] as PathItem, at.x, at.z)).toBeLessThanOrEqual(PATH_FULL.release);
+    }
+    expect(new Set(a.map((o) => o.key)).size).toBe(a.length);
+    const far: PathItem[] = [];
+    forestPathItemsNear(SEED, at.x, at.z, 30, far);
+    expect(far.length).toBeLessThan(a.length);
+  });
+
+  it("routes a link once however often it is asked", () => {
+    const at = aLink();
+    const out: PathItem[] = [];
+    forestPathItemsNear(SEED, at.x, at.z, PATH_FULL.release, out);
+    const calls = vi.mocked(route.routeLink).mock.calls.length;
+    for (let k = 0; k < 200; k++) forestPathItemsNear(SEED, at.x + (k % 7), at.z, PATH_FULL.release, out);
+    expect(vi.mocked(route.routeLink).mock.calls.length).toBe(calls);
+  });
+
+  it("keeps the memo at 128 links or fewer over a sweep of 300 places 400 m apart, and has the tiers' reaches", () => {
+    const out: PathItem[] = [];
+    for (let k = 0; k < 300; k++) {
+      forestPathItemsNear(SEED, 3000 + 400 * (k % 20), 400 * Math.floor(k / 20) - 2400, PATH_FULL.release, out);
+      expect(forestPathMemoSize()).toBeLessThanOrEqual(PATH_MEMO_MOST);
+    }
+    expect(forestPathMemoSize()).toBeGreaterThan(20);
+    expect(PATH_FULL).toEqual({ build: 260, release: 320, near: 260 });
+    expect(PATH_LOW).toEqual({ build: 160, release: 220, near: 160 });
+  });
+
+  it("drives both parts as one: its stats are the sum of the two", () => {
+    const at = aLink();
+    const begun: unknown[] = [];
+    const host = {
+      pose: { x: at.x, y: 0, z: at.z },
+      jobs: { begin: (owner: unknown) => begun.push(owner), cancel: () => undefined },
+      uploads: { dropped: () => undefined },
+    } as unknown as RenderHost;
+    const stream = createForestStream(host, {} as unknown as RailDraw, SEED, false);
+    stream.seen([]);
+    // Every item named within its build reach was begun, and the stream counts them pending: the paths' and the cabins' together.
+    const st = stream.stats();
+    expect(begun.length).toBeGreaterThan(0);
+    expect(st.pending).toBe(begun.length);
+    const near: PathItem[] = [];
+    forestPathItemsNear(SEED, at.x, at.z, PATH_FULL.release, near);
+    const building = near.filter((o) => distanceToPathItem(o, at.x, at.z) <= PATH_FULL.build).length;
+    expect(building).toBeGreaterThan(0);
+    expect(st.pending).toBeGreaterThanOrEqual(building);
+    stream.dispose();
   });
 });
