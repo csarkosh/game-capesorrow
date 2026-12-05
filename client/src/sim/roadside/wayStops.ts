@@ -19,7 +19,7 @@ import { flightSteps, type Bar, type Stand, type Steps } from "../town/steps/fie
 import type { PublicStair, Tread } from "../town/steps/entries.js";
 import { padX, tangentOf } from "./frame.js";
 import { heldTable } from "./lookup.js";
-import { layoutStation } from "./station.js";
+import { layoutStation, STATE_LONG_DEAD } from "./station.js";
 import type { StopTable } from "./stops.js";
 import { WAY_NONE, WAY_STAIR, WAY_STRIDE, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HY, W_HZ, W_LEN, W_UX, W_UZ } from "./stair.js";
 import { BEACH, GAS, LAMP_HALF, SIGN_POST_HALF, CROSS_HALF, CROSS_RAMP, CROSS_TOP, CROSS_WIDE, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_U, WAY_HALF } from "./tunables.js";
@@ -95,7 +95,8 @@ function stationBars(seed: number, t: StopTable, i: number): Bar[] {
     bars.push({ cx: padX(t, u, z), cz: z, ux: tan[0], uz: tan[1], hu: hz, hv: hu, radius: HULL_RADIUS });
   };
   bar(st.store.u, st.store.z, st.store.hz, st.store.hu);
-  for (const p of st.pumps) bar(p.u, p.z, PUMP_BAR.along, PUMP_BAR.across);
+  // (A dead station has no pump: its islands are bare, and no bar stands where nothing is drawn.)
+  if (st.state !== STATE_LONG_DEAD) for (const p of st.pumps) bar(p.u, p.z, PUMP_BAR.along, PUMP_BAR.across);
   for (const isle of st.islands) for (const sg of [-1, 1]) bar(isle.u, isle.z + sg * (isle.hz - 0.45), COLUMN_HALF, COLUMN_HALF);
   if (st.sign !== null) bar(st.sign.u, st.sign.z, SIGN_POST_HALF, SIGN_POST_HALF);
   for (const p of st.posts) bar(p.u, p.z, LAMP_HALF, LAMP_HALF);

@@ -92,6 +92,27 @@ describe("the layout of a gas station, in the 41 worlds", () => {
   }, 600_000);
 });
 
+describe("a walker's bars at a station, in the 41 worlds", () => {
+  it("are the store, a column at each end of each island, the sign's post, the lamp posts and, unless the station is dead, each pump: every drawn thing is a bar and no bar stands where nothing is drawn", () => {
+    let dead = 0;
+    let open = 0;
+    for (const seed of WORLDS) {
+      const t = walked(seed).table;
+      installStops(seed, t);
+      for (const st of padsOf(seed).stations) {
+        const steps = stopStepsNear(seed, padX(t, st.store.u, st.store.z), st.store.z);
+        expect(steps, `world ${seed} stop ${st.stop}: steps at the store`).not.toBeNull();
+        const expected = 1 + 2 * st.islands.length + (st.sign === null ? 0 : 1) + st.posts.length + (st.state === 2 ? 0 : st.pumps.length);
+        expect((steps as NonNullable<typeof steps>).bars.length, `world ${seed} stop ${st.stop} state ${st.state}`).toBe(expected);
+        if (st.state === 2) dead++;
+        else open++;
+      }
+    }
+    expect(dead).toBe(12);
+    expect(open).toBe(186);
+  }, 300_000);
+});
+
 describe("on the played world", () => {
   const table = walked(SEED).table;
   installStops(SEED, table);
