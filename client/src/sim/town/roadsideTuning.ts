@@ -13,8 +13,8 @@
 
 /** The version of the table: raised whenever the same world gives different stops. */
 export const ROADSIDE_GEN = 4;
-/** The version of the ground a pull-off lays (`groundStop.ts`, with the mask and the paved ground that go with it): raised whenever the same stop would give a different ground, mask or paving. 2: a beach access's lot is laid as a pull-off's pad is (the kinds that lay a lot are `LOT_KIND_MASK`); a pull-off's own ground is as it was. */
-export const ROADSIDE_GROUND = 2;
+/** The version of the ground a pull-off lays (`groundStop.ts`, with the mask and the paved ground that go with it): raised whenever the same stop would give a different ground, mask or paving. 2: a beach access's lot is laid as a pull-off's pad is (the kinds that lay a lot are `LOT_KIND_MASK`); a pull-off's own ground is as it was. 3: a gas station's lot is laid too (and the engine's cliff bands are kept off its far side, `groundStop.ts`, `stopKeepD`). */
+export const ROADSIDE_GROUND = 3;
 
 /** A slot is this much of the highway's length, metres: `s = floor(z / SLOT)`. */
 export const SLOT = 256;
@@ -68,8 +68,8 @@ export const PULLOFF = 0;
 export const BEACH = 1;
 export const GAS = 2;
 export const KINDS = 3;
-/** The kinds whose lot is laid on the ground (graded, gravelled, with a drive from the highway): a pull-off's and a beach access's. A gas station's is a later stage's. */
-export const LOT_KIND_MASK = (1 << PULLOFF) | (1 << BEACH);
+/** The kinds whose lot is laid on the ground (graded, with a drive from the highway): a pull-off's and a beach access's (gravel) and a gas station's (asphalt). */
+export const LOT_KIND_MASK = (1 << PULLOFF) | (1 << BEACH) | (1 << GAS);
 
 /** A footprint (along the road by across it), metres: a bay for a pull-off, a bench for a beach access and a small gas station, a lot for a large one. */
 export const BAY_LENGTH = 40;
@@ -191,6 +191,58 @@ export const WAY_FLIGHT = 10;
 export const WAY_LANDING = 1.2;
 export const WAY_CLEAR = 0.05;
 
+
+/**
+ * A gas station (`station.ts`), metres, from the pad's near edge (`NEAR_LAND`, 10 from the centre line) across and from the pad's centre along z; every number the walls and the car's surface read, so each is in the level id.
+ * - **The frontage.** A curb of `CURB_HALF` half width at `CURB_U` from the centre line, with a gap at each mouth (the apron's half width there and `CURB_GAP` more), and a planter behind it to the lot's edge.
+ * - **The islands.** Lanes of `LANE` across, an island `ISLAND_HALF` half wide between them, its half length `ISLAND_HALF_LONG_*` and its pumps `PUMP_SPACING` apart (3 on a large island, 2 on a small), under a canopy `CANOPY_HALF_*` half long, from `CANOPY_FROM_*` to
+ *   `CANOPY_TO_*` across (offsets from the near edge). The large form has two islands (`ISLAND_AT_LARGE`, offsets of their centres) and the small one (`ISLAND_AT_SMALL`).
+ * - **The store.** A box `STORE_WIDTH_*` along the road and `STORE_DEPTH_*` across, its front wall `STORE_FRONT_*` from the near edge, its door toward the road.
+ * - **The pole sign** stands at `SIGN_POST_U` in the planter, on the first of the stations `SIGN_ALONG` from the pad's centre that clears the power line's poles by `SIGN_POLE_CLEAR` and the mouths' aprons by `SIGN_MOUTH_CLEAR`.
+ * - **The lamp posts** stand at `LAMP_U_*` across and `LAMP_Z_*` along from the centre.
+ * - **The states** (`STATE_OPEN`, `STATE_SHUT`: the cumulative percents of the record's hash; the rest is long dead).
+ */
+export const CURB_U = 7.15;
+export const CURB_HALF = 0.15;
+export const CURB_GAP = 0.3;
+export const LANE = 3.5;
+export const ISLAND_HALF = 0.6;
+export const ISLAND_HALF_LONG_LARGE = 5;
+export const ISLAND_HALF_LONG_SMALL = 3.8;
+export const PUMP_SPACING = 4;
+export const ISLAND_AT_LARGE_0 = 10.1;
+export const ISLAND_AT_LARGE_1 = 14.8;
+export const ISLAND_AT_SMALL = 8.5;
+export const CANOPY_FROM_LARGE = 6;
+export const CANOPY_TO_LARGE = 19;
+export const CANOPY_FROM_SMALL = 4.4;
+export const CANOPY_TO_SMALL = 12.6;
+export const CANOPY_HALF_LARGE = 8.5;
+export const CANOPY_HALF_SMALL = 6.5;
+export const STORE_WIDTH_LARGE = 14;
+export const STORE_DEPTH_LARGE = 9;
+export const STORE_FRONT_LARGE = 26;
+export const STORE_WIDTH_SMALL = 10;
+export const STORE_DEPTH_SMALL = 8;
+export const STORE_FRONT_SMALL = 16;
+export const SIGN_POST_U = 8.5;
+export const SIGN_POST_HALF = 0.25;
+export const SIGN_POLE_CLEAR = 4.5;
+export const SIGN_MOUTH_CLEAR = 3;
+export const LAMP_U_LARGE = 36;
+export const LAMP_Z_LARGE = 22;
+export const LAMP_U_SMALL = 23;
+export const LAMP_Z_SMALL = 12;
+export const LAMP_HALF = 0.12;
+export const CAN_U_LARGE = 25.2;
+export const CAN_U_SMALL = 15.4;
+export const STATE_OPEN = 70;
+export const STATE_SHUT = 90;
+/** The mouths of a gas station keep this far from a power pole, and their aprons stay this far inside the lot's ends (`LOT_INSET` and the apron's lot half width are in the pad's own numbers). */
+export const GAS_MOUTH_POLE_CLEAR = 6.5;
+/** The engine's cliff bands are kept off a gas station's pad and this far beyond its flat (ramped), metres. */
+export const CLIFF_KEEP_RAMP = 20;
+
 /** What the table declares of itself for the level id: spread into the place's tunables (`place.ts`). */
 export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   ROADSIDE_GEN,
@@ -289,4 +341,42 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   WAY_LANDING,
   WAY_CLEAR,
   LOT_KIND_MASK,
+  CURB_U,
+  CURB_HALF,
+  CURB_GAP,
+  LANE,
+  ISLAND_HALF,
+  ISLAND_HALF_LONG_LARGE,
+  ISLAND_HALF_LONG_SMALL,
+  PUMP_SPACING,
+  ISLAND_AT_LARGE_0,
+  ISLAND_AT_LARGE_1,
+  ISLAND_AT_SMALL,
+  CANOPY_FROM_LARGE,
+  CANOPY_TO_LARGE,
+  CANOPY_FROM_SMALL,
+  CANOPY_TO_SMALL,
+  CANOPY_HALF_LARGE,
+  CANOPY_HALF_SMALL,
+  STORE_WIDTH_LARGE,
+  STORE_DEPTH_LARGE,
+  STORE_FRONT_LARGE,
+  STORE_WIDTH_SMALL,
+  STORE_DEPTH_SMALL,
+  STORE_FRONT_SMALL,
+  SIGN_POST_U,
+  SIGN_POST_HALF,
+  SIGN_POLE_CLEAR,
+  SIGN_MOUTH_CLEAR,
+  LAMP_U_LARGE,
+  LAMP_Z_LARGE,
+  LAMP_U_SMALL,
+  LAMP_Z_SMALL,
+  LAMP_HALF,
+  CAN_U_LARGE,
+  CAN_U_SMALL,
+  STATE_OPEN,
+  STATE_SHUT,
+  GAS_MOUTH_POLE_CLEAR,
+  CLIFF_KEEP_RAMP,
 };

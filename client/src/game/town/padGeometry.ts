@@ -23,7 +23,7 @@ import { heldTable } from "../../sim/roadside/lookup.js";
 import { WAY_NONE, WAY_PATH, WAY_STAIR, WAY_STRIDE, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HY, W_HZ, W_UX, W_UZ } from "../../sim/roadside/stair.js";
 import { flightOf } from "../../sim/roadside/wayStops.js";
 import type { StopTable } from "../../sim/roadside/stops.js";
-import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, CROSS_HALF, CROSS_RAMP, CROSS_TOP, CROSS_WIDE, LOT_INSET, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_HEIGHT, WAY_HALF } from "../../sim/roadside/tunables.js";
+import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, GAS, CROSS_HALF, CROSS_RAMP, CROSS_TOP, CROSS_WIDE, LOT_INSET, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_HEIGHT, WAY_HALF } from "../../sim/roadside/tunables.js";
 import { RAIL_GAUGE } from "../../sim/town/rail.js";
 import { withMat } from "./materials.js";
 import { MeshBuilder, withKnock, withRetro, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
@@ -38,7 +38,7 @@ export type PadLod = 0 | 1;
 export type { MeshArrays };
 
 /** The gravel's lift over the ground, as the highway's shoulders are laid (`highwayLook.ts`: a little under the roadway). */
-const GRAVEL_LIFT = ROADWAY_LIFT - 0.004;
+export const GRAVEL_LIFT = ROADWAY_LIFT - 0.004;
 
 /** The rail: two beams and the posts, metres. */
 const RAIL = { top: 1.0, mid: 0.52, beam: 0.09, depth: 0.08, post: 0.05, postTop: 1.06, below: 0.2, spacing: 2 } as const;
@@ -65,6 +65,8 @@ const TIMBER: Rgb = [0.32, 0.22, 0.13];
 const TIMBER_TOP: Rgb = [0.36, 0.25, 0.15];
 const BIN_GREEN: Rgb = [0.1, 0.2, 0.13];
 const SIGN_BROWN: Rgb = [0.24, 0.12, 0.06];
+/** The plate of a service sign (food, fuel, lodging): blue, as the highway's own. */
+const SIGN_BLUE: Rgb = [0.02, 0.15, 0.46];
 const SIGN_WHITE: Rgb = [0.82, 0.82, 0.8];
 const SIGN_BACK: Rgb = [0.5, 0.5, 0.5];
 const POST_GREY: Rgb = [0.5, 0.5, 0.5];
@@ -96,8 +98,12 @@ function stopOf(seed: number, i: number): { t: StopTable; l: PadLayout } | null 
 
 /** The apron's trapezoid for a stop, in the world (convex, counter-clockwise seen from above with +x east and +z north is the winding the paving takes): the road's end, then the lot's. */
 export function apronQuad(t: StopTable, l: PadLayout): P2[] {
-  const lotLo = (t.near[l.stop] as number) + LOT_INSET;
-  const m = l.mouth;
+  return apronQuadAt(t, l.stop, l.mouth);
+}
+
+/** The apron's trapezoid of stop `stop`'s drive at the mouth `m` (a gas station has one or two). */
+export function apronQuadAt(t: StopTable, stop: number, m: number): P2[] {
+  const lotLo = (t.near[stop] as number) + LOT_INSET;
   return [
     [padX(t, APRON_ROAD_U, m - APRON_ROAD_HALF), m - APRON_ROAD_HALF],
     [padX(t, lotLo, m - APRON_LOT_HALF), m - APRON_LOT_HALF],
@@ -113,25 +119,37 @@ export function mouthsIn(seed: number, z0: number, z1: number): P2[][] {
   const t = heldTable(seed);
   if (t === null) return [];
   const out: P2[][] = [];
-  for (const l of padsOf(seed).layouts) {
+  const pads = padsOf(seed);
+  for (const l of pads.layouts) {
     if (l.mouth + APRON_ROAD_HALF < z0 || l.mouth - APRON_ROAD_HALF > z1) continue;
     out.push(apronQuad(t, l));
+  }
+  for (const st of pads.stations) {
+    for (const m of st.mouths) {
+      if (m + APRON_ROAD_HALF < z0 || m - APRON_ROAD_HALF > z1) continue;
+      out.push(apronQuadAt(t, st.stop, m));
+    }
   }
   return out;
 }
 
 /** The lot's three convex pieces: along the pad's length, the middle one being as wide as the apron's far edge, so that its corners are the apron's. */
 function lotPieces(t: StopTable, l: PadLayout): P2[][] {
-  const i = l.stop;
+  return lotPiecesAt(t, l.stop, [l.mouth]);
+}
+
+/** The lot's convex pieces along z, cut at each mouth's apron edges (a gas station's two): every apron's far edge is a piece's edge. */
+export function lotPiecesAt(t: StopTable, i: number, mouths: readonly number[]): P2[][] {
   const zc = t.z[i] as number;
   const half = (t.length[i] as number) / 2 - LOT_INSET;
   const uLo = (t.near[i] as number) + LOT_INSET;
   const uHi = (t.near[i] as number) + (t.depth[i] as number) - LOT_INSET;
   const rect = (za: number, zb: number): P2[] => [[padX(t, uLo, za), za], [padX(t, uHi, za), za], [padX(t, uHi, zb), zb], [padX(t, uLo, zb), zb]];
-  const m = l.mouth;
   const out: P2[][] = [];
-  const cuts = [zc - half, m - APRON_LOT_HALF, m + APRON_LOT_HALF, zc + half];
-  for (let k = 0; k < 3; k++) if ((cuts[k + 1] as number) - (cuts[k] as number) > 0.01) out.push(rect(cuts[k] as number, cuts[k + 1] as number));
+  const cuts = [zc - half];
+  for (const m of mouths) cuts.push(m - APRON_LOT_HALF, m + APRON_LOT_HALF);
+  cuts.push(zc + half);
+  for (let k = 0; k + 1 < cuts.length; k++) if ((cuts[k + 1] as number) - (cuts[k] as number) > 0.01) out.push(rect(cuts[k] as number, cuts[k + 1] as number));
   return out;
 }
 
@@ -141,14 +159,14 @@ function paveAll(surf: Surface, polys: readonly P2[][]): void {
 }
 
 /** A plane for a sign: where its middle is, and the horizontal unit vector it faces. The reader's right is (-nz, nx). */
-type Plane = { x: number; y: number; z: number; nx: number; nz: number };
+export type Plane = { x: number; y: number; z: number; nx: number; nz: number };
 
-function corner(c: Plane, u: number, v: number, off: number): Vec3 {
+export function corner(c: Plane, u: number, v: number, off: number): Vec3 {
   return [c.x - c.nz * u + c.nx * off, c.y + v, c.z + c.nx * u + c.nz * off];
 }
 
 /** A flat shape on a plane's front at `off` over the face. */
-function shape(m: MeshBuilder, c: Plane, pts: readonly (readonly [number, number])[], colour: Rgb, off: number): void {
+export function shape(m: MeshBuilder, c: Plane, pts: readonly (readonly [number, number])[], colour: Rgb, off: number): void {
   m.poly(pts.map(([u, v]) => corner(c, u, v, off)), [c.nx, 0, c.nz], colour);
 }
 
@@ -178,6 +196,26 @@ function camera(m: MeshBuilder, c: Plane): void {
   put(frame(0.16, 0.05, 0.23, 0.10), SIGN_BROWN, LENS_OFF);
 }
 
+
+/** The fuel pump on the plate, white on the blue: a border, the pump's body on its base with its window, and the hose with its nozzle on the right. */
+function pump(m: MeshBuilder, c: Plane): void {
+  const K = PICTO_SCALE;
+  const h = SIGN.half;
+  const w = 0.025 * K;
+  const inset = 0.03 * K;
+  const frame = (u0: number, v0: number, u1: number, v1: number): readonly (readonly [number, number])[] => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+  const put = (pts: readonly (readonly [number, number])[], colour: Rgb, off: number): void => shape(m, c, pts.map(([u, v]) => [u * K, v * K] as const), colour, off);
+  const e = h - inset;
+  for (const bar of [frame(-e, e - w, e, e), frame(-e, -e, e, -e + w), frame(-e, -e + w, -e + w, e - w), frame(e - w, -e + w, e, e - w)]) shape(m, c, bar, SIGN_WHITE, BORDER_OFF);
+  // The pump: its base, its body and the window in the body.
+  put(frame(-0.22, -0.28, 0.06, -0.23), SIGN_WHITE, BORDER_OFF);
+  put(frame(-0.18, -0.23, 0.02, 0.26), SIGN_WHITE, BORDER_OFF);
+  put(frame(-0.13, 0.08, -0.03, 0.2), SIGN_BLUE, LENS_OFF);
+  // The hose: down the pump's right side from its shoulder, and the nozzle at its foot.
+  put(frame(0.02, 0.12, 0.2, 0.16), SIGN_WHITE, BORDER_OFF);
+  put(frame(0.16, -0.12, 0.2, 0.16), SIGN_WHITE, BORDER_OFF);
+  put(frame(0.12, -0.16, 0.24, -0.12), SIGN_WHITE, BORDER_OFF);
+}
 
 /**
  * The wave on the plate, white on the brown: a border and three ribbons of a wave, each a run of parallelograms (a vertical band between consecutive points of the wave, so neighbours meet on a shared edge and
@@ -220,8 +258,8 @@ function sign(m: MeshBuilder, t: StopTable, s: PadSign, kind: number, lod: PadLo
       const h = SIGN.half;
       const pts: [number, number][] = [[-h, -h], [h, -h], [h, h], [-h, h]];
       // The plate's face and the camera on it are sheeted (retroreflective, as the highway's signs are: `withRetro`), the plate at a third of the camera's share; its back and its post are not.
-      withRetro(PLATE_SHEETING, () => m.poly(pts.map(([u, v]) => corner(c, u, v, PLATE_OFF)), [c.nx, 0, c.nz], SIGN_BROWN));
-      if (lod === 0) withRetro(CAMERA_SHEETING, () => (kind === BEACH ? wave(m, c) : camera(m, c)));
+      withRetro(PLATE_SHEETING, () => m.poly(pts.map(([u, v]) => corner(c, u, v, PLATE_OFF)), [c.nx, 0, c.nz], kind === GAS ? SIGN_BLUE : SIGN_BROWN));
+      if (lod === 0) withRetro(CAMERA_SHEETING, () => (kind === BEACH ? wave(m, c) : kind === GAS ? pump(m, c) : camera(m, c)));
       m.poly(pts.map(([u, v]) => corner(c, -u, v, PLATE_BACK)).reverse(), [-c.nx, 0, -c.nz], SIGN_BACK);
     });
   });
@@ -229,11 +267,14 @@ function sign(m: MeshBuilder, t: StopTable, s: PadSign, kind: number, lod: PadLo
 
 /** One sign ahead as an item: the stop and which of its signs, in slices. */
 export function* signSlices(seed: number, stop: number, which: number, lod: PadLod): Slices<{ solid: MeshArrays | null }> {
-  const s = stopOf(seed, stop);
-  const sg = s?.l.signs[which];
-  if (s === null || sg === undefined) return { solid: null };
+  const t = heldTable(seed);
+  if (t === null) return { solid: null };
+  const pads = padsOf(seed);
+  const signs = pads.layouts.find((q) => q.stop === stop)?.signs ?? pads.stations.find((q) => q.stop === stop)?.signs;
+  const sg = signs?.[which];
+  if (sg === undefined) return { solid: null };
   const m = new MeshBuilder();
-  sign(m, s.t, sg, s.l.kind, lod, (x, z) => elevationSampleAt(seed, x, z).h);
+  sign(m, t, sg, t.kind[stop] as number, lod, (x, z) => elevationSampleAt(seed, x, z).h);
   if (sliceDue()) yield;
   return { solid: m.vertices > 0 ? m.take() : null };
 }

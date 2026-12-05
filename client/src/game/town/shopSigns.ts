@@ -119,6 +119,22 @@ export function resetBoards(): void {
   BOARDS = new WeakMap();
 }
 
+/** Runs `fn` with no board on any wall, and puts the town's own record back after it (`padScratch.ts`). */
+export function boardsAside<T>(fn: () => T): T {
+  const kept = BOARDS;
+  BOARDS = new WeakMap();
+  try {
+    return fn();
+  } finally {
+    BOARDS = kept;
+  }
+}
+
+/** The record of the boards as an identity, for a test that the town's own was not touched. */
+export function boardsRecord(): object {
+  return BOARDS;
+}
+
 /** The paint signs laid so far on a building's walls (`paintSign`), so that a sign painted over another lies one rank of paint above it. */
 const PAINTED = new WeakMap<SignIn, { nx: number; nz: number; x: number; z: number; w: number; y0: number; h: number; rank: number }[]>();
 

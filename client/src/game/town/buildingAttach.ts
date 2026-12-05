@@ -242,6 +242,22 @@ export function resetBoxes(): void {
   BOXED = new WeakMap();
 }
 
+/** Runs `fn` with no box put on any wall, and puts the town's own record back after it (a stop's store is built between two slices of the town's, `padScratch.ts`). */
+export function boxesAside<T>(fn: () => T): T {
+  const kept = BOXED;
+  BOXED = new WeakMap();
+  try {
+    return fn();
+  } finally {
+    BOXED = kept;
+  }
+}
+
+/** The record of the boxes as an identity, for a test that the town's own was not touched. */
+export function boxesRecord(): object {
+  return BOXED;
+}
+
 /** Takes a column of the wall (a pipe's run) for what is laid so far: no box or pipe is laid within a hand of it (`ok`). */
 function reserve(w: WallRef, s0: number, s1: number, y0: number, y1: number): void {
   const here = BOXED.get(w) ?? [];

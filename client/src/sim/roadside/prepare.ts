@@ -13,6 +13,7 @@
 import { held, keep, stopsFor } from "./lookup.js";
 import { INDEX_COUNT, buildStops, type StopTable } from "./stops.js";
 import { WAY_STRIDE } from "./stair.js";
+import { padsOf } from "./pad.js";
 import { waysOf } from "./wayStops.js";
 import { walkWorld } from "./walk.js";
 
@@ -71,6 +72,8 @@ export function installStops(seed: number, prepared: unknown): boolean {
   if (!keep(seed, prepared)) return false;
   // The beach accesses' steps are made now, outside any sample, as the table is: a walker's first step near one makes nothing.
   waysOf(seed);
+  // The pull-offs' and the gas stations' things (their walls, what a car knocks down, their mouths) are made now too, outside any sample: a car's first step makes nothing.
+  padsOf(seed);
   return true;
 }
 
