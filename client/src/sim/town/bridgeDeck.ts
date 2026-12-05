@@ -31,6 +31,7 @@ import { bridgeSpanFor, estuaryProfileAt, inlandRoadValley, roadCenterX, roadGra
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { HULL_RADIUS } from "./hull.js";
 import { mouthOf, valleyCrossOf, valleyMouthOf, type Mouth } from "./bridgeMouth.js";
+import { joinOf, joinTopAt, type Join } from "./roadJoin.js";
 import { regs, type R3 } from "./regs.js";
 import { siteFor } from "./siteFor.js";
 
@@ -79,6 +80,8 @@ export type Bridge = {
   readonly mouth?: Mouth;
   /** The stretch of z beside the span's end where the road inland crosses the highway's roadside, [low, high] with its margin (`valleyCrossOf`): the guardrail, its posts and the poles keep out of it. Valleys other than the town's. */
   readonly cross?: readonly [number, number];
+  /** The road inland's deck where it leaves the highway (`roadJoin.ts`): its bed as ground at the engine's grade line over the bank beside the bridge's end. Valleys other than the town's. */
+  readonly join?: Join;
   /** Set on the town's bridge (valley 0's): the drawing sweeps it as it always did. */
   readonly town?: true;
 };
@@ -129,7 +132,8 @@ function makeBridge(seed: number, k: number): Bridge | null {
   // The road inland of this valley leaves the highway at one end of the span (the engine's), and the deck's side toward it is open there: the car turns off the highway on to it and back (`bridgeMouth.ts`).
   const mouth = k === 0 ? undefined : valleyMouthOf(seed, k, s.zA, s.zB, centreX);
   const cross = k === 0 ? undefined : valleyCrossOf(seed, k);
-  return { zA: s.zA, zB: s.zB, centreX, gradeAt: (z) => roadGradeAt(seed, z).h, axisZ, channelHalf: s.channelHalf, ...(mouth === undefined ? {} : { mouth }), ...(cross === undefined ? {} : { cross }) };
+  const join = k === 0 ? undefined : joinOf(seed, k);
+  return { zA: s.zA, zB: s.zB, centreX, gradeAt: (z) => roadGradeAt(seed, z).h, axisZ, channelHalf: s.channelHalf, ...(mouth === undefined ? {} : { mouth }), ...(cross === undefined ? {} : { cross }), ...(join === undefined ? {} : { join }) };
 }
 
 /** The bridge over valley `k` of a world seed: made on first asking and kept; null on a coast with no valleys. */
@@ -212,8 +216,12 @@ export const worldSpans: SpanSource = Object.assign((seed: number): readonly Bri
 function topOn(b: Bridge, x: number, z: number): number | null {
   if (z < b.zA - BRIDGE_END || z > b.zB + BRIDGE_END) return null;
   const half = z >= b.zA && z <= b.zB ? BRIDGE_HALF : ROAD_BED_HALF;
-  if (abs(x - b.centreX(z)) > half) return null;
-  return b.gradeAt(z);
+  // The deck's own width is the deck's (the grade line the approach stands on); the road inland's bed beside it, from the road's start on, is the join's (`roadJoin.ts`).
+  if (abs(x - b.centreX(z)) <= half) return b.gradeAt(z);
+  const j = b.join;
+  if (j === undefined) return null;
+  const t = joinTopAt(j, x, z);
+  return t > -Infinity ? t : null;
 }
 
 /** The top of the deck over (x, z), or null where none stands. */

@@ -15,6 +15,7 @@
 import { inlandRoadAt, inlandRoadFrameAt } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { BRIDGE_HALF } from "../../sim/town/bridgeDeck.js";
+import { JOIN_LEN, joinOf, joinTopAt } from "../../sim/town/roadJoin.js";
 import { INLAND_FAR, roadStartOf } from "../../sim/town/valleyRoad.js";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { streamedRouteOf } from "../../sim/town/inlandRoad.js";
@@ -184,7 +185,10 @@ export function* inlandCellSlices(w: InlandWorld, k: number, lod: InlandLod): Sl
     }
     return z;
   };
-  const g: TownGround = { ...w.ground };
+  // Where a valley's road leaves the highway its bed is a deck over the bank (`sim/town/roadJoin.ts`): the paving is laid on the deck's top, as the ground a car stands on has it.
+  const join = w.valley === 0 ? undefined : joinOf(seed, w.valley);
+  const base = w.ground;
+  const g: TownGround = join === undefined ? { ...base } : { ...base, heightAt: (x, z) => Math.max(base.heightAt(x, z), joinTopAt(join, x, z)) };
   const surf = new Surface(g, () => builder);
 
   /** The convex pieces of a world polygon that lie in a streamed stretch: after its start line and before its end line. */
@@ -255,7 +259,44 @@ export function* inlandCellSlices(w: InlandWorld, k: number, lod: InlandLod): Sl
     layFeatures(env, S, lod);
     if (sliceDue()) yield;
   }
+  if (join !== undefined) layRetaining(builder, base, join, x0, x1);
   return builder.vertices > 0 ? builder.take() : null;
+}
+
+/** The concrete of the retaining wall's face, as a bridge's abutment has it. */
+const RETAINING: readonly [number, number, number] = [0.5, 0.49, 0.46];
+/** How far along x the wall's panels are, metres. */
+const RETAINING_STEP = 2;
+
+/**
+ * The deck's sides over the bank (`sim/town/roadJoin.ts`): a vertical concrete face on each edge of the bed, from the deck's top down to the engine's ground beside it, for the part of the join in the cell [x0, x1). Nothing where the ground is already
+ * at the deck's height (the join's far end).
+ */
+function layRetaining(builder: MeshBuilder, ground: TownGround, join: ReturnType<typeof joinOf> & object, x0: number, x1: number): void {
+  const from = Math.max(x0, join.x0);
+  const to = Math.min(x1, join.x0 + JOIN_LEN);
+  for (let x = from; x < to - 1e-6; x += RETAINING_STEP) {
+    const xb = Math.min(x + RETAINING_STEP, to);
+    for (const sg of [-1, 1]) {
+      const edge = (px: number): { z: number; top: number; low: number } => {
+        const d = px - join.x0;
+        const i = Math.min(JOIN_LEN, Math.floor(d));
+        const t = d - i;
+        const c0 = join.cz[i] as number;
+        const c1 = join.cz[i + 1] as number;
+        const z = c0 + (c1 - c0) * t + sg * ROAD_BED_HALF * Math.sqrt(1 + (c1 - c0) * (c1 - c0));
+        // The bank's ground a little outside the edge (the deck stands over the ground inside it).
+        const top = joinTopAt(join, px, z - sg * 0.05);
+        return { z, top, low: ground.heightAt(px, z + sg * 0.3) };
+      };
+      const a = edge(x);
+      const b = edge(xb);
+      const bottom = Math.min(a.low, b.low) - 0.2;
+      const top = Math.min(a.top, b.top);
+      if (!(top - bottom > 0.05) || Math.max(a.top - a.low, b.top - b.low) < 0.03) continue;
+      builder.wall(x, a.z, xb, b.z, bottom, top, [0, 0, sg], RETAINING);
+    }
+  }
 }
 
 /** A cell's arrays, built at once. */

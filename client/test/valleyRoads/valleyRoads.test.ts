@@ -30,9 +30,9 @@ function at(k: number, x: number): { z: number; len: number } {
 }
 
 describe("the versions that moved", () => {
-  it("raises the car's surface rule to 4 and the set of spans to 3", () => {
+  it("raises the car's surface rule to 4 and the set of spans to 4", () => {
     expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(4);
-    expect(BRIDGE_TUNABLES.BRIDGE_SPANS).toBe(3);
+    expect(BRIDGE_TUNABLES.BRIDGE_SPANS).toBe(4);
   });
 });
 
@@ -189,14 +189,10 @@ describe("the road's cells at every valley", () => {
           const r = inlandRoadAt(SEED, k, x);
           if (r === null) continue;
           const len = Math.sqrt(1 + r.centreDz * r.centreDz);
-          if (Math.abs(z - r.centreZ) / len > ROAD_BED_HALF) continue;
-          // The engine's ground within 30 m of the highway's edge is its own join of the road's grade to the highway's embankment, up to a couple of metres off the grade line there (the cells draw on the ground as it is); beyond it the cells' vertices are the grade and the paving's lift.
-          const off = Math.abs(y - r.grade);
-          if (x - start < 30) expect(off, `near the highway at x ${x.toFixed(1)}`).toBeLessThan(3);
-          else {
-            expect(off, `vertex at x ${x.toFixed(1)}`).toBeLessThan(0.1);
-            checked++;
-          }
+          // The paving's own vertices (the retaining wall's face stands on the bed's edge and goes down): across the bed's middle they are on the grade line and its lift, from the road's start on (the join's deck, `roadJoin.ts`).
+          if (Math.abs(z - r.centreZ) / len > ROAD_BED_HALF - 1) continue;
+          expect(Math.abs(y - r.grade), `vertex at x ${x.toFixed(1)}`).toBeLessThan(0.1);
+          checked++;
         }
       }
       expect(checked).toBeGreaterThan(1000);
