@@ -13,7 +13,7 @@ import { WALK_PROTOCOL } from "../../src/net.js";
 import { newCar } from "../../src/sim/car/start.js";
 import { CAR_RADIUS } from "../../src/sim/car/body.js";
 import type { Car } from "../../src/sim/car/types.js";
-import { BRIDGE_END, bridgeOfValley, spanAt, type Bridge } from "../../src/sim/town/bridgeDeck.js";
+import { BRIDGE_END, bridgeOfValley, spanAt, spansWithin, type Bridge } from "../../src/sim/town/bridgeDeck.js";
 import {
   FURNITURE_APPROACH, FURNITURE_DROP, FURNITURE_PANEL, FURNITURE_POST_OFF, FURNITURE_RAIL_DEPTH, FURNITURE_RAIL_FRONT, FURNITURE_SLOT_STATIONS, FURNITURE_STATION, ROADSIDE_FURNITURE_TUNABLES,
 } from "../../src/sim/town/furnitureTuning.js";
@@ -33,7 +33,7 @@ const PLAYED = 20261121;
 /** 20 km each way, in slots. */
 const SLOTS_20KM = 80;
 
-type World = { seed: number; tally: SlotTally; blocked: number; bad: string[] };
+type World = { seed: number; tally: SlotTally; blocked: number; crossed: number; bad: string[] };
 const worlds = new Map<number, World>();
 const zeros = (): SlotTally => ({ posts: 0, chevrons: 0, curves: 0, grades: 0, km: 0, miles: 0, rail: 0, knocks: 0 });
 
@@ -43,12 +43,19 @@ function blockedAt(seed: number, z: number): boolean {
   return (z >= (r[1] as number) && z <= (r[2] as number)) || spanAt(seed, z) !== null;
 }
 
+/** Whether z, on the land side, is in the stretch where a valley's road inland crosses the highway's roadside (`Bridge.cross`). */
+function crossedAt(seed: number, z: number): boolean {
+  for (const b of spansWithin(seed, z - 30, z + 30)) if (b.cross !== undefined && z > b.cross[0] && z < b.cross[1]) return true;
+  return false;
+}
+
 /** One world, built over 20 km each way once: the tally, how many stations were blocked, and every station that broke a rule. */
 function worldOf(seed: number): World {
   let w = worlds.get(seed);
   if (w !== undefined) return w;
   const tally = zeros();
   let blocked = 0;
+  let crossed = 0;
   const bad: string[] = [];
   for (let s = -SLOTS_20KM; s < SLOTS_20KM; s++) {
     const t = slotTable(seed, s);
@@ -60,10 +67,15 @@ function worldOf(seed: number): World {
       if (blockedAt(seed, z)) {
         blocked++;
         if (sea !== NOTHING || land !== NOTHING) bad.push(`z ${z}: furniture where nothing may stand`);
-      } else if (sea === NOTHING || land === NOTHING) bad.push(`z ${z}: a side with no post`);
+      } else if (sea === NOTHING) bad.push(`z ${z}: a side with no post`);
+      else if (land === NOTHING) {
+        // The land side's none is the road inland's crossing, and nothing else.
+        if (crossedAt(seed, z)) crossed++;
+        else bad.push(`z ${z}: a side with no post`);
+      }
     }
   }
-  w = { seed, tally, blocked, bad };
+  w = { seed, tally, blocked, crossed, bad };
   worlds.set(seed, w);
   return w;
 }
@@ -74,7 +86,7 @@ describe("what stands, over 20 km each way of every world", () => {
       const w = worldOf(seed);
       expect(w.bad.slice(0, 3), `world ${seed}`).toEqual([]);
       const stations = 2 * SLOTS_20KM * FURNITURE_SLOT_STATIONS;
-      expect(w.tally.posts, `world ${seed}`).toBe(2 * (stations - w.blocked));
+      expect(w.tally.posts, `world ${seed}`).toBe(2 * (stations - w.blocked) - w.crossed);
       expect(w.blocked, `world ${seed}`).toBeGreaterThan(10);
       expect(w.blocked, `world ${seed}`).toBeLessThan(120);
     }
@@ -144,6 +156,10 @@ describe("what stands, over 20 km each way of every world", () => {
         for (const side of [SEA, LAND]) {
           // South approach: from zA - 37.5 to zA; north: from zB to zB + 37.5. Every metre but the last centimetre.
           for (let d = 0.2; d < FURNITURE_APPROACH; d += 1.7) {
+            // (The land side beside the road inland's crossing has no rail: the road's bed and a margin.)
+            const cr = side === LAND ? b.cross : undefined;
+            if (cr !== undefined && (b.zA - d > cr[0] && b.zA - d < cr[1])) continue;
+            if (cr !== undefined && (b.zB + d > cr[0] && b.zB + d < cr[1])) continue;
             expect(covered(side, b.zA - d), `world ${seed} valley ${k} side ${side}: south approach ${d.toFixed(1)} m before the span`).toBe(true);
             expect(covered(side, b.zB + d), `world ${seed} valley ${k} side ${side}: north approach ${d.toFixed(1)} m after the span`).toBe(true);
           }
@@ -317,7 +333,8 @@ describe("what a car knocks down and is held by", () => {
     }
     expect(ends).toBeGreaterThan(8);
     // Four bridges in 20 km each way (valleys -2, -1, 1, 2), two ends, two sides.
-    expect(attached).toBe(16);
+    // (The land side's run at the end where the road inland leaves is not attached to the parapet: it stops short of the road. 16 less one at each of the four.)
+    expect(attached).toBe(12);
   });
 });
 

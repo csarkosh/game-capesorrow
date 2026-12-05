@@ -150,6 +150,15 @@ function signOf(v: number): number {
   return v > 0 ? 1 : v < 0 ? -1 : 0;
 }
 
+/** Whether z is in the stretch beside a span's end where a valley's road inland crosses the highway's roadside (`Bridge.cross`): nothing stands there on the land side. */
+function inCross(bridges: readonly Bridge[], z: number): boolean {
+  for (let b = 0; b < bridges.length; b++) {
+    const c = (bridges[b] as Bridge).cross;
+    if (c !== undefined && z > c[0] && z < c[1]) return true;
+  }
+  return false;
+}
+
 /** Fills `t` with the furniture of slot `slot` of the world `seed`. */
 export function buildSlot(seed: number, slot: number, t: SlotTable): void {
   t.seed = seed;
@@ -209,15 +218,17 @@ export function buildSlot(seed: number, slot: number, t: SlotTable): void {
         // An approach: the stretch before a span's start and after its end, clipped to the panel.
         for (let b = 0; b < bridges.length; b++) {
           const br = bridges[b] as Bridge;
+          // Where the road inland leaves the highway beside this end (`Bridge.cross`) the rail stops short of the road's bed and a margin, on the land side: a proper end, not a rail across the road.
+          const cr = side === LAND && br.mouth !== undefined ? br.cross : undefined;
           const a0 = max(z0, br.zA - FURNITURE_APPROACH);
-          const a1 = min(z1, br.zA);
+          const a1 = min(z1, cr !== undefined && br.mouth?.end === "A" ? min(br.zA, cr[0]) : br.zA);
           if (a1 - a0 > 0.01) {
             lo = a0;
             hi = a1;
             flag = PANEL | (a1 === br.zA ? ATTACH_HIGH : 0);
             break;
           }
-          const c0 = max(z0, br.zB);
+          const c0 = max(z0, cr !== undefined && br.mouth?.end === "B" ? max(br.zB, cr[1]) : br.zB);
           const c1 = min(z1, br.zB + FURNITURE_APPROACH);
           if (c1 - c0 > 0.01) {
             lo = c0;
@@ -260,7 +271,7 @@ export function buildSlot(seed: number, slot: number, t: SlotTable): void {
     t.marker[e] = (z50 % FURNITURE_KM === 0 ? 1 : 0) | (z50 % FURNITURE_MILE === 0 ? 2 : 0);
     if (blocked(seed, z)) continue;
     const seaOpen = mouths === null || !inMouth(mouths, z, -1);
-    const landOpen = mouths === null || !inMouth(mouths, z, 1);
+    const landOpen = (mouths === null || !inMouth(mouths, z, 1)) && !inCross(bridges, z);
     t.sea[e] = !seaOpen ? NOTHING : railAt(SEA, z, e * STEPS) ? ON_RAIL : DELINEATOR;
     t.land[e] = !landOpen ? NOTHING : railAt(LAND, z, e * STEPS) ? ON_RAIL : DELINEATOR;
     const put = (side: number, what: number, info: number): void => {

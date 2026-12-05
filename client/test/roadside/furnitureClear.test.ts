@@ -115,6 +115,6 @@ describe("the furniture and a pull-off's mouth", () => {
 
 describe("a thread with no table", () => {
   it("lays the furniture as before, and the furniture's version is the place's", async () => {
-    expect(ROADSIDE_FURNITURE_TUNABLES.ROADSIDE_FURNITURE_GEN).toBe(2);
+    expect(ROADSIDE_FURNITURE_TUNABLES.ROADSIDE_FURNITURE_GEN).toBe(3);
   });
 });

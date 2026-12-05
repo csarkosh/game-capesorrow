@@ -88,3 +88,29 @@ export function valleyMouthOf(seed: number, k: number, zA: number, zB: number, c
   const zEnd = end === "B" ? zB : zA;
   return { end, open: reachOf(seed, zEnd, end === "B" ? -1 : 1, centreX, k) + MOUTH_CLEAR };
 }
+
+/** What stands beside the highway keeps this far clear of the road's bed where it leaves (a car's circle, a metre either side and a post's footing), metres of z. */
+export const CROSS_MARGIN = 4;
+/** How far along x from the road's start the crossing is read: the guardrail (6.85 m from the centre line) and the poles (9 m) stand within it. */
+const CROSS_READ = 14;
+
+/**
+ * The stretch of z, on the road's side of the highway, that the road inland of valley `k` takes where it leaves it (the bed's whole width from the road's start to `CROSS_READ` m along x, and `CROSS_MARGIN` more each way): nothing
+ * of the highway's roadside (the guardrail, its posts, the post line, a pole) stands in it. As [low, high] in z; undefined where the valley has no road.
+ */
+export function valleyCrossOf(seed: number, k: number): readonly [number, number] | undefined {
+  const span = bridgeSpanFor(seed, k);
+  if (span === null) return undefined;
+  const r0 = inlandRoadAt(seed, k, max(span.xA, span.xB));
+  if (r0 === null) return undefined;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let dx = 0; dx <= CROSS_READ; dx += 2) {
+    const r = inlandRoadAt(seed, k, r0.startX + dx);
+    if (r === null) continue;
+    const half = ROAD_BED_HALF * sqrt(1 + r.centreDz * r.centreDz);
+    lo = Math.min(lo, r.centreZ - half);
+    hi = max(hi, r.centreZ + half);
+  }
+  return lo > hi ? undefined : [lo - CROSS_MARGIN, hi + CROSS_MARGIN];
+}
