@@ -13,6 +13,8 @@ import { townBlendEnd, townBlendWindowD, TOWN_BLEND_TUNABLES } from "./blend.js"
 import { CLEARING_TUNABLES, YARD_LIFT, beyondTown, townClutterStands, townFeatureMask, townKeepD, townStripWeight } from "./clearing.js";
 import { GROUND_R, GROUND_TUNABLES, townGroundInto } from "./ground.js";
 import { townHighwayBedGround } from "./highwayBedGround.js";
+import { FOREST_TUNABLES } from "./forestTuning.js";
+import { forestHooks } from "./forestHooks.js";
 import { roadsideHooks } from "./roadsideHooks.js";
 import { ROADSIDE_TUNABLES } from "./roadsideTuning.js";
 import { VERGE_TUNABLES, bridgeMask, vergeMask, vergeWeight, vergeWeightAt } from "./verge.js";
@@ -126,6 +128,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     ...CAR_SURFACE_TUNABLES,
     ...ROADSIDE_FURNITURE_TUNABLES,
     ...ROADSIDE_TUNABLES,
+    ...FOREST_TUNABLES,
     SHORE_SCAN_STEP,
     SHORE_SCAN_REACH,
     SHORE_BISECT_STEPS,
@@ -155,9 +158,12 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     const railed = railFeatureMask(seed, x, z, townFeatureMask(seed, x, z));
     const stops = roadsideHooks();
     const mask = stops === null ? railed : stops.mask(seed, x, z, railed);
+    // And a forest glade's clearing, beyond the town (`forest/gladeMask.ts`), before the verge's.
+    const forest = forestHooks();
+    const glade = forest === null ? mask : forest.mask(seed, x, z, mask);
     const w = vergeWeightAt(seed, x, z, h);
     // And no tree round the highway's bridge at a valley other than the town's (`verge.ts`, `bridgeMask`).
-    return bridgeMask(seed, x, z, w === 0 ? mask : vergeMask(seed, x, z, h, w, townStripWeight(seed, x, z), mask));
+    return bridgeMask(seed, x, z, w === 0 ? glade : vergeMask(seed, x, z, h, w, townStripWeight(seed, x, z), glade));
   },
   // On a yard, a paved block or a street, on the rest of the made ground and along the highway and the railroad, the shore's rules (what paints sand, what grows) read the ground higher than it is: ground that bears grass and not beach.
   shoreStrip: {
