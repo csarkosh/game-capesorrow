@@ -239,14 +239,14 @@ export function arriveOut(room: InsideRoom): { x: number; y: number; z: number }
 /**
  * Keeps a hull in a room: inside its four walls and out of what the design holds that acts on a hull whose feet are `feet` metres over the room's floor (the floor itself
  * for none given), sliding along both (the velocity loses its part into what it met). The hull is a circle of `HULL_RADIUS`, as it is to the town's walls; heights are
- * read only for which blocks act (`designWalk.ts`).
+ * read only for which blocks act (`designWalk.ts`). A walker without the key (`keyed` false) is also held out of the doorway of the room's lock (`Design.lock`), as by a wall.
  */
-export function constrainInRoom(room: InsideRoom, pos: { x: number; z: number }, vel: { x: number; z: number }, feet = 0): void {
+export function constrainInRoom(room: InsideRoom, pos: { x: number; z: number }, vel: { x: number; z: number }, feet = 0, keyed = true): void {
   const at = inRoom(room, pos.x, pos.z);
   const local = { s: at.s - room.s0, d: at.d };
   // The velocity in the room's frame: along the wall, and into the room.
   const v = { s: vel.x * room.tx + vel.z * room.tz, d: -(vel.x * room.nx + vel.z * room.nz) };
-  constrainDesign(room.design, local, v, feet, HULL_RADIUS + CLEAR);
+  constrainDesign(room.design, local, v, feet, HULL_RADIUS + CLEAR, keyed ? null : (room.design.lock?.block ?? null));
   const p = fromRoom(room, room.s0 + local.s, local.d);
   pos.x = p.x;
   pos.z = p.z;
@@ -257,11 +257,11 @@ export function constrainInRoom(room: InsideRoom, pos: { x: number; z: number },
 /**
  * Whether a hull's centre stands in a room as `constrainInRoom` means it to: inside the walls, clear of every block that acts at `feet`, with ground under it, to within a
  * millimetre of the hull's radius. A place between two pieces of furniture that stand closer than a hull is wide has no such answer, and `constrainInRoom` leaves a
- * few millimetres of overlap there; `insideMove` (`rules.ts`) then keeps the player where they were.
+ * few millimetres of overlap there; `insideMove` (`rules.ts`) then keeps the player where they were. Without the key (`keyed` false), the lock's doorway is no place to stand.
  */
-export function fitsInRoom(room: InsideRoom, pos: { x: number; z: number }, feet = 0): boolean {
+export function fitsInRoom(room: InsideRoom, pos: { x: number; z: number }, feet = 0, keyed = true): boolean {
   const at = inRoom(room, pos.x, pos.z);
-  return fitsDesign(room.design, at.s - room.s0, at.d, feet, HULL_RADIUS, FIT);
+  return fitsDesign(room.design, at.s - room.s0, at.d, feet, HULL_RADIUS, FIT, keyed ? null : (room.design.lock?.block ?? null));
 }
 
 /** The place a hull stands free nearest to (s, d) on a floor at `y`, within two metres (the place itself when it is free), or the place itself if there is none. */

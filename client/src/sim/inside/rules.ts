@@ -63,19 +63,19 @@ export function insideHeld(p: { inside: Inside }): boolean {
  * A step of the engine's walking in a room, for a body at rest on the room's design or moving on it (`p.pos` is the hull's centre, `p.vel`, `p.grounded`): the engine's own
  * step on the ground the design has under the hull (no boxes, no water, no jump: the eye would go through a low ceiling), then the hull is kept in the walls and out of the
  * blocks that act at its height (`constrainInRoom`). A move that would end where there is no ground, or inside a block, is refused: the hull stays where it was, at rest.
- * A hull that steps off an edge has only the surface below it under it, and falls to it.
+ * A hull that steps off an edge has only the surface below it under it, and falls to it. A walker without the key (`keyed` false) is held out of the room's lock as by a wall.
  */
-export function walkInRoom(room: InsideRoom, p: { pos: { x: number; y: number; z: number }; vel: { x: number; y: number; z: number }; grounded: boolean }, cmd: InputCommand): void {
+export function walkInRoom(room: InsideRoom, p: { pos: { x: number; y: number; z: number }; vel: { x: number; y: number; z: number }; grounded: boolean }, cmd: InputCommand, keyed = true): void {
   stepRoom = room;
   stepFeet = p.pos.y - PLAYER_HALF.y - room.floorY;
   const feet0 = stepFeet;
   const walk: InputCommand = { ...cmd, buttons: (cmd.buttons & MoveButton.Jump) !== 0 ? cmd.buttons - MoveButton.Jump : cmd.buttons };
   const after = stepMovement({ pos: p.pos, vel: p.vel, grounded: p.grounded }, walk, TICK_DT, NO_BOXES, PLAYER_HALF, null, FLOOR);
   stepRoom = null;
-  constrainInRoom(room, after.pos, after.vel, feet0);
+  constrainInRoom(room, after.pos, after.vel, feet0, keyed);
   const at = inRoom(room, after.pos.x, after.pos.z);
   const ground = groundAt(room.design, at.s - room.s0, at.d, feet0);
-  if (ground !== null && (fitsInRoom(room, after.pos, feet0) || !fitsInRoom(room, p.pos, feet0))) {
+  if (ground !== null && (fitsInRoom(room, after.pos, feet0, keyed) || !fitsInRoom(room, p.pos, feet0, keyed))) {
     const feet = after.pos.y - PLAYER_HALF.y - room.floorY;
     if (feet - ground <= STAND) {
       // On the ground: the hull stands on it exactly.
