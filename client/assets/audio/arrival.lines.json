@@ -1,0 +1,22 @@
+[
+  {
+    "file": "arrival.01.mp3",
+    "id": "arrival.01",
+    "seconds": 2.9257,
+    "lead": 0.08,
+    "tail": 0.0557,
+    "sha256": "c1bece9deaaa8e9c9aa3d8222cb64545babc2d32aa5ee1be92a372ffb5984410",
+    "paragraphEnds": false,
+    "voiced": 2.73
+  },
+  {
+    "file": "arrival.02.mp3",
+    "id": "arrival.02",
+    "seconds": 1.8024,
+    "lead": 0.06,
+    "tail": 0.0224,
+    "sha256": "29966207f240793176f753ab15b2d3241acaff4a2eefeac84e25f9d51f3adc72",
+    "paragraphEnds": false,
+    "voiced": 1.7
+  }
+]
