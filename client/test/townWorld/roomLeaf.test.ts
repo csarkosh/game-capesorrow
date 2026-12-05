@@ -52,6 +52,36 @@ describe("the room's door leaf", () => {
     }
   });
 
+  it("stands shut within the lock's block grown by 3 cm in a lodging laid mirrored, in the right half of the design", () => {
+    let found: { seed: number; room: InsideRoom } | undefined;
+    for (let seed = 1; seed <= 80 && found === undefined; seed++) {
+      const r = insideRooms(seed).find((x) => x.design.lock !== undefined);
+      if (r !== undefined && (r.design.lock as { block: { s: number } }).block.s > r.design.width / 2) found = { seed, room: r };
+    }
+    expect(found, "a mirrored lodging among the seeds").toBeDefined();
+    const { seed, room } = found as { seed: number; room: InsideRoom };
+    const g = townGround(seed);
+    const b = (room.design.lock as NonNullable<InsideRoom["design"]["lock"]>).block;
+    const { xf } = unitDrawIn(g, room, "full");
+    const a = leafArrays(g, room, true);
+    expect(a).not.toBeNull();
+    const p = (a as NonNullable<typeof a>).positions;
+    expect(p.length).toBeGreaterThan(0);
+    for (let i = 0; i < p.length; i += 3) {
+      const dx = (p[i] as number) - xf.ox;
+      const dz = (p[i + 2] as number) - xf.oz;
+      const s = dx * xf.tx + dz * xf.tz;
+      const d = -(dx * xf.nx + dz * xf.nz);
+      const y = (p[i + 1] as number) - room.floorY;
+      const px = (s - b.s) * b.ax + (d - b.d) * b.ad;
+      const py = -(s - b.s) * b.ad + (d - b.d) * b.ax;
+      expect(Math.abs(px)).toBeLessThanOrEqual(b.ha + 0.03);
+      expect(Math.abs(py)).toBeLessThanOrEqual(b.hb + 0.03);
+      expect(y).toBeGreaterThanOrEqual(b.y0 - 0.03);
+      expect(y).toBeLessThanOrEqual(b.y1 + 0.03);
+    }
+  });
+
   it("stands open where the room's open leaf stood, clear of the doorway", () => {
     const o = lock.leaf.open;
     const b = lock.block;

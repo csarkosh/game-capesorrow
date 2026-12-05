@@ -20,8 +20,8 @@
  *   (`insideReady.ts`), which keeps the screen dark. If they do not load (a warning, once) the room is built on the town's arrays, as the rooms were drawn before they had a
  *   set (`insideLayers.ts` lays the room's layers on whichever arrays it is drawn on), so a player is never left in the dark. A room drawn the old way
  *   (`legacy`) never waits for them and never reads them.
- * - **The player's room's door leaf** (`roomLeaf.ts`): a mesh of its own made with a room that has a lock, shut across the doorway while the local player has no key and open against
- *   the closet wall once they have it; made again when that changes, and dropped with the room.
+ * - **The player's room's door leaf** (`roomLeaf.ts`): a mesh in each pose made with a room that has a lock, the shut one shown across the doorway while the local player has no key and the open one
+ *   against the closet wall once they have it; the key's arrival only switches which is shown, and both are dropped with the room.
  * - **People.** `insidePeople` stands copies of each room's unit's people in the hidden room, over the whole room, for `peopleParts.ts` to show
  *   while the local player is where that room is.
  */
@@ -123,9 +123,10 @@ export function createInsideParts(host: InsideHost): InsideParts {
   let mesh: Mesh | null = null;
   let glass: Mesh | null = null;
   let outsideMesh: Mesh | null = null;
-  // The room's door leaf, and whether it was made shut.
-  let leaf: Mesh | null = null;
-  let leafShut = true;
+  // The room's door leaf in both poses, made with the room; the one shown is the pose the key's state asks for.
+  let leafShutMesh: Mesh | null = null;
+  let leafOpenMesh: Mesh | null = null;
+  let leafShutShown = true;
   // The served item's mesh, and the key of what it is (the room, the seat and the item).
   let servedMesh: Mesh | null = null;
   let servedKey = "";
@@ -196,20 +197,37 @@ export function createInsideParts(host: InsideHost): InsideParts {
   };
 
   const dropLeaf = (): void => {
-    if (leaf !== null) dropMesh(leaf);
-    leaf = null;
+    if (leafShutMesh !== null) dropMesh(leafShutMesh);
+    if (leafOpenMesh !== null) dropMesh(leafOpenMesh);
+    leafShutMesh = null;
+    leafOpenMesh = null;
   };
 
-  /** The leaf of the built room's lock, shut or open; none for a room with no lock. */
-  const makeLeaf = (r: InsideRoom, shut: boolean): void => {
-    dropLeaf();
+  /** One pose of the built room's lock's leaf, hidden; none for a room with no lock. */
+  const leafOf = (r: InsideRoom, shut: boolean): Mesh | null => {
     const a = leafArrays(host.ground, r, shut);
-    leafShut = shut;
-    if (a === null) return;
+    if (a === null) return null;
     const own = !r.design.legacy && textures === "ready" && rooms !== null;
     if (host.textured && !r.design.legacy) retargetLayers(a, own ? "interior" : "town");
-    leaf = makeMesh(`inside_${r.id}_leaf`, a);
-    if (own && rooms !== null) leaf.material = rooms.material;
+    const m = makeMesh(`inside_${r.id}_leaf_${shut ? "shut" : "open"}`, a);
+    if (own && rooms !== null) m.material = rooms.material;
+    setMeshVisible(m, false);
+    return m;
+  };
+
+  /** Both poses of the leaf, made when the room is built; the pose for the key's state is shown. */
+  const makeLeaves = (r: InsideRoom, keyed: boolean): void => {
+    dropLeaf();
+    leafShutMesh = leafOf(r, true);
+    leafOpenMesh = leafOf(r, false);
+    showLeaf(keyed);
+  };
+
+  /** Shows the shut leaf without the key and the open one with it. */
+  const showLeaf = (keyed: boolean): void => {
+    if (leafShutMesh !== null) setMeshVisible(leafShutMesh, !keyed);
+    if (leafOpenMesh !== null) setMeshVisible(leafOpenMesh, keyed);
+    leafShutShown = !keyed;
   };
 
   const drop = (): void => {
@@ -293,12 +311,11 @@ export function createInsideParts(host: InsideHost): InsideParts {
         // A designed room waits for its textures, and the screen with it (`insideReady.ts`); a failed fetch is no reason to wait.
         if (r !== undefined && (r.design.legacy || textures !== "loading")) {
           build(r);
-          makeLeaf(r, !keyed);
+          makeLeaves(r, keyed);
         }
-      } else if (room !== 0 && leafShut === keyed) {
-        // The key came (or went): the leaf is drawn again in its other pose.
-        const r = roomOf(host.ground.seed, room);
-        if (r !== undefined) makeLeaf(r, !keyed);
+      } else if (room !== 0 && leafShutShown === keyed) {
+        // The key came (or went): the other pose is shown.
+        showLeaf(keyed);
       }
       // Drawn: the player is in no room, or the room they are in is built, or there is no such room to build.
       setRoomDrawn(here === 0 || room === here || roomOf(host.ground.seed, here) === undefined);

@@ -17,6 +17,9 @@ vi.mock("@babylonjs/lite", async (original) => ({
   addToScene: vi.fn(),
   removeFromScene: vi.fn(),
   disposeMeshGpu: vi.fn(),
+  setMeshVisible: vi.fn((m: { visible?: boolean }, v: boolean) => {
+    m.visible = v;
+  }),
   createMeshFromData: vi.fn(() => {
     const mesh = { material: null as unknown, pluginVertexData: null as unknown, renderOrder: 0 };
     mocks.made.push(mesh as never);
@@ -253,7 +256,7 @@ describe("what the town's load path asks for", () => {
 describe("the player's room's door leaf", () => {
   const lodging = insideRooms(SEED).find((r) => r.design.lock !== undefined);
 
-  it("is made with the lodging, shut without the key, and made again open when the key comes", async () => {
+  it("is made in both poses with the lodging, shut shown without the key, and the open one shown when the key comes", async () => {
     if (lodging === undefined) throw new Error("the seed has no lodging");
     const lite = await import("@babylonjs/lite");
     const added = vi.mocked(lite.addToScene);
@@ -264,23 +267,27 @@ describe("the player's room's door leaf", () => {
     added.mockClear();
     removed.mockClear();
     p.frame(at(INSIDE, lodging.id), false);
-    // The room's mesh and the leaf's, the leaf shut.
+    // The room's mesh and the leaf's two poses, the shut one shown.
     expect(p.built()).toBe(lodging.id);
-    expect(vi.mocked(leafArrays).mock.calls.map((c) => c[2])).toEqual([true]);
+    expect(vi.mocked(leafArrays).mock.calls.map((c) => c[2])).toEqual([true, false]);
     const madeNow = added.mock.calls.length;
-    expect(madeNow).toBeGreaterThanOrEqual(2);
+    expect(madeNow).toBeGreaterThanOrEqual(3);
+    // The leaf's two poses are the last two meshes made: shut, then open.
+    const shown = (): (boolean | undefined)[] => mocks.made.slice(-2).map((m) => (m as { visible?: boolean }).visible);
+    expect(shown()).toEqual([true, false]);
     // Frames with the same state make nothing.
     p.frame(at(INSIDE, lodging.id), false);
     expect(added.mock.calls.length).toBe(madeNow);
-    // The key comes: one mesh dropped, one made, open.
+    // The key comes: nothing made or dropped, the open pose shown instead of the shut one.
     p.frame(at(INSIDE, lodging.id), true);
     expect(vi.mocked(leafArrays).mock.calls.map((c) => c[2])).toEqual([true, false]);
-    expect(removed.mock.calls.length).toBe(1);
-    expect(added.mock.calls.length).toBe(madeNow + 1);
-    // Leaving drops the leaf with the room.
+    expect(removed.mock.calls.length).toBe(0);
+    expect(added.mock.calls.length).toBe(madeNow);
+    expect(shown()).toEqual([false, true]);
+    // Leaving drops both poses with the room.
     removed.mockClear();
     p.frame(at(OUTSIDE, 0), true);
-    expect(removed.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(removed.mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 
   it("is not made for a room with no lock", () => {

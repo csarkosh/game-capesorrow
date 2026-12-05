@@ -618,6 +618,13 @@ describe("the way to the lodging and the car's map", () => {
     expect(mapAsk.open).toBe(false);
   }, timeLimit(60_000));
 
+  it("leaves no way to the lodging behind when the session goes before the map has taken it up", async () => {
+    const s = await begun(HANDOVER_S + 0.1);
+    expect(mapAsk.to).toBe("lodging");
+    s.side.dispose();
+    expect(mapAsk.to).toBeNull();
+  }, timeLimit(60_000));
+
   it("asks for no destination and leaves the watch off before the hand-over", async () => {
     const s = await begun(HANDOVER_S - 0.5);
     expect([mapAsk.to, WATCH_SEEN.on, mapAsk.open, s.said.flash]).toEqual([null, false, false, []]);

@@ -459,6 +459,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       modelsAhead.stop();
     }
     gone = true;
+    // The way to the lodging, asked at the hand-over and not yet taken up by the map, goes with the session.
+    if (arrival !== null && mapAsk.to === "lodging") mapAsk.to = null;
     arrival = null;
     saying = -1;
     owed[ARRIVE] = owed[WAIT] = false;

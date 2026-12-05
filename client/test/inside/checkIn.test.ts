@@ -15,7 +15,7 @@ import { checkInPressed, checkInStep, deskAt, inLockedRoom, lockLineAt } from ".
 import type { Design, RoomLock, Wall } from "../../src/sim/inside/design.js";
 import { fitsDesign } from "../../src/sim/inside/designWalk.js";
 import { lodgingDesign } from "../../src/sim/inside/designs/lodging.js";
-import { arriveIn, fitsInRoom, fromRoom, GOING_OUT, INSIDE, insideRooms, roomOf, SITTING, spotOf, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { arriveIn, fitsInRoom, fromRoom, GOING_OUT, INSIDE, insideRooms, roomDoorAt, roomOf, SITTING, spotOf, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { insideMove } from "../../src/sim/inside/rules.js";
 import { newNeeds } from "../../src/sim/needs/needs.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
@@ -86,6 +86,23 @@ describe("the lodging's lock and desk", () => {
       expect(till, `${label}: the till person`).toBeDefined();
       expect((till!.s - desk!.s) * (centre.s - desk!.s), `${label}: the desk between the guest and the clerk`).toBeLessThan(0);
       expect(Math.abs(centre.d - desk!.d), `${label}: before the desk`).toBeLessThan(0.5);
+    }
+  });
+
+  it("never answer the desk where the room door's zone is, and the door's arrival point is not the desk's", () => {
+    for (const { label, room } of LODGINGS) {
+      const door = arriveIn(room);
+      expect(roomDoorAt(room, door), `${label}: the arrival point is in the door's zone`).toBe(true);
+      expect(deskAt(room, door), `${label}: and not the desk's`).toBe(false);
+      // Wherever the two zones meet, the door has it: walk the desk zone's floor.
+      const z = room.design.desk!;
+      for (let s = z.s0; s <= z.s1; s += 0.05) {
+        for (let d = z.d0; d <= z.d1; d += 0.05) {
+          const p = fromRoom(room, room.s0 + s, d);
+          const at = { x: p.x, y: room.floorY + z.y + PLAYER_HALF.y, z: p.z };
+          if (roomDoorAt(room, at)) expect(deskAt(room, at), `${label}: ${s.toFixed(2)}, ${d.toFixed(2)}`).toBe(false);
+        }
+      }
     }
   });
 

@@ -11,7 +11,7 @@
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { FOOT } from "../car/types.js";
 import { INTERACT_BIT } from "../car/tuning.js";
-import { inRoom, INSIDE, roomOf, type InsideRoom } from "./rooms.js";
+import { inRoom, INSIDE, roomDoorAt, roomOf, type InsideRoom } from "./rooms.js";
 import type { Insider, InsideWorld } from "./rules.js";
 
 /** How far over or under the zone's floor the feet may be, m; how near the lock's `at` its line is offered, m. */
@@ -25,10 +25,10 @@ function inDesign(room: InsideRoom, pos: { x: number; y: number; z: number }): {
   return { s: at.s - room.s0, d: at.d, feet: pos.y - PLAYER_HALF.y - room.floorY };
 }
 
-/** Whether a hull's centre is at the room's front desk: within its zone, the feet within `DESK_FEET` of the zone's floor. A room with no desk has none. */
+/** Whether a hull's centre is at the room's front desk: within its zone, the feet within `DESK_FEET` of the zone's floor. A room with no desk has none; the room door's own zone (`roomDoorAt`) is never the desk's, so the door always has its press. */
 export function deskAt(room: InsideRoom, pos: { x: number; y: number; z: number }): boolean {
   const desk = room.design.desk;
-  if (desk === undefined) return false;
+  if (desk === undefined || roomDoorAt(room, pos)) return false;
   const at = inDesign(room, pos);
   return at.s >= desk.s0 && at.s <= desk.s1 && at.d >= desk.d0 && at.d <= desk.d1 && abs(at.feet - desk.y) <= DESK_FEET;
 }
