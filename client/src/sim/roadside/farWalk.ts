@@ -14,14 +14,15 @@
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt`, `imul` only.
  */
 import { addWindow, dropWindow, StopWindow, windowsOf } from "./windows.js";
-import { FAR_LENGTH, FAR_Q, FAR_SLOTS, LATTICE_HI, LATTICE_KIND, LATTICE_LO, farFirstNumber, farKey, overlapsHome } from "./farLattice.js";
+import { FAR_LENGTH, FAR_Q, FAR_SLOTS, LATTICE_HI, LATTICE_KIND, LATTICE_LO, farFirstNumber, farKey, farWindowEmpty } from "./farLattice.js";
 import { ready } from "./lookup.js";
 import { mouthSpansOfWindow } from "./mouth.js";
 import { padsOfWindow } from "./pad.js";
+import { wholeTable } from "./wholeTable.js";
 import { allocate, candidatesOf, tableFromPicks, type StopTable } from "./stops.js";
 import { walkSlots } from "./walk.js";
 import { waysOfWindow } from "./wayStops.js";
-import { FAR_PACE_FLOOR, FAR_SALT_FILL, FAR_SALT_STOP, FAR_SHARE_BEACH, FAR_SHARE_GAS, FAR_SHARE_PULL, GAS, MAX_CUT, SEA_STOPS, SLOT, SLOT_FIRST, SLOT_LAST } from "./tunables.js";
+import { FAR_PACE_FLOOR, FAR_SALT_FILL, FAR_SALT_STOP, FAR_SHARE_BEACH, FAR_SHARE_GAS, FAR_SHARE_PULL, GAS, MAX_CUT, SEA_STOPS } from "./tunables.js";
 
 /**
  * The share of the pull-off ranges and of the beach ranges that are filled where a candidate passes (the rest are left out by the hash): measured so that a far window averages about four stops (`test/roadside/farWalk.test.ts`
@@ -59,7 +60,7 @@ function filled(seed: number, w: number, q: number): boolean {
 
 /** Whether far window `w` meets the home stretch: the slots the home walk reads, with the margin its index covers. */
 export function farIsEmpty(w: number): boolean {
-  return overlapsHome(w, (SLOT_FIRST - 1) * SLOT, (SLOT_LAST + 2) * SLOT);
+  return farWindowEmpty(w);
 }
 
 /** The slot the window's walk begins at. */
@@ -131,15 +132,25 @@ export function walkWindow(seed: number, w: number): StopTable {
   return walkWindowLattice(seed, w).table;
 }
 
+/** Whether far window `w` of `seed` is held by this thread. */
+export function farHeld(seed: number, w: number): boolean {
+  const key = farKey(w);
+  const list = windowsOf(seed);
+  for (let i = 0; i < list.length; i++) if ((list[i] as StopWindow).key === key) return true;
+  return false;
+}
+
 /**
- * Makes far window `w` of the world and holds it in the registry (`windows.ts`), with everything derived from its table made now, outside any sample (the lookup's ready arrays, the pads, the ways, the furniture's spans), so that a car's
- * first step in it makes nothing. Answers the window, the one held already if this thread holds it, or null where the window meets the home stretch.
+ * Holds far window `w` of the world from a table made for it (by this thread's walk, or by another thread's and sent: a structured clone of typed arrays, which is all a table is), with everything derived from the table made now,
+ * outside any sample (the lookup's ready arrays, the ways, the pads, the furniture's spans), so that a car's first step in it makes nothing. Answers the window, the one held already if this thread holds it, or null where the
+ * window meets the home stretch or the table is not a whole table of this window.
  */
-export function holdFarWindow(seed: number, w: number): StopWindow | null {
+export function adoptFarWindow(seed: number, w: number, table: unknown, lattice: unknown): StopWindow | null {
   if (farIsEmpty(w)) return null;
   const key = farKey(w);
   for (const held of windowsOf(seed)) if (held.key === key) return held;
-  const { table, lattice } = walkWindowLattice(seed, w);
+  if (!wholeTable(seed, table, firstSlotOf(w), FAR_SLOTS) || !(lattice instanceof Uint8Array) || lattice.length !== table.n) return null;
+  for (let i = 0; i < lattice.length; i++) if ((lattice[i] as number) >= FAR_Q) return null;
   const win = new StopWindow(seed, key, table, farFirstNumber(w), { zLo: w * FAR_LENGTH, zHi: (w + 1) * FAR_LENGTH, lattice });
   win.ready = ready(table);
   if (!addWindow(win)) return null;
@@ -147,6 +158,17 @@ export function holdFarWindow(seed: number, w: number): StopWindow | null {
   padsOfWindow(win);
   mouthSpansOfWindow(win);
   return win;
+}
+
+/**
+ * Makes far window `w` of the world and holds it in the registry (`windows.ts`), with everything derived from its table made now, outside any sample (the lookup's ready arrays, the pads, the ways, the furniture's spans), so that a car's
+ * first step in it makes nothing. Answers the window, the one held already if this thread holds it, or null where the window meets the home stretch.
+ */
+export function holdFarWindow(seed: number, w: number): StopWindow | null {
+  if (farIsEmpty(w)) return null;
+  if (farHeld(seed, w)) return adoptFarWindow(seed, w, null, null);
+  const { table, lattice } = walkWindowLattice(seed, w);
+  return adoptFarWindow(seed, w, table, lattice);
 }
 
 /** Lets far window `w` of the world go: out of the registry, and everything derived from it with it. Answers whether the thread held it. */

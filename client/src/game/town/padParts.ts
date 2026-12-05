@@ -12,7 +12,7 @@
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { padX, padsOfWindow } from "../../sim/roadside/pad.js";
 import { heldWindows } from "../../sim/roadside/lookup.js";
-import { stopNumber, type StopWindow } from "../../sim/roadside/windows.js";
+import { stopNumber, windowsEpoch, windowsOf, type StopWindow } from "../../sim/roadside/windows.js";
 import { padSlices, signSlices } from "./padGeometry.js";
 import { stationSlices } from "./padStation.js";
 import type { RailDraw } from "./railParts.js";
@@ -48,6 +48,16 @@ export function createPadStream(host: RenderHost, draw: RailDraw, seed: number, 
   const made = new Map<number, PadItem>();
   const out: PadItem[] = [];
   const stationsOut: PadItem[] = [];
+  // The items name their window, which a far window's drop (`sim/roadside/windows.ts`) lets go: when the registry has changed, the items of a window no longer held are forgotten here, so the window, its table and its lots are
+  // collected with it (the stream lets go of the meshes of items past its release distance by itself, which a window is let go far beyond).
+  let epoch = windowsEpoch();
+  const forgetGone = (): void => {
+    const now = windowsEpoch();
+    if (now === epoch) return;
+    epoch = now;
+    const held = windowsOf(seed);
+    for (const [key, it] of made) if (!held.includes(it.win)) made.delete(key);
+  };
   const item = (key: number, make: () => PadItem): PadItem => {
     let it = made.get(key);
     if (it === undefined) {
@@ -61,6 +71,7 @@ export function createPadStream(host: RenderHost, draw: RailDraw, seed: number, 
     items: [],
     // The pull-offs and signs of the table (and the signs ahead of its gas stations), within `reach` of the camera: the list is `out`, refilled. The reach of a sign is its own, and a pad's the pad's: the stream asks with its largest.
     near: (x, z, reach) => {
+      forgetGone();
       out.length = 0;
       for (const win of heldWindows(seed)) {
         const t = win.table;
@@ -100,6 +111,7 @@ export function createPadStream(host: RenderHost, draw: RailDraw, seed: number, 
     name: "stations",
     items: [],
     near: (x, z, reach) => {
+      forgetGone();
       stationsOut.length = 0;
       for (const win of heldWindows(seed)) {
         const t = win.table;

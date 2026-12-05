@@ -55,6 +55,12 @@ export class StopWindow {
 export const ASK = new Float64Array(1);
 ASK[0] = NaN;
 
+/** How many times a registry changed (a window added or let go), since the thread began: what the drawing compares to know that its keepsakes of windows may name one that is gone. */
+const EPOCH = new Float64Array(1);
+export function windowsEpoch(): number {
+  return EPOCH[0] as number;
+}
+
 /** The windows held, by seed: looked up by key and never walked (the list of one seed is). */
 const BY_SEED = new Map<number, StopWindow[]>();
 
@@ -74,6 +80,7 @@ export function addWindow(w: StopWindow): boolean {
   }
   for (let i = 0; i < list.length; i++) if ((list[i] as StopWindow).key === w.key) return false;
   list.push(w);
+  EPOCH[0] = (EPOCH[0] as number) + 1;
   return true;
 }
 
@@ -139,6 +146,7 @@ export function dropWindow(seed: number, key: number): boolean {
     const w = list[i] as StopWindow;
     if (w.key !== key) continue;
     list.splice(i, 1);
+    EPOCH[0] = (EPOCH[0] as number) + 1;
     for (const f of DROPPED) f(w);
     return true;
   }

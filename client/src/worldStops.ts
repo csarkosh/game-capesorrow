@@ -5,17 +5,24 @@
  * So the game's work is served through this, which makes the table (once, outside any sample: `sim/roadside/prepare.ts`) where the worker does not hold it.
  */
 import type { WorldWorkGame } from "@csarkosh/engine/game/worldWork";
+import { SPAN_RINGS, ensureFarFor } from "./sim/roadside/farHold.js";
 import { ensureStops } from "./sim/roadside/prepare.js";
 
-/** `game` with the world's stops made in the thread first, where it does not hold them. */
+/**
+ * `game` with the world's stops made in the thread first, where it does not hold them, and the far windows of the highway round the start (a session that starts far from the town, `holdStops`: the first scene's rings
+ * and the first spawn's cells are read there).
+ */
 export function withStops(game: WorldWorkGame): WorldWorkGame {
   return {
     startOf(seed) {
-      ensureStops(seed);
-      return game.startOf(seed);
+      const start = game.startOf(seed);
+      ensureStops(seed, start === null ? undefined : start.z);
+      return start;
     },
     spawnCells(seed, half) {
       ensureStops(seed);
+      const start = game.startOf(seed);
+      if (start !== null) ensureStops(seed, start.z);
       return game.spawnCells(seed, half);
     },
   };
@@ -26,6 +33,12 @@ export function withStops(game: WorldWorkGame): WorldWorkGame {
  * receives the forest (`game.ts`: the renderer's function, `host` and `join`), before the world or the renderer reads the ground. Answers whether it had to make it: nothing where the table is held, which is the
  * normal flow, and then it costs one check.
  */
-export function holdStops(forest: { readonly seed: number } | null): boolean {
-  return forest === null ? false : ensureStops(forest.seed);
+export function holdStops(forest: { readonly seed: number } | null, at: readonly number[] = NO_Z): boolean {
+  if (forest === null) return false;
+  const made = ensureStops(forest.seed);
+  // A session that starts or resumes far from the town (a saved game out on the highway) holds the far windows round each place it stands, during loading and before the first sample (`sim/roadside/farHold.ts`).
+  for (const z of at) ensureFarFor(forest.seed, z - SPAN_RINGS, z + SPAN_RINGS);
+  return made;
 }
+
+const NO_Z: readonly number[] = [];

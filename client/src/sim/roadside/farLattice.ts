@@ -21,7 +21,7 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
-import { FAR_BIAS, FAR_EDGE, FAR_HI, FAR_ID_BASE, FAR_LENGTH, FAR_LO, FAR_NUMBER_BASE, SLOT } from "../town/roadsideTuning.js";
+import { SLOT_FIRST, SLOT_LAST, FAR_BIAS, FAR_EDGE, FAR_HI, FAR_ID_BASE, FAR_LENGTH, FAR_LO, FAR_NUMBER_BASE, SLOT } from "../town/roadsideTuning.js";
 
 // The numbers are the roadside tunables' (`roadsideTuning.ts`, in the level id); re-exported here for the far windows' code.
 export { FAR_BIAS, FAR_EDGE, FAR_ID_BASE, FAR_LENGTH, FAR_NUMBER_BASE };
@@ -64,4 +64,14 @@ export function latticeOf(offset: number): number {
 /** Whether far window `w` meets the home stretch (the slots the home walk reads and the margin of its index, `zLo` to `zHi`): such a window holds nothing, the home table owns the stretch. */
 export function overlapsHome(w: number, zLo: number, zHi: number): boolean {
   return w * FAR_LENGTH < zHi && (w + 1) * FAR_LENGTH > zLo;
+}
+
+/** Whether far window `w` holds nothing because it meets the home stretch (the slots the home walk reads, with the margin its index covers): the home table owns that stretch. */
+export function farWindowEmpty(w: number): boolean {
+  return overlapsHome(w, (SLOT_FIRST - 1) * SLOT, (SLOT_LAST + 2) * SLOT);
+}
+
+/** The far window whose range holds `z`. */
+export function farWindowOf(z: number): number {
+  return Math.floor(z / FAR_LENGTH);
 }
