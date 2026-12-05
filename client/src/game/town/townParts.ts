@@ -41,6 +41,7 @@ import { nearestBridgeLamps } from "./bridgeLamps.js";
 import { createJettyStream, type JettyStream } from "./jettyParts.js";
 import { createRoadsideStream, type RoadsideStream } from "./roadsideParts.js";
 import { createPadStream, type PadStream } from "./padParts.js";
+import { createForestStream, type ForestStream } from "../forest/placeParts.js";
 import { BUILD_REACH as ROAD_REACH, createHighwayStream, type HighwayStream } from "./highwayParts.js";
 import { createInlandStream, type InlandStream } from "./inlandRoadParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
@@ -348,6 +349,7 @@ export const townPartsWith = (
   let roadside: RoadsideStream | null = null;
   // The highway's pull-offs (`padParts.ts`).
   let pads: PadStream | null = null;
+  let forestPlaces: ForestStream | null = null;
   // The parked vehicles that stand as real models (`props/vehicleParts.ts`), on the tiers above low: loaded once the town's geometry is made.
   let vehicles: VehicleParts | null = null;
   // The car the players drive (`../car/carParts.ts`): made with the town, loaded once it stands, posed from the state's cars each frame.
@@ -829,6 +831,7 @@ export const townPartsWith = (
       jetties = createJettyStream(host, railDraw, worldSeed, low);
       roadside = createRoadsideStream(host, railDraw, worldSeed, low);
       pads = createPadStream(host, railDraw, worldSeed, low);
+      forestPlaces = createForestStream(host, railDraw, worldSeed, low);
 
       const ground = townGround(worldSeed);
       // The ground a car is drawn on and its camera kept over: the town's, with the decks and spans the simulation drives it over (`drivenGround.ts`).
@@ -1313,6 +1316,7 @@ export const townPartsWith = (
       jetties?.seen(planes);
       roadside?.seen(planes);
       pads?.seen(planes);
+      forestPlaces?.seen(planes);
       if (opts.from !== undefined) {
         waitModels();
         loadModels();
@@ -1394,6 +1398,8 @@ export const townPartsWith = (
       roadside = null;
       pads?.dispose();
       pads = null;
+      forestPlaces?.dispose();
+      forestPlaces = null;
       vehicles?.dispose();
       vehicles = null;
       car?.dispose();
