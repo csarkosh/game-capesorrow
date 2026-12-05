@@ -3,8 +3,9 @@
  * so that the main thread and each world worker lay the same ground.
  */
 import { setForestHooks } from "../town/forestHooks.js";
+import { forestStepsNear } from "./cabinSteps.js";
 import { gladeFeatureMask } from "./gladeMask.js";
 
 export function registerForestHooks(): void {
-  setForestHooks({ mask: gladeFeatureMask });
+  setForestHooks({ mask: gladeFeatureMask, stepsNear: forestStepsNear });
 }

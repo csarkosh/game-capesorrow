@@ -28,7 +28,10 @@ const KNOCK_FROM = 0.5;
 /** How far from a station or a terminal along z the car's body can touch it: half the body's length and a radius, with room, metres. */
 const REACH_Z = 4;
 
-/** The ids of the roadside furniture: from here, 16 to a panel step of the road (a station is four steps), after any id of the town's list. */
+/**
+ * The ids of the roadside furniture: from here, 16 to a panel step of the road (a station is four steps), after any id of the town's list. The furniture's ids for z of 0 or more share a range with the pull-offs' pads' near the town (`PAD_ID_BASE`), which
+ * is known and left; they meet the far windows' stops' ids (from `FAR_ID_BASE`, `sim/roadside/farLattice.ts`: 2^28) only beyond z of about 1.8e8 m, 180,000 km of highway.
+ */
 export const FURNITURE_ID_BASE = 1 << 24;
 const ID_STEP_OFFSET = 1 << 20;
 

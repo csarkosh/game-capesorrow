@@ -21,7 +21,7 @@ describe("the versions and the level id", () => {
   });
 
   it("spreads the forest's tunables into the place's, each with its own value", () => {
-    expect(FOREST_GEN).toBe(1);
+    expect(FOREST_GEN).toBe(2);
     const placed = PORTASHTON_PLACE.tunables ?? {};
     for (const [key, v] of Object.entries(FOREST_TUNABLES)) expect(placed[key], `${key} is in the place's tunables`).toBe(v);
     expect(Object.keys(FOREST_TUNABLES)).toHaveLength(11);

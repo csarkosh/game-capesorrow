@@ -10,9 +10,10 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
+import { SPAN_RINGS, ensureFarFor } from "./farHold.js";
 import { held, keep, stopsFor } from "./lookup.js";
 import { buildStops, type StopTable } from "./stops.js";
-import { WAY_STRIDE } from "./stair.js";
+import { wholeTable } from "./wholeTable.js";
 import { padsOf } from "./pad.js";
 import { waysOf } from "./wayStops.js";
 import { walkWorld } from "./walk.js";
@@ -30,43 +31,23 @@ export function prepareStops(seed: number): PreparedStops {
  * What the place's `prepare` hook is: the table of a world, made here where this thread does not hold it, **and held here** for this thread's own samples; the table handed back is the one held (the engine posts a
  * clone of it to the page). Where this thread holds the world's already, that one.
  */
-export function prepareHeld(seed: number): PreparedStops {
+export function prepareHeld(seed: number, startZ?: number): PreparedStops {
   if (!held(seed)) installStops(seed, prepareStops(seed));
+  // A session that starts far from the town (a saved game out on the highway) holds the far windows round its start before its first sample (`farHold.ts`).
+  if (startZ !== undefined) ensureFarFor(seed, startZ - SPAN_RINGS, startZ + SPAN_RINGS);
   return stopsFor(seed);
 }
 
-/** Makes sure this thread holds the world's table, outside any sample: made where it is not held (a world worker the page told that it held the table already). Answers whether it had to make it. */
-export function ensureStops(seed: number): boolean {
-  if (held(seed)) return false;
-  prepareHeld(seed);
-  return true;
+/** Makes sure this thread holds the world's table, outside any sample: made where it is not held (a world worker the page told that it held the table already). Answers whether it had to make the home table. With `startZ` (where the session starts, if that is not the town) it holds the far windows round it too. */
+export function ensureStops(seed: number, startZ?: number): boolean {
+  const made = !held(seed);
+  prepareHeld(seed, startZ);
+  return made;
 }
 
-/** Whether a value is a table made for `seed`, whole enough to be asked: its arrays all `n` long, its index the right length. */
+/** Whether a value is the home table made for `seed`, whole enough to be asked: its slots are the home slots (only the home table is installed through this door). */
 function whole(seed: number, p: unknown): p is PreparedStops {
-  if (typeof p !== "object" || p === null) return false;
-  const t = p as Record<string, unknown>;
-  if (t.seed !== seed || typeof t.n !== "number" || typeof t.cxFirst !== "number") return false;
-  // Only the home table is installed through this door: its slots are the home slots.
-  if (t.firstSlot !== SLOT_FIRST || t.slotCount !== SLOT_LAST - SLOT_FIRST + 1) return false;
-  const n = t.n;
-  const per: readonly [string, new (...a: never[]) => ArrayBufferView][] = [
-    ["kind", Uint8Array], ["kinds", Uint8Array], ["slot", Int32Array], ["side", Int8Array], ["z", Float64Array], ["near", Float64Array], ["depth", Float64Array], ["length", Float64Array],
-    ["h0", Float64Array], ["sa", Float64Array], ["sc", Float64Array], ["mouthIn", Float64Array], ["mouthOut", Float64Array], ["cut", Float64Array], ["tier", Uint8Array], ["terraced", Uint8Array],
-    ["hash", Uint32Array], ["way", Uint8Array], ["wayForm", Uint8Array], ["trFirst", Int32Array], ["trCount", Int32Array],
-  ];
-  for (const [name, type] of per) {
-    const a = t[name];
-    if (!(a instanceof type) || (a as unknown as { length: number }).length !== n) return false;
-  }
-  if (!(t.wayAt instanceof Float64Array) || t.wayAt.length !== n * WAY_STRIDE) return false;
-  const pool = t.trFrom;
-  if (!(pool instanceof Float64Array)) return false;
-  for (const name of ["trTo", "trTop", "trUnder"]) {
-    const a = t[name];
-    if (!(a instanceof Float64Array) || a.length !== pool.length) return false;
-  }
-  return t.index instanceof Int32Array && t.index.length === (t.slotCount as number) + 2 && t.cx instanceof Float64Array;
+  return wholeTable(seed, p, SLOT_FIRST, SLOT_LAST - SLOT_FIRST + 1);
 }
 
 /** Takes a table made for `seed` elsewhere into this thread. Answers whether it was taken: not where it is not whole, or where this thread holds the world's already. */

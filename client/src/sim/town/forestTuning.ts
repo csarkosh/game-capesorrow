@@ -4,7 +4,7 @@
  */
 
 /** Raised whenever the same world gives different glades, a different mask, or different solids. */
-export const FOREST_GEN = 1;
+export const FOREST_GEN = 2;
 
 /** A cell's side, in metres. */
 export const FOREST_CELL = 512;

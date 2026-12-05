@@ -18,7 +18,7 @@ import { HULL_RADIUS } from "../town/hull.js";
 import { flightSteps, type Bar, type Stand, type Steps } from "../town/steps/field.js";
 import type { PublicStair, Tread } from "../town/steps/entries.js";
 import { padX, tangentOf } from "./frame.js";
-import { ASK, windowFor, type StopWindow } from "./windows.js";
+import { ASK, onDrop, windowFor, type StopWindow } from "./windows.js";
 import { layoutStation, STATE_LONG_DEAD } from "./station.js";
 import type { StopTable } from "./stops.js";
 import { WAY_NONE, WAY_STAIR, WAY_STRIDE, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HY, W_HZ, W_LEN, W_UX, W_UZ } from "./stair.js";
@@ -166,6 +166,15 @@ SEED[0] = NaN;
 let NOW: Ways = EMPTY;
 /** The z the ways in `NOW` answer for: from `RANGE[0]` (included) to `RANGE[1]` (excluded), the window's. */
 const RANGE = new Float64Array(2);
+
+// A window let go (`windows.ts`) is forgotten here when it is the one held: the next ask finds the registry without it.
+onDrop((w) => {
+  if (w.ways !== NOW) return;
+  NOW = EMPTY;
+  SEED[0] = NaN;
+  RANGE[0] = 0;
+  RANGE[1] = 0;
+});
 
 /** The ways of a window, made once from its table (a window holds its own, and lets it go with itself): the ground samples of the stair's aprons are taken here, where the table is held. */
 export function waysOfWindow(win: StopWindow): Ways {

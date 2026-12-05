@@ -43,6 +43,8 @@ import { INTERACT_BIT, LAMP_BIT } from "./sim/car/tuning.js";
 import { FOOT } from "./sim/car/types.js";
 import { townStart } from "./sim/town/start.js";
 import { holdStops } from "./worldStops.js";
+import { createFarSide } from "./farSide.js";
+import { savedStarts } from "./farStart.js";
 import { createWalkWorld, WALK_RULES, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
 // The console's own commands, `carhome`, `carat`, `goin`, `hand` and `coldopen`, are the game's: known to the bar and to an address before any world stands.
@@ -103,6 +105,11 @@ export const COLD_OPEN_FLASH_MS = 2500;
  * before its first frame, it is ignored.
  */
 export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient> {
+  // Every session's half is built on this one, so every session keeps the highway's far windows for its bodies (`farSide.ts`).
+  return createFarSide(walkSideOf(host, held));
+}
+
+function walkSideOf(host: WalkSessionHost, held: boolean): SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient> {
   let clock = startClock(host.base.hour);
   // Whether the session has had a frame: `coldopen` is answered only then, so an address that carries it (applied as a session starts) does not play it again at every start.
   let framed = false;
@@ -180,7 +187,7 @@ export const EMPTY_GAME: EmptyGame = {
   // The saved game is kept and put back by the outermost half (`game/save/saveSide.ts`): the host's own player only.
   // The front desk's talk is played over the needs' half (`game/checkIn/checkInSide.ts`): its detective's line stands over a thought's.
   side: (host) => createSaveSide(host, createCheckInSide(host, createNeedsSide(host, createCapeSide(host, walkSide(host))))),
-  host: (_level, _seed, clock, o) => createHostSession(WALK, (holdStops(o.forest), createWalkWorld(o.forest, true)), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
+  host: (_level, _seed, clock, o) => createHostSession(WALK, (holdStops(o.forest, savedStarts(o.forest.seed)), createWalkWorld(o.forest, true)), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
   join: (_level, _seed, transport, clock, o) => createClientSession(WALK, (holdStops(o.forest), createWalkWorld(o.forest, false)), transport, clock, { expectedLevelId: o.expectedLevelId }),
 };
 

@@ -10,7 +10,7 @@
  * - **A bench** (a box a car knocks down: the town's `bench`), **a bin** (a round thing: the town's `trash can`) and, on those pads whose hash has the bit (`TABLE_BIT`), **a picnic table** (a wall, as the rail).
  * - **A sign ahead**, before the mouth in each direction at `SIGN_AHEAD` m, on the right of the traffic that reads it (`SIGN_U` from the centre line): a post a car knocks down (the town's `sign post`), and a plate
  *   with a pictogram, no word. Left out where it would stand in the town's reach or on a bridge (`sim/furniture/slots.ts` keeps its own furniture out of both).
- * Every id is `PAD_ID_BASE` (after the highway furniture's, `FURNITURE_ID_BASE`) and 16 for each stop's number in the world (the home window's are the table's order: `windows.ts`).
+ * Every id is `PAD_ID_BASE` (after the highway furniture's, `FURNITURE_ID_BASE`) and 16 for each stop's number in the world (the home window's are the table's order: `windows.ts`); a far window's are `FAR_ID_BASE` and 16 for each of its lattice positions (`farLattice.ts`).
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only. The car's lookups make nothing: the pool is typed arrays, the world asked for is held in a register, and the one record a callback is handed is the same each time.
  */
@@ -24,7 +24,8 @@ import { mouthFor } from "./mouth.js";
 import { layoutStation, type StationBox, type StationLayout } from "./station.js";
 import { railBoxes, railBoxesOf, waysOfWindow } from "./wayStops.js";
 import { PAD_U_HI, PAD_U_LO, PAD_HALF, PAD_Z, PAD_KIND, PAD_SIDE, loadPad, padAtU } from "./lookup.js";
-import { ASK, homeWindow, windowFor, type StopWindow } from "./windows.js";
+import { ASK, homeWindow, stopNumber, windowFor, type StopWindow } from "./windows.js";
+import { FAR_ID_BASE, FAR_NUMBER_BASE } from "./farLattice.js";
 import type { StopTable } from "./stops.js";
 import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, CURB_HALF, GAS, LAMP_HALF, LOT_INSET, LOT_KIND_MASK, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_U, SIGN_AHEAD, SIGN_POST_HALF, SIGN_U, STATION } from "./tunables.js";
 
@@ -58,6 +59,13 @@ export const BENCH_DZ = -9;
 export const BIN_U = 11.7;
 export const BIN_DZ = 10;
 export { MOUTH_POLE_CLEAR, MOUTH_SHIFT_MOST } from "./mouth.js";
+
+/** The base of the ids of stop `i` of a window (`null`: the table with no window, the home one): the home window's `PAD_ID_BASE + 16 i`, a far window's `farIdBase(w, q)` (`farLattice.ts`), 16 ids to a stop. */
+function idBaseOf(w: StopWindow | null, i: number): number {
+  if (w === null) return PAD_ID_BASE + 16 * i;
+  if (w.lattice === null) return PAD_ID_BASE + 16 * (w.firstNumber + i);
+  return FAR_ID_BASE + 16 * (stopNumber(w, i) - FAR_NUMBER_BASE);
+}
 
 /** A run of rail, a bench and the rest, as the drawing reads them: all by (across from the centre line, along z). */
 export type PadSign = { readonly u: number; readonly z: number; /** +1 read by northbound traffic (faces -z), -1 by southbound. */ readonly reads: 1 | -1; readonly id: number };
@@ -139,7 +147,7 @@ function stationWalls(t: StopTable, b: StationBox, walls: Wall[]): void {
  * What a gas station is to the car: the walls (the store, each island, the pole sign's post, the lamp posts, the curb's runs), the things it knocks down (two cans, the signs ahead), and its mouths and signs, into the
  * pads' lists. A gas station is a record of the table (`station.ts`): nothing here is made from anything else.
  */
-function stationThings(seed: number, t: StopTable, i: number, p: Pads, reach: Float64Array, kn: Knock[], walls: Wall[], base: number): void {
+function stationThings(seed: number, t: StopTable, i: number, p: Pads, reach: Float64Array, kn: Knock[], walls: Wall[], w: StopWindow | null): void {
   const st = layoutStation(seed, t, i);
   p.mouth[i] = st.mouths[0] as number;
   if (st.mouths.length > 1) p.mouth2[i] = st.mouths[1] as number;
@@ -148,7 +156,7 @@ function stationThings(seed: number, t: StopTable, i: number, p: Pads, reach: Fl
   if (st.sign !== null) stationWalls(t, { u: st.sign.u, z: st.sign.z, hz: SIGN_POST_HALF, hu: SIGN_POST_HALF }, walls);
   for (const post of st.posts) stationWalls(t, { u: post.u, z: post.z, hz: LAMP_HALF, hu: LAMP_HALF }, walls);
   for (const run of st.curb) stationWalls(t, { u: run.u, z: (run.z0 + run.z1) / 2, hz: (run.z1 - run.z0) / 2, hu: CURB_HALF }, walls);
-  const idBase = PAD_ID_BASE + 16 * (base + i);
+  const idBase = idBaseOf(w, i);
   for (let k = 0; k < st.cans.length; k++) {
     const c = st.cans[k] as { u: number; z: number };
     kn.push({ id: idBase + CODE_CAN + k, kind: 1, x: padX(t, c.u, c.z), z: c.z, ux: 1, uz: 0, hu: KNOCK_RADIUS["trash can"], hv: KNOCK_RADIUS["trash can"] });
@@ -176,11 +184,10 @@ export function layoutPads(seed: number, t: StopTable, w: StopWindow | null = nu
   const reach = reachOf(seed);
   const kn: Knock[] = [];
   const walls: Wall[] = [];
-  const base = w === null ? 0 : w.firstNumber;
   for (let i = 0; i < t.n; i++) {
     const kind = t.kind[i] as number;
     if (kind === GAS && (t.side[i] as number) > 0) {
-      stationThings(seed, t, i, p, reach, kn, walls, base);
+      stationThings(seed, t, i, p, reach, kn, walls, w);
       continue;
     }
     if (((LOT_KIND_MASK >> kind) & 1) === 0 || (t.side[i] as number) < 0) continue;
@@ -206,7 +213,7 @@ export function layoutPads(seed: number, t: StopTable, w: StopWindow | null = nu
         walls.push({ x: (xa + xb) / 2, z: (za + zb) / 2, ux: (xb - xa) / len, uz: (zb - za) / len, hu: len / 2 + 0.05, hv: RAIL_HALF_DEPTH });
       }
     }
-    const idBase = PAD_ID_BASE + 16 * (base + i);
+    const idBase = idBaseOf(w, i);
     const bz = zc + BENCH_DZ;
     const nz = zc + BIN_DZ;
     const tangentB = tangentOf(t, bz);

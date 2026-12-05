@@ -35,13 +35,13 @@ describe("holdStops", () => {
   it("is called at the head of each page-side entry that receives the forest, before the renderer or the world reads the ground", () => {
     const src = readFileSync(new URL("../../src/game.ts", import.meta.url), "utf8");
     const renderer = src.slice(src.indexOf("export function walkRenderer"), src.indexOf("type EmptyGame"));
-    expect(renderer.indexOf("holdStops(forest)")).toBeGreaterThan(0);
-    expect(renderer.indexOf("holdStops(forest)")).toBeLessThan(renderer.indexOf("createLiteRenderer"));
+    expect(renderer.indexOf("holdStops(forest")).toBeGreaterThan(0);
+    expect(renderer.indexOf("holdStops(forest")).toBeLessThan(renderer.indexOf("createLiteRenderer"));
     for (const entry of ["host:", "join:"]) {
       const line = src.split("\n").find((l) => l.trimStart().startsWith(entry) && l.includes("createWalkWorld")) as string;
       expect(line, entry).toBeDefined();
-      expect(line.indexOf("holdStops(o.forest)"), entry).toBeGreaterThan(0);
-      expect(line.indexOf("holdStops(o.forest)"), entry).toBeLessThan(line.indexOf("createWalkWorld"));
+      expect(line.indexOf("holdStops(o.forest"), entry).toBeGreaterThan(0);
+      expect(line.indexOf("holdStops(o.forest"), entry).toBeLessThan(line.indexOf("createWalkWorld"));
     }
   });
 });
