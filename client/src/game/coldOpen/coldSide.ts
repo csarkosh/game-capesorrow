@@ -315,7 +315,8 @@ export function createColdOpenSide(
       duck: (share, holdFor) => sound?.coldDuck(share, holdFor),
       game: host.canvas,
     }) ?? null;
-  // The render worker is made at the queue's first job (the bus unlocked) and ended with the scene.
+  // The render worker is made here, with the scene, so that its module loads while the world does; asked at the queue's first job (the
+  // bus unlocked) and ended with the scene.
   const runner = sceneRunner({ sound, motif: host.ambient, page });
   const queue = createRenderQueue(runner);
   /** The creature's shaking, by played time; the visit whose voice has come and is still on the stage (0: none); whether the scene is calm (read once). */

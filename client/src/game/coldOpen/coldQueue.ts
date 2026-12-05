@@ -3,15 +3,17 @@
  * first frame): the scene's own sounds (`coldSound.ts`), the motif's variants (`motifSound.ts`) and the title card's music
  * (`coldPageAudio.ts`), each rendered once at its context's rate.
  *
- * **Where the arithmetic runs** (`sceneRunner`): in the scene's render worker (`coldRenderWorker.ts`), asked for the whole queue at the
- * bus's unlock and handing back each render as it is done, in this order. The page only makes each AudioBuffer and fills it, a slice a
- * frame (`renderSlices.ts`: never past `SLICE_MS`, 4 ms, of the page's clock, a large buffer made or filled first in a slice of its own).
+ * **Where the arithmetic runs** (`sceneRunner`): in the scene's render worker (`coldRenderWorker.ts`), made with the runner (as the scene
+ * is made after Play, so its module loads while the world does), asked for the whole queue at the queue's first job (the bus unlocked)
+ * and handing back each render as it is done, in this order. The page only makes each AudioBuffer and fills it, a slice a frame
+ * (`renderSlices.ts`: never past `SLICE_MS`, 4 ms, of the page's clock, a large buffer made or filled first in a slice of its own).
  * The queue waits on a render the worker has not yet handed back, but never past that job's deadline with no word that the worker is on
  * its way to it (`RENDER_DEADLINE_MS`, counted from the worker's first word): past it the page renders that job, and the worker the rest.
- * Where there is no worker, or it fails, sends a reply that cannot be read, never starts or goes quiet altogether (`coldRenderWorker.ts`),
- * the page renders the rest itself, a slice a frame, stopped only by the clock. A beat whose sound is not yet whole is skipped, as one not
- * rendered is; the order and the worker are what keep that from happening (on the medium tier the worker renders the whole queue in
- * about half a minute).
+ * A worker late to start (no first word within `WORKER_LOAD_MS` of the first ask) is kept: the page renders each job awaited until it
+ * speaks, and the worker the jobs after. Where there is no worker, or it fails, sends a reply that cannot be read or goes quiet once it
+ * has spoken (`coldRenderWorker.ts`), the page renders the rest itself, a slice a frame, stopped only by the clock. A beat whose sound is
+ * not yet whole is skipped, as one not rendered is; the order and the worker are what keep that from happening (on the medium tier the
+ * worker renders the whole queue in about half a minute).
  *
  * **The order** is what is heard first, first: at its head the joints' snaps (ready long before the first visit, at 0:20 of play), then
  * the walk's first sounds (the street's echo, the steps at both weights, the settled breath and the gutter from the first step, the
@@ -25,7 +27,7 @@
  * its sound is then silent, and the rest go on.
  */
 import type { ColdPageAudio } from "./coldPageAudio.js";
-import { COLD_RENDER_WORKER, createRenders, type RenderWorker, type Renders } from "./coldRenderWorker.js";
+import { COLD_RENDER_WORKER, createRenders, type MadeRenders, type RenderWorker } from "./coldRenderWorker.js";
 import type { ColdJob, ColdSoundApi } from "./coldSound.js";
 import type { MotifVariant } from "./motif.js";
 import type { MotifSoundApi } from "./motifSound.js";
@@ -134,29 +136,35 @@ export type SceneRenderParts = {
 };
 
 /**
- * The scene's runner of the queue: at its first job (the bus unlocked) the render worker made and asked for every render at its
- * context's rate; each job then waits for the worker's samples, or is rendered on the page where it has none, and the samples are made
- * into buffers a slice a call. `end` ends the worker with the scene.
+ * The scene's runner of the queue: the render worker made with it (where there is a worker and the bus wears the scene's sound), and at
+ * its first job (the bus unlocked) asked for every render at its context's rate; each job then waits for the worker's samples, or is
+ * rendered on the page where it has none, and the samples are made into buffers a slice a call. `end` ends the worker with the scene,
+ * asked or not.
  */
 export function sceneRunner(parts: SceneRenderParts): RenderRunner & { end(): void } {
   const { sound, motif, page } = parts;
   const worker = parts.worker === undefined ? COLD_RENDER_WORKER : parts.worker;
   const list = parts.list ?? COLD_RENDERS;
-  let renders: Renders | null = null;
+  // Made now, so that its module loads while the world does; asked once the rate is known.
+  let renders: MadeRenders | null = worker === null || sound === null ? null : createRenders(worker, parts.now);
   let asked = false;
-  let ended = false;
   const ask = (): void => {
     asked = true;
-    if (worker === null || sound === null || ended) return;
+    if (renders === null || sound === null) return;
     const rate = sound.coldRate();
-    if (rate === null) return;
     const cardRate = page?.cardRate() ?? null;
     const jobs: { r: ColdRender; rate: number }[] = [];
-    for (const r of list) {
-      if (r.kind !== "card") jobs.push({ r, rate });
-      else if (cardRate !== null) jobs.push({ r, rate: cardRate });
+    if (rate !== null) {
+      for (const r of list) {
+        if (r.kind !== "card") jobs.push({ r, rate });
+        else if (cardRate !== null) jobs.push({ r, rate: cardRate });
+      }
     }
-    renders = createRenders({ jobs }, worker, parts.now);
+    // No rate, or a request it cannot be sent: the worker is no use, and the page renders it all.
+    if (rate === null || !renders.ask({ jobs })) {
+      renders.end();
+      renders = null;
+    }
   };
   return {
     ready: () => sound === null || sound.coldUnlocked(),
@@ -170,7 +178,6 @@ export function sceneRunner(parts: SceneRenderParts): RenderRunner & { end(): vo
       return did;
     },
     end() {
-      ended = true;
       renders?.end();
       renders = null;
     },

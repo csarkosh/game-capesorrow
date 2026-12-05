@@ -1,21 +1,28 @@
 /**
- * The scene's render worker, from the page's side: made once for the cold open, at its bus's unlock (`coldQueue.ts`'s `sceneRunner`),
- * asked for every render of the queue at once, and ended with the scene. It is never made in play or on the title page.
+ * The scene's render worker, from the page's side: made once for the cold open, with the scene's runner of the queue (`coldQueue.ts`'s
+ * `sceneRunner`, as the scene is made after Play), so its module loads while the world does and a ready word it sends before it is asked
+ * is heard; asked for every render of the queue at once at the queue's first job (the bus unlocked, its rate known), and ended with the
+ * scene, asked or not. It is never made in play or on the title page.
  *
  * What it hands back is kept until the queue comes to it (`take`); a render it has not yet handed back is waited for (null). Where there is
- * no worker (a browser that refuses one, a test in Node), where it cannot be made, where it fails (an error, or a reply that cannot be
- * read), or for a render it could not do, the page renders it itself (undefined), a slice a frame.
+ * no worker (a browser that refuses one, a test in Node), where it cannot be made or asked, where it fails (an error, or a reply that
+ * cannot be read), or for a render it could not do, the page renders it itself (undefined), a slice a frame.
  *
- * **Its deadlines**, all counted in the page's own time between two asks (`take`), at most `ASK_MOST_MS` of it an ask, so a page held for
- * seconds (a long frame, the worker's words still unread behind it) has not waited that long on the worker; and none before the worker's
- * first word, its ready word once its module has loaded (`coldRender.worker.ts`), since a cold load on a slow line is not silence:
+ * **Its deadlines**, all counted in the page's own time between two asks (`take`), from the first ask on and never from its making, at
+ * most `ASK_MOST_MS` of it an ask, so a page held for seconds (a long frame, the worker's words still unread behind it) has not waited
+ * that long on the worker; and none before the worker's first word, its ready word once its module has loaded (`coldRender.worker.ts`),
+ * since a cold load on a slow line is not silence:
  * - **a job's**: the job the queue waits on is the page's once it has waited `RENDER_DEADLINE_MS` with no word of the worker's that it is
  *   on its way there (the ready word, a busy word or a reply for that job or one before it; a word about a later job means the awaited
  *   one's reply was lost, and does not hide it). The page renders that job only; the worker carries on with the rest, and its own reply
  *   to that job, if it comes, is not used.
- * - **the worker's**: one that has said nothing at all for `WORKER_SILENT_MS` is taken for lost: it is ended, and the rest are the page's.
- *   One that has not said its first word within `WORKER_LOAD_MS` of being asked, likewise. The page's asks for a job it took over count
- *   toward neither: a worker done with everything else is quiet because it has nothing to say.
+ * - **a late start's**: one that has not said its first word within `WORKER_LOAD_MS` of the first ask is kept and still listened to, but
+ *   the page takes the job awaited, and each job awaited after it at once, as at a job's deadline (said once). Its first word, whenever it
+ *   comes, is heard: from then on the jobs not yet taken are the worker's again, under the job's deadline and the worker's silence. One
+ *   that never speaks is ended with the scene.
+ * - **the worker's**: one that has spoken and then said nothing at all for `WORKER_SILENT_MS` is taken for lost: it is ended, and the
+ *   rest are the page's. The page's asks for a job it took over count toward neither: a worker done with everything else is quiet because
+ *   it has nothing to say.
  * A long render says it is busy every `BUSY_MS` of the worker's own clock (`coldRenders.ts`), so a slow worker that works is never cut.
  */
 import { renderName, type ColdRender } from "./coldQueue.js";
@@ -34,7 +41,10 @@ export type RenderWorker = {
 
 /** The longest the queue waits on a render with no word from the worker that it is on its way there (ms of the page's clock). */
 export const RENDER_DEADLINE_MS = 2000;
-/** The longest the worker may say nothing at all once it has spoken, and before its first word (ms of the page's clock). */
+/**
+ * The longest the worker may say nothing at all once it has spoken (it is then ended), and the longest the page waits on its first word
+ * before it renders in the worker's place until that word comes (ms of the page's clock).
+ */
 export const WORKER_SILENT_MS = 5000, WORKER_LOAD_MS = 10_000;
 /** The most of the page's time between two asks that counts toward a deadline (ms). */
 const ASK_MOST_MS = 250;
@@ -48,28 +58,36 @@ export type Renders = {
   take(r: ColdRender): readonly Stereo[] | null | undefined;
   /** A render the page is done with: let go. */
   drop(r: ColdRender): void;
-  /** The worker ended (the scene's end). */
+  /** The worker ended (the scene's end), asked or not. */
   end(): void;
 };
 
-/** The worker made and asked for `request`; null where it cannot be made or asked. `now` is the page's clock (ms). */
-export function createRenders(request: RenderRequest, make: () => RenderWorker, now: () => number = PAGE_CLOCK.now): Renders | null {
+/** The scene's renders with their worker made and not yet asked: `ask` sends the request once (false where it cannot be sent: the worker then ended). */
+export type MadeRenders = Renders & { ask(request: RenderRequest): boolean };
+
+/**
+ * The worker made, and listened to at once (a ready word before the ask is not lost); null where it cannot be made. Its renders are
+ * the page's until it is asked. `now` is the page's clock (ms).
+ */
+export function createRenders(make: () => RenderWorker, now: () => number = PAGE_CLOCK.now): MadeRenders | null {
   let worker: RenderWorker;
   try {
     worker = make();
   } catch {
     return null;
   }
+  /** Each job's place in the request, by name (empty until it is asked). */
   const at = new Map<string, number>();
-  request.jobs.forEach(({ r }, i) => at.set(renderName(r), i));
   /** What it handed back, by its place in the request (null: it could not render it, or the page is done with it). */
   const got = new Map<number, readonly Stereo[] | null>();
-  let failed = false;
+  let failed = false, sent = false;
   /** Whether the worker has said its first word; how long (the page's own time) it has said nothing, and since its last word of the job awaited. */
   let heard = false, silent = 0, waited = 0;
+  /** Whether the page has said that the worker is late to start (said once). */
+  let late = false;
   /** The job the queue waits on, and when it last asked (ms; NaN before the first ask). */
   let waiting = -1, asked = Number.NaN;
-  /** Jobs the page took over at their deadline: the worker's replies to them are not used. */
+  /** Jobs the page took over, at their deadline or while the worker was late to start: the worker's replies to them are not used. */
   const taken = new Set<number>();
   const end = (): void => {
     failed = true;
@@ -92,13 +110,19 @@ export function createRenders(request: RenderRequest, make: () => RenderWorker, 
   };
   worker.onerror = () => lost("failed");
   worker.onmessageerror = () => lost("sent a reply that could not be read");
-  try {
-    worker.postMessage(request);
-  } catch {
-    end();
-    return null;
-  }
   return {
+    ask(request) {
+      if (failed || sent) return false;
+      sent = true;
+      request.jobs.forEach(({ r }, i) => at.set(renderName(r), i));
+      try {
+        worker.postMessage(request);
+      } catch {
+        end();
+        return false;
+      }
+      return true;
+    },
     take(r) {
       const i = at.get(renderName(r));
       if (i === undefined) return undefined;
@@ -114,8 +138,13 @@ export function createRenders(request: RenderRequest, make: () => RenderWorker, 
       asked = t;
       silent += step;
       if (!heard) {
+        // Late to start: kept and listened to, but this job is the page's, as is each one awaited until it speaks.
         if (silent > WORKER_LOAD_MS) {
-          lost(`did not start within ${WORKER_LOAD_MS / 1000} s`);
+          if (!late) {
+            late = true;
+            console.warn(`The opening's render worker has not started within ${WORKER_LOAD_MS / 1000} s: the page renders until it does.`);
+          }
+          taken.add(i);
           return undefined;
         }
         return null;
