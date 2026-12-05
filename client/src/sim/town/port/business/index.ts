@@ -443,7 +443,7 @@ function upperUse(rng: Rng, b: Building, storey: number): UpperUse["use"] {
 }
 
 /** The windows of a bay with their coverings: what the street can see in. */
-function coverAll(rng: Rng, g: Geo, state: UnitState, def: TradeDef | null): Opening[] {
+export function coverAll(rng: Rng, g: Geo, state: UnitState, def: TradeDef | null): Opening[] {
   const n = g.openings.length;
   // The window the last tenant papered over (a vacant unit's) is one only; boarded fronts are boarded throughout.
   let bricked = -1;

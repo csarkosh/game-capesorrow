@@ -24,6 +24,19 @@ export function resetLedger(): void {
   STANDING.length = 0;
 }
 
+/** The ledger as a string (every face of every bucket, in the order they were noted, and the standing pieces), for a test that the town's own was not touched. */
+export function ledgerDigest(): string {
+  let out = "";
+  for (const [k, list] of LEDGER) {
+    out += `${k}:`;
+    for (const f of list) out += `${f.d},${f.t0},${f.t1},${f.y0},${f.y1};`;
+    out += "|";
+  }
+  out += "#";
+  for (const p of STANDING) out += `${p.x},${p.z},${p.r};`;
+  return out;
+}
+
 /**
  * Runs `fn` on an empty ledger of its own, and puts back the one noted before: for a pass over the town's walls that draws nothing
  * (`buildingLitWindows`), which may run while the town is being built and must leave no face or piece noted in its way.
