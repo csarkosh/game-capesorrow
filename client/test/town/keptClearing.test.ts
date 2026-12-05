@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
+import { setForestHooks } from "../../src/sim/town/forestHooks.js";
 import { COVE_Z, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { NO_FEATURE_MASK, type FeatureMask } from "@csarkosh/engine/sim/features";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
@@ -18,6 +19,9 @@ import { planFor } from "../../src/sim/town/planFor.js";
 import { railFeatureMask } from "../../src/sim/town/railClearing.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
 import { vergeMask, vergeWeight, vergeWeightAtFull, vergeWeightFull } from "../../src/sim/town/verge.js";
+
+// The forest's glades are shut in the place's mask through a door of their own (`sim/town/forestHooks.ts`; held by `test/forest/placeMask.test.ts`): this file holds the town's stages to their oracles, so the door is shut here.
+setForestHooks(null);
 
 /** The game's own world first, then two more coasts (the reach test's). */
 const SEEDS = [20261121, 1, 7];
