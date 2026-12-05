@@ -273,13 +273,13 @@ function poleSign(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod,
   const hash = t.hash[st.stop] as number;
   const dead = st.state === STATE_LONG_DEAD;
   const lit = st.state === STATE_OPEN_ROUND_THE_CLOCK;
-  withMat("steel", () => m.cylinder(x, s.z, y - 0.1, 0.2, SIGN_BOX.low + 0.2, lod === 0 ? 8 : 5, STEEL, STEEL_DARK));
+  withMat("steel", () => m.cylinder(x, s.z, y - 0.1, 0.2, s.low + 0.2, lod === 0 ? 8 : 5, STEEL, STEEL_DARK));
   const body: Rgb = dead ? DEAD_FACE : lit ? SIGN_WHITE : [0.7, 0.7, 0.68];
-  const draw = (): void => withMat("painted", () => m.box(x, s.z, y + SIGN_BOX.low, tan[0], tan[1], SIGN_BOX.thick, SIGN_BOX.half, SIGN_BOX.high, body, body, true, STEEL_DARK));
+  const draw = (): void => withMat("painted", () => m.box(x, s.z, y + s.low, tan[0], tan[1], SIGN_BOX.thick, SIGN_BOX.half, s.high, body, body, true, STEEL_DARK));
   if (lit) m.withHours(hoursNightCode("always", hash, 50), () => m.withGlow(0.9, draw));
   else draw();
   if (dead || lod === 1) return;
-  const yc = y + SIGN_BOX.low + SIGN_BOX.high / 2;
+  const yc = y + s.low + s.high / 2;
   const off = SIGN_BOX.thick + 0.03;
   for (const side of [-1, 1]) {
     const c: Plane = { x, y: yc, z: s.z, nx: side * tan[0], nz: side * tan[1] };

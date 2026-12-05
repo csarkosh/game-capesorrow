@@ -9,7 +9,8 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt`, `imul` only.
  */
-import { polesIn } from "../town/powerLine.js";
+import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
+import { POLE_HEIGHT, nextPole, polesIn } from "../town/powerLine.js";
 import { centreOf } from "./frame.js";
 import { gasMouths } from "./mouthFor.js";
 import { stationName } from "./names.js";
@@ -23,6 +24,9 @@ import {
 
 const floor = Math.floor;
 const abs = Math.abs;
+const min = Math.min;
+const max = Math.max;
+const sqrt = Math.sqrt;
 
 export const STATE_OPEN_ROUND_THE_CLOCK = 0;
 export const STATE_SHUT_DOWN = 1;
@@ -32,6 +36,9 @@ export const STATE_LONG_DEAD = 2;
 export type Spot = { readonly u: number; readonly z: number };
 /** An upright box on the lot: its centre, half extent along z and half across (u). */
 export type StationBox = { readonly u: number; readonly z: number; readonly hz: number; readonly hu: number };
+/** The pole sign's post and box: where it stands (across, along) and the heights of the box over the ground at its foot, its bottom `low` and its height `high`: under the power line's lowest wire there by `SIGN_WIRE_CLEAR`. */
+export type StationSign = Spot & { readonly low: number; readonly high: number };
+
 /** A run of curb along the frontage: its `u` and the stretch of z it covers. */
 export type CurbRun = { readonly u: number; readonly z0: number; readonly z1: number };
 
@@ -52,7 +59,7 @@ export type StationLayout = {
   readonly canopy: { readonly u0: number; readonly u1: number; readonly z0: number; readonly z1: number };
   readonly store: StationBox;
   /** The pole sign's post, or null where no station along the frontage clears the poles. */
-  readonly sign: Spot | null;
+  readonly sign: StationSign | null;
   /** The lamp posts, and the canopy's lit panels. */
   readonly posts: readonly Spot[];
   readonly panels: readonly Spot[];
@@ -60,6 +67,44 @@ export type StationLayout = {
   /** The three prices, in tenths of a cent over $4 ... as three digits (a 3-digit numeral each). */
   readonly prices: readonly [number, number, number];
 };
+
+/**
+ * How the power line hangs where the sign stands (`game/town/railGeometry.ts`, `pole`: the line is not edited, and `test/roadside/stationSign.test.ts` holds these numbers to its own): a pole's foot is 0.3 m under the ground, its top
+ * `POLE_HEIGHT` over the foot, the crossarm 0.7 m under the top, the arm's wires attached 0.3 m over the arm and 1.08 m either side of the pole, the third wire 0.12 m over the top, and each span sags `0.00035` of its length squared
+ * at the middle (at most that of 100 m).
+ */
+export const LINE_FOOT = 0.3;
+/** The arm wires' attachment, metres under the pole's top (the crossarm 0.7 under it, its box 0.12 tall, the insulator 0.18). */
+export const LINE_ARM_WIRE = -0.7 + 0.12 + 0.18;
+export const LINE_SAG = 0.00035;
+export const LINE_SAG_SPAN = 100;
+/** The sign's top stands this far under the lowest wire, and its bottom is at least `SIGN_LOW_MIN` over the ground; its box is `SIGN_HIGH` tall where there is room. */
+export const SIGN_WIRE_CLEAR = 1.05;
+export const SIGN_LOW_MIN = 2.4;
+export const SIGN_HIGH = 3.5;
+export const SIGN_TOP_MAX = 9.9;
+
+/**
+ * The height (world y) of the lowest wire of the power line at `z`: the two wires on the crossarm's ends, between the pole before `z` and the one after it, with the span's sag at that place. Reads the ground at the two poles, which a
+ * thread that holds the table sees as the game draws it.
+ */
+export function lowestWireAt(seed: number, z: number): number {
+  const near = polesIn(seed, z - 150, z + 150);
+  let p = near[0];
+  for (const q of near) if (q.z <= z) p = q;
+  if (p === undefined) return Infinity;
+  const q = nextPole(seed, p.k);
+  const gp = elevationSampleAt(seed, p.x, p.z).h;
+  const gq = elevationSampleAt(seed, q.x, q.z).h;
+  const dx = q.x - p.x;
+  const dz = q.z - p.z;
+  const len = sqrt(dx * dx + dz * dz);
+  const yp = gp - LINE_FOOT + POLE_HEIGHT + LINE_ARM_WIRE;
+  const yq = gq - LINE_FOOT + POLE_HEIGHT + LINE_ARM_WIRE;
+  const t = dz === 0 ? 0 : min(1, max(0, (z - p.z) / dz));
+  const sag = min(LINE_SAG * len * len, LINE_SAG * LINE_SAG_SPAN * LINE_SAG_SPAN);
+  return yp + (yq - yp) * t - sag * 4 * t * (1 - t);
+}
 
 /** A number in [0, 1) from a hash and a salt (integer arithmetic only). */
 export function h01(sig: number, salt: number): number {
@@ -119,7 +164,7 @@ export function layoutStation(seed: number, t: StopTable, i: number): StationLay
   const store: StationBox = { u: sf + sd / 2, z: zc, hz: sw / 2, hu: sd / 2 };
   // The pole sign: the first station along the frontage that clears the poles and the aprons.
   const poles = polesIn(seed, zc - halfLen - 10, zc + halfLen + 10);
-  let sign: Spot | null = null;
+  let sign: StationSign | null = null;
   for (const off of [0, 3, -3, 6, -6, 9, -9, 12, -12, 15, -15]) {
     const z = zc + off;
     if (abs(off) > halfLen - 4) continue;
@@ -127,7 +172,11 @@ export function layoutStation(seed: number, t: StopTable, i: number): StationLay
     for (const p of poles) if (abs(p.z - z) < SIGN_POLE_CLEAR) ok = false;
     for (const m of mouths) if (abs(m - z) < gapHalf + SIGN_MOUTH_CLEAR) ok = false;
     if (ok) {
-      sign = { u: SIGN_POST_U, z };
+      // Its top stands `SIGN_WIRE_CLEAR` under the lowest wire there, whatever the ground and the sag are.
+      const foot = elevationSampleAt(seed, centreOf(t, z) + SIGN_POST_U, z).h;
+      const top = min(SIGN_TOP_MAX, lowestWireAt(seed, z) - SIGN_WIRE_CLEAR - foot);
+      const low = max(SIGN_LOW_MIN, top - SIGN_HIGH);
+      sign = { u: SIGN_POST_U, z, low, high: top - low };
       break;
     }
   }
