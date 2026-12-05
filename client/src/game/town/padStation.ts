@@ -27,7 +27,7 @@ import { heightMemo } from "./townGeometry.js";
 import { GRAVEL_LIFT, apronQuadAt, corner, lotPiecesAt, shape, type Plane } from "./padGeometry.js";
 import { hoursNightCode } from "./fixtures.js";
 import { withMat } from "./materials.js";
-import { CURB, PLANTER, SIGN_WHITE, WALK_CONCRETE, YARD_ASPHALT } from "./palette.js";
+import { CURB, GRAVEL, SIGN_WHITE, WALK_CONCRETE, YARD_ASPHALT } from "./palette.js";
 import { LAMP_COLOUR, LENS_GLOW } from "./props/lamps.js";
 import { textPixels, textRuns } from "./signFont.js";
 import { Surface, type P2 } from "./surface.js";
@@ -89,12 +89,22 @@ function flatGround(seed: number, ground: (x: number, z: number) => number): Tow
 }
 
 const ASPHALT_OVER = { tint: [1.08, 1.06, 1.04] as Rgb, dirt: 0.2, wear: 0.18 };
-const STEEL: Rgb = [0.34, 0.36, 0.38];
+/** Painted steel, plain (the town's own gas station canopy columns are `[0.7, 0.7, 0.68]`, `buildingParts.ts`): the columns, the sign's post and the lamp posts are in the smooth paint's material, not the rust layer's. */
+const COLUMN: Rgb = [0.7, 0.7, 0.68];
+const COLUMN_DEAD: Rgb = [0.5, 0.42, 0.37];
+const POST_GALV: Rgb = [0.62, 0.64, 0.64];
+const LAMP_POST: Rgb = [0.3, 0.32, 0.34];
 const STEEL_DARK: Rgb = [0.16, 0.17, 0.19];
+const SOFFIT: Rgb = [0.78, 0.78, 0.76];
+const RUST_FASCIA: Rgb = [0.38, 0.21, 0.11];
+const PUMP_PANEL: Rgb = [0.88, 0.88, 0.84];
+const HOSE: Rgb = [0.05, 0.05, 0.06];
+const NOZZLE: Rgb = [0.3, 0.3, 0.32];
 const ROOF_TOP: Rgb = [0.3, 0.3, 0.32];
 const CANOPY_COLOURS: readonly Rgb[] = [[0.75, 0.75, 0.72], [0.5, 0.1, 0.1], [0.15, 0.3, 0.2], [0.14, 0.24, 0.42]];
 const BIN_GREEN: Rgb = [0.1, 0.2, 0.13];
 const PANEL_WHITE: Rgb = [0.88, 0.94, 1];
+const PANEL_DULL: Rgb = [0.8, 0.82, 0.84];
 const SIGN_INK: Rgb = [0.07, 0.09, 0.15];
 const BAND_COLOURS: readonly Rgb[] = [[0.08, 0.5, 0.2], [0.85, 0.66, 0.06], [0.7, 0.1, 0.08]];
 const DEAD_FACE: Rgb = [0.34, 0.33, 0.3];
@@ -104,10 +114,18 @@ const CANOPY_UNDER = 4.4;
 /** How far under the canopy's underside its lamps hang (over the ground at its middle: its panels are 3 cm under the slab), and the height of a lamp post's lens over the ground, metres. */
 export const CANOPY_LAMP_DROP = CANOPY_UNDER - 0.2;
 export const LAMP_LENS_HEIGHT = 6.88;
-const CANOPY_THICK = 0.55;
-const SIGN_BOX = { low: 6.4, high: 3.5, half: 1.5, thick: 0.15 } as const;
+/** The canopy's deck is 22 cm thick over the soffit; its fascia is 55 cm deep, hangs 10 cm under the soffit and is 10 cm thick, round the deck's four edges. */
+const DECK_THICK = 0.22;
+const FASCIA_DEEP = 0.55;
+const FASCIA_DROP = 0.1;
+const FASCIA_THICK = 0.1;
+/** The panels' glow: below 1, so that by day a panel is its own pale colour and is lit only at night by its code (a glow of 1 and over is a lens, dull by day). The name on the fascia glows less. */
+const PANEL_GLOW = 0.9;
+const FASCIA_NAME_GLOW = 0.6;
+const SIGN_THICK = 0.15;
+const SIGN_HALF = 1.5;
 const PANEL_HALF_ALONG = 0.9;
-const PUMP = { halfAlong: 0.4, halfAcross: 0.28, height: 1.5, island: 0.2 } as const;
+const PUMP = { halfAlong: 0.4, halfAcross: 0.28, body: 0.9, panel: 0.5, cap: 0.1, island: 0.2 } as const;
 
 /** The planter between the mouths: the strips of the frontage between the curb and the lot, cut at each mouth's apron. */
 function planterPieces(t: StopTable, st: PadStation): P2[][] {
@@ -140,10 +158,10 @@ function planterPieces(t: StopTable, st: PadStation): P2[][] {
 const CURB_U_OUT = CURB_U + CURB_HALF;
 
 /** A box of the road's frame laid upright on the ground: from `y0` over the ground at its middle, `height` tall, along the road at its own z. */
-function standBox(m: MeshBuilder, t: StopTable, b: { u: number; z: number; hz: number; hu: number }, y0: number, height: number, side: Rgb, top: Rgb, ground: (x: number, z: number) => number): void {
+function standBox(m: MeshBuilder, t: StopTable, b: { u: number; z: number; hz: number; hu: number }, y0: number, height: number, side: Rgb, top: Rgb, ground: (x: number, z: number) => number, bottom?: Rgb): void {
   const x = padX(t, b.u, b.z);
   const tan = tangentOf(t, b.z);
-  m.box(x, b.z, ground(x, b.z) + y0, tan[0], tan[1], b.hz, b.hu, height, side, top);
+  m.box(x, b.z, ground(x, b.z) + y0, tan[0], tan[1], b.hz, b.hu, height, side, top, true, bottom);
 }
 
 /** The curb: a low box along each run, in panels of at most 4 m, as the walls the car is held by are. */
@@ -166,87 +184,153 @@ function curb(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, gro
   });
 }
 
-/** An island with its pumps (3 on a large station's, 2 on a small's), capped and dark where the station is shut; none where it is dead. */
-function islands(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, panelCode: number, ground: (x: number, z: number) => number): void {
+/**
+ * An island with its pumps (3 on a large station's, 2 on a small's). A pump is a body in the brand's colour (darker where the station is shut) under a light panel, a dark cap, the display on each face the lanes see, and on each
+ * of those faces a hose hanging and a nozzle holstered, as thin boxes (near level only); the far level a box. None where the station is dead.
+ */
+function islands(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, ground: (x: number, z: number) => number): void {
   const colour = CANOPY_COLOURS[Math.floor(h01(t.hash[st.stop] as number, 0xca) * CANOPY_COLOURS.length)] as Rgb;
   withMat("concrete", () => {
     for (const isle of st.islands) standBox(m, t, isle, -0.05, PUMP.island + 0.05, [0.5, 0.5, 0.48], WALK_CONCRETE, ground);
   });
   if (st.state === STATE_LONG_DEAD) return;
   const lit = st.state === STATE_OPEN_ROUND_THE_CLOCK;
+  const body: Rgb = lit ? colour : [colour[0] * 0.6, colour[1] * 0.6, colour[2] * 0.6];
+  const code = hoursNightCode("always", t.hash[st.stop] as number, 40);
   for (const pump of st.pumps) {
     const x = padX(t, pump.u, pump.z);
     const tan = tangentOf(t, pump.z);
     const y = ground(x, pump.z) + PUMP.island;
     withMat("painted", () => {
-      m.box(x, pump.z, y, tan[0], tan[1], PUMP.halfAlong, PUMP.halfAcross, PUMP.height, lit ? colour : [colour[0] * 0.6, colour[1] * 0.6, colour[2] * 0.6], [0.2, 0.2, 0.22]);
-      // The cap over the nozzles and a bag over a capped one.
-      if (lod === 0) m.box(x, pump.z, y + PUMP.height, tan[0], tan[1], PUMP.halfAlong + 0.04, PUMP.halfAcross + 0.04, 0.1, STEEL_DARK, STEEL_DARK);
-    });
-    if (lod === 0) {
-      // The display, on each face the lanes see (the pump's two faces across the island).
-      for (const side of [-1, 1]) {
-        const c: Plane = { x, y: y + 1.15, z: pump.z, nx: side * -tan[1], nz: side * tan[0] };
-        const pts: [number, number][] = [[-0.26, -0.16], [0.26, -0.16], [0.26, 0.16], [-0.26, 0.16]];
-        const code = hoursNightCode("always", t.hash[st.stop] as number, 40);
-        if (lit) m.withHours(code, () => m.withGlow(1.6, () => m.poly(pts.map(([u, v]) => corner(c, u, v, PUMP.halfAcross + 0.04)), [c.nx, 0, c.nz], [0.35, 0.8, 0.5])));
-        else m.poly(pts.map(([u, v]) => corner(c, u, v, PUMP.halfAcross + 0.04)), [c.nx, 0, c.nz], [0.06, 0.07, 0.08]);
+      if (lod === 1) {
+        m.box(x, pump.z, y, tan[0], tan[1], PUMP.halfAlong, PUMP.halfAcross, PUMP.body + PUMP.panel + PUMP.cap, body, STEEL_DARK);
+        return;
       }
+      m.box(x, pump.z, y, tan[0], tan[1], PUMP.halfAlong, PUMP.halfAcross, PUMP.body, body, body);
+      m.box(x, pump.z, y + PUMP.body, tan[0], tan[1], PUMP.halfAlong - 0.04, PUMP.halfAcross - 0.02, PUMP.panel, PUMP_PANEL, PUMP_PANEL);
+      m.box(x, pump.z, y + PUMP.body + PUMP.panel, tan[0], tan[1], PUMP.halfAlong + 0.02, PUMP.halfAcross + 0.02, PUMP.cap, STEEL_DARK, STEEL_DARK);
+    });
+    if (lod === 1) continue;
+    // On each face: the display on the panel, a hose down the body's face beside it and a nozzle in its holster on the panel's other side. (Each stands clear of the face it is on by 2 cm or more.)
+    for (const side of [-1, 1]) {
+      const across: readonly [number, number] = [-side * tan[1], side * tan[0]];
+      const c: Plane = { x, y: y + 1.15, z: pump.z, nx: side * -tan[1], nz: side * tan[0] };
+      const pts: [number, number][] = [[-0.2, -0.16], [0.2, -0.16], [0.2, 0.16], [-0.2, 0.16]];
+      const face = (u: number, v: number): Vec3 => corner(c, u, v, PUMP.halfAcross + 0.04);
+      if (lit) m.withHours(code, () => m.withGlow(1.6, () => m.poly(pts.map(([u, v]) => face(u, v)), [c.nx, 0, c.nz], [0.35, 0.8, 0.5])));
+      else m.poly(pts.map(([u, v]) => face(u, v)), [c.nx, 0, c.nz], [0.06, 0.07, 0.08]);
+      withMat("rubber", () => {
+        const hx = x + across[0] * (PUMP.halfAcross + 0.04) + tan[0] * 0.27;
+        const hz = pump.z + across[1] * (PUMP.halfAcross + 0.04) + tan[1] * 0.27;
+        m.box(hx, hz, y + 0.35, tan[0], tan[1], 0.02, 0.02, 0.75, HOSE, HOSE);
+      });
+      withMat("painted", () => {
+        const nx = x + across[0] * (PUMP.halfAcross + 0.05) - tan[0] * 0.3;
+        const nz = pump.z + across[1] * (PUMP.halfAcross + 0.05) - tan[1] * 0.3;
+        m.box(nx, nz, y + 0.95, tan[0], tan[1], 0.045, 0.045, 0.22, NOZZLE, NOZZLE);
+      });
     }
   }
 }
 
 /**
- * The canopy over the islands: its roof slab on a column at each end of each island, its underside's lit panels (by the station's night code, lit only while it is open round the clock). A dead station's has lost the
- * far half of its roof and its panels.
+ * The canopy over the islands: its deck over a light painted soffit, a fascia round the four edges (the colour of the brand), a column at each end of each island, and on the soffit the light panels (a pale face by day, glowing by
+ * the station's night code while it is open round the clock). On the road's side of the fascia stands the station's name, in letters. A shut station's panels stay unlit; a dead one's columns all stand, its deck has lost panels
+ * (every other one is left) and a share of its fascia (the rest rusted), and carries no name. The far level is the deck as one slab, the columns and nothing more.
  */
 function canopy(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, ground: (x: number, z: number) => number): void {
   const c = st.canopy;
   const hash = t.hash[st.stop] as number;
   const colour = CANOPY_COLOURS[Math.floor(h01(hash, 0xca) * CANOPY_COLOURS.length)] as Rgb;
   const dead = st.state === STATE_LONG_DEAD;
-  const z0 = c.z0;
-  const z1 = dead ? (c.z0 + c.z1) / 2 : c.z1;
-  const mid = { u: (c.u0 + c.u1) / 2, z: (z0 + z1) / 2, hz: (z1 - z0) / 2, hu: (c.u1 - c.u0) / 2 };
-  const yMid = ground(padX(t, mid.u, mid.z), mid.z);
-  // The roof is a level slab at the height over the ground at the canopy's middle (the pad is level across and along the grade): its sides are the colour, its top dark.
-  withMat("painted", () => standBox(m, t, mid, CANOPY_UNDER, CANOPY_THICK, dead ? [colour[0] * 0.55, colour[1] * 0.55, colour[2] * 0.55] : colour, ROOF_TOP, (x, z) => (void x, void z, yMid)));
-  withMat("steel", () => {
+  const lit = st.state === STATE_OPEN_ROUND_THE_CLOCK;
+  const midU = (c.u0 + c.u1) / 2;
+  const midZ = (c.z0 + c.z1) / 2;
+  const hz = (c.z1 - c.z0) / 2;
+  const hu = (c.u1 - c.u0) / 2;
+  const yMid = ground(padX(t, midU, midZ), midZ);
+  // The canopy is built in its own frame (a along the road, b across it toward the inland side, from its middle) so that the deck, the boards, the panels and the name are one set of parallel faces: the road's lean
+  // would otherwise turn a board that stands at the edge of a deck by metres' worth of centimetres off the deck's own edge.
+  const tan = tangentOf(t, midZ);
+  const cx = padX(t, midU, midZ);
+  const at = (a: number, b: number): [number, number] => [cx + tan[0] * a + tan[1] * b, midZ + tan[1] * a - tan[0] * b];
+  const frameBox = (a: number, b: number, ha: number, hb: number, y0: number, height: number, side: Rgb, top: Rgb, bottom?: Rgb): void => {
+    const [x, z] = at(a, b);
+    m.box(x, z, yMid + y0, tan[0], tan[1], ha, hb, height, side, top, true, bottom);
+  };
+  const fascia: Rgb = dead ? RUST_FASCIA : colour;
+  if (lod === 1) {
+    withMat("painted", () => frameBox(0, 0, hz, hu, CANOPY_UNDER - FASCIA_DROP, FASCIA_DEEP, fascia, ROOF_TOP, SOFFIT));
+  } else {
+    // The deck, its soffit light, set back 25 cm from the edges; the fascia as boards in a ring on the canopy's edge.
+    const back = 0.25;
+    withMat("painted", () => frameBox(0, 0, hz - back, hu - back, CANOPY_UNDER, DECK_THICK, fascia, ROOF_TOP, SOFFIT));
+    const board = (a: number, b: number, ha: number, hb: number, name: number): void => {
+      // A dead canopy has lost some of its boards: two in five by the hash.
+      if (dead && h01(hash, 0xd0 + name) < 0.4) return;
+      withMat(dead ? "rusty" : "painted", () => frameBox(a, b, ha, hb, CANOPY_UNDER - FASCIA_DROP, FASCIA_DEEP, fascia, fascia));
+    };
+    const half = FASCIA_THICK / 2;
+    // The road's and the far side's boards run between the end boards; the end boards run the canopy's width.
+    const parts = dead ? 3 : 1;
+    const lo = -hz + FASCIA_THICK;
+    const span = 2 * hz - 2 * FASCIA_THICK;
+    for (let k = 0; k < parts; k++) {
+      const aA = lo + (span * k) / parts;
+      const aB = lo + (span * (k + 1)) / parts;
+      board((aA + aB) / 2, -hu + half, (aB - aA) / 2, half, k);
+      board((aA + aB) / 2, hu - half, (aB - aA) / 2, half, 3 + k);
+    }
+    const ends = dead ? 2 : 1;
+    for (let k = 0; k < ends; k++) {
+      const bA = -hu + (2 * hu * k) / ends;
+      const bB = -hu + (2 * hu * (k + 1)) / ends;
+      board(-hz + half, (bA + bB) / 2, half, (bB - bA) / 2, 6 + k);
+      board(hz - half, (bA + bB) / 2, half, (bB - bA) / 2, 8 + k);
+    }
+  }
+  // The columns: painted steel, plain; a dead one's gone to rust.
+  withMat(dead ? "rusty" : "painted", () => {
     for (const isle of st.islands) {
       for (const sg of [-1, 1]) {
         const z = isle.z + sg * (isle.hz - 0.45);
-        if (dead && z > z1) continue;
         const x = padX(t, isle.u, z);
-        const tan = tangentOf(t, z);
+        const tn = tangentOf(t, z);
         const y = ground(x, z);
         // (The column runs down into the island, its foot 35 cm under the ground: its bottom is nowhere near the island's.)
-        m.box(x, z, y - 0.35, tan[0], tan[1], 0.2, 0.2, CANOPY_UNDER + 0.37, STEEL, STEEL);
+        m.box(x, z, y - 0.35, tn[0], tn[1], 0.2, 0.2, CANOPY_UNDER + 0.37, dead ? COLUMN_DEAD : COLUMN, dead ? COLUMN_DEAD : COLUMN);
       }
     }
   });
-  if (lod === 1 || dead) return;
-  const lit = st.state === STATE_OPEN_ROUND_THE_CLOCK;
-  const half = c.u1 - c.u0;
+  if (lod === 1) return;
+  // The panels on the soffit: pale by day, glowing by night where the station is open; a shut one's stay dull; a dead one has every other.
+  const bHalf = hu - 0.4;
   st.panels.forEach((p, k) => {
-    const x = padX(t, p.u, p.z);
-    const tan = tangentOf(t, p.z);
+    if (dead && k % 2 === 1) return;
+    const a = p.z - midZ;
+    const b = p.u - midU;
     const y = yMid + CANOPY_UNDER - 0.03;
-    const ux = tan[0];
-    const uz = tan[1];
-    const vx = uz;
-    const vz = -ux;
-    const hd = half / 2 - 0.4;
-    const pts: Vec3[] = [
-      [x - ux * PANEL_HALF_ALONG - vx * hd, y, p.z - uz * PANEL_HALF_ALONG - vz * hd],
-      [x + ux * PANEL_HALF_ALONG - vx * hd, y, p.z + uz * PANEL_HALF_ALONG - vz * hd],
-      [x + ux * PANEL_HALF_ALONG + vx * hd, y, p.z + uz * PANEL_HALF_ALONG + vz * hd],
-      [x - ux * PANEL_HALF_ALONG + vx * hd, y, p.z - uz * PANEL_HALF_ALONG + vz * hd],
-    ];
+    const corner4 = (da: number, db: number): Vec3 => {
+      const [x, z] = at(a + da, b + db);
+      return [x, y, z];
+    };
+    const pts: Vec3[] = [corner4(-PANEL_HALF_ALONG, -bHalf), corner4(PANEL_HALF_ALONG, -bHalf), corner4(PANEL_HALF_ALONG, bHalf), corner4(-PANEL_HALF_ALONG, bHalf)];
     withMat("painted", () => {
-      if (lit) m.withHours(hoursNightCode("always", hash, k), () => m.withGlow(1.15, () => m.poly(pts, [0, -1, 0], PANEL_WHITE)));
-      else m.poly(pts, [0, -1, 0], [0.5, 0.5, 0.48]);
+      if (lit) m.withHours(hoursNightCode("always", hash, k), () => m.withGlow(PANEL_GLOW, () => m.poly(pts, [0, -1, 0], PANEL_WHITE)));
+      else m.poly(pts, [0, -1, 0], dead ? [0.55, 0.55, 0.52] : PANEL_DULL);
     });
   });
+  if (dead) return;
+  // The name, on the fascia's road side: letters 6.5 cm to a pixel, a little over the board, in the ink that reads on its colour. The plane looks to the road (minus b); its right runs along the road, southward for a reader who faces it.
+  const [fx, fz] = at(0, -hu);
+  const front: Plane = { x: fx, y: yMid + CANOPY_UNDER - FASCIA_DROP + FASCIA_DEEP / 2, z: fz, nx: -tan[1], nz: tan[0] };
+  const lum = 0.3 * colour[0] + 0.59 * colour[1] + 0.11 * colour[2];
+  const ink: Rgb = lum > 0.45 ? [0.1, 0.1, 0.12] : [0.95, 0.95, 0.92];
+  const pixel = Math.min(0.065, (2 * hz - 1) / textPixels(st.name));
+  const width = textPixels(st.name) * pixel;
+  const draw = (): void => withMat("painted", () => lettering(m, front, st.name, -width / 2, (7 * pixel) / 2, pixel, ink, 0.03));
+  if (lit) m.withHours(hoursNightCode("always", hash, 80), () => m.withGlow(FASCIA_NAME_GLOW, draw));
+  else draw();
 }
 
 /** One word or numeral on a sign's face, `pixel` metres to a lit pixel, its top left at (u0, vTop) of the plane, at `off` over it. */
@@ -273,14 +357,14 @@ function poleSign(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod,
   const hash = t.hash[st.stop] as number;
   const dead = st.state === STATE_LONG_DEAD;
   const lit = st.state === STATE_OPEN_ROUND_THE_CLOCK;
-  withMat("steel", () => m.cylinder(x, s.z, y - 0.1, 0.2, s.low + 0.2, lod === 0 ? 8 : 5, STEEL, STEEL_DARK));
+  withMat("painted", () => m.cylinder(x, s.z, y - 0.1, 0.2, s.low + 0.2, lod === 0 ? 8 : 5, POST_GALV, STEEL_DARK));
   const body: Rgb = dead ? DEAD_FACE : lit ? SIGN_WHITE : [0.7, 0.7, 0.68];
-  const draw = (): void => withMat("painted", () => m.box(x, s.z, y + s.low, tan[0], tan[1], SIGN_BOX.thick, SIGN_BOX.half, s.high, body, body, true, STEEL_DARK));
+  const draw = (): void => withMat("painted", () => m.box(x, s.z, y + s.low, tan[0], tan[1], SIGN_THICK, SIGN_HALF, s.high, body, body, true, STEEL_DARK));
   if (lit) m.withHours(hoursNightCode("always", hash, 50), () => m.withGlow(0.9, draw));
   else draw();
   if (dead || lod === 1) return;
   const yc = y + s.low + s.high / 2;
-  const off = SIGN_BOX.thick + 0.03;
+  const off = SIGN_THICK + 0.03;
   for (const side of [-1, 1]) {
     const c: Plane = { x, y: yc, z: s.z, nx: side * tan[0], nz: side * tan[1] };
     withMat("painted", () => {
@@ -289,7 +373,10 @@ function poleSign(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod,
       lettering(m, c, st.name, -nameW / 2, 1.5, pixel, SIGN_INK, off);
       st.prices.forEach((price, k) => {
         const top = 0.75 - k * 0.78;
-        shape(m, c, [[-1.3, top - 0.6], [-0.85, top - 0.6], [-0.85, top], [-1.3, top]], BAND_COLOURS[k] as Rgb, off);
+        // The grade's band glows with the face where the station is open (it is a lit part of the box: not ink).
+        const band = (): void => shape(m, c, [[-1.3, top - 0.6], [-0.85, top - 0.6], [-0.85, top], [-1.3, top]], BAND_COLOURS[k] as Rgb, off);
+        if (lit) m.withHours(hoursNightCode("always", hash, 50), () => m.withGlow(0.9, band));
+        else band();
         lettering(m, c, String(price), -0.6, top, 0.1, SIGN_INK, off);
       });
     });
@@ -305,9 +392,9 @@ function posts(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, gr
     const x = padX(t, p.u, p.z);
     const y = ground(x, p.z);
     const tan = tangentOf(t, p.z);
-    withMat("steel", () => {
-      m.cylinder(x, p.z, y - 0.1, LAMP_HALF, 7.1, lod === 0 ? 6 : 4, STEEL, STEEL_DARK);
-      m.box(x, p.z, y + 7.0, tan[0], tan[1], 0.45, 0.16, 0.18, STEEL_DARK, STEEL);
+    withMat("painted", () => {
+      m.cylinder(x, p.z, y - 0.1, LAMP_HALF, 7.1, lod === 0 ? 6 : 4, LAMP_POST, STEEL_DARK);
+      m.box(x, p.z, y + 7.0, tan[0], tan[1], 0.45, 0.16, 0.18, STEEL_DARK, LAMP_POST);
     });
     if (lod === 1 || dead) return;
     const lens: Vec3[] = [[x - tan[0] * 0.38, y + LAMP_LENS_HEIGHT + 0.09, p.z - tan[1] * 0.38], [x + tan[0] * 0.38, y + 6.99, p.z + tan[1] * 0.38], [x + tan[0] * 0.38 + tan[1] * 0.1, y + 6.99, p.z + tan[1] * 0.38 - tan[0] * 0.1], [x - tan[0] * 0.38 + tan[1] * 0.1, y + 6.99, p.z - tan[1] * 0.38 - tan[0] * 0.1]];
@@ -315,7 +402,7 @@ function posts(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, gr
   });
   for (const c of st.cans) {
     const x = padX(t, c.u, c.z);
-    withKnock(() => withMat("steel", () => m.cylinder(x, c.z, ground(x, c.z) - 0.05, 0.28, 0.95, lod === 0 ? 8 : 4, BIN_GREEN, BIN_GREEN)));
+    withKnock(() => withMat("painted", () => m.cylinder(x, c.z, ground(x, c.z) - 0.05, 0.28, 0.95, lod === 0 ? 8 : 4, BIN_GREEN, BIN_GREEN)));
   }
 }
 
@@ -360,11 +447,11 @@ export function* stationSlicesOf(seed: number, t: StopTable, st: PadStation, lod
   const surf = new Surface(flatGround(seed, ground), () => flat);
   for (const m of st.mouths) surf.pave(apronQuadAt(t, stop, m), GRAVEL_LIFT, YARD_ASPHALT, ASPHALT_OVER);
   for (const piece of lotPiecesAt(t, stop, st.mouths)) surf.pave(piece, GRAVEL_LIFT, YARD_ASPHALT, ASPHALT_OVER);
-  for (const piece of planterPieces(t, st)) surf.pave(piece, GRAVEL_LIFT, PLANTER, { dirt: 0.3 });
+  for (const piece of planterPieces(t, st)) surf.pave(piece, GRAVEL_LIFT, GRAVEL, { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 });
   if (sliceDue()) yield;
   const solid = new MeshBuilder();
   curb(solid, t, st, lod, ground);
-  islands(solid, t, st, lod, 0, ground);
+  islands(solid, t, st, lod, ground);
   canopy(solid, t, st, lod, ground);
   poleSign(solid, t, st, lod, ground);
   posts(solid, t, st, lod, ground);
