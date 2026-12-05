@@ -4,7 +4,7 @@
  */
 
 /** Raised whenever the same world gives different glades, a different mask, or different solids. */
-export const FOREST_GEN = 2;
+export const FOREST_GEN = 3;
 
 /** A cell's side, in metres. */
 export const FOREST_CELL = 512;
@@ -27,4 +27,28 @@ export const GLADE_COVER_RADIUS = 9;
 /** What is left of loose rock (scattered stones, driftwood) at a glade's centre; back to full where the trees are. */
 export const GLADE_LOOSE = 0.2;
 
-export const FOREST_TUNABLES = { FOREST_GEN, FOREST_CELL, FOREST_ORIGIN_X, GLADE_MARGIN, GLADE_RADIUS, GLADE_RAMP, GLADE_ODDS, FOREST_SALT, GLADE_COVER, GLADE_COVER_RADIUS, GLADE_LOOSE } as const;
+/** Metres between a foot path's curve's stations, nominally. Along the straight line they are at most 0.9 of it apart, so that the wobble's steepest stretch still leaves them under 2.6 m apart. */
+export const PATH_STEP = 2;
+/** The most a foot path's curve leaves the straight line, metres. */
+export const PATH_WOBBLE = 9;
+/** The curve's wobble wavelength, metres. */
+export const PATH_WAVE = 70;
+/** A path ends this far from a glade's centre. */
+export const PATH_END = 9;
+/** The metres over which the curve's wobble eases in and out at each end. */
+export const PATH_EASE = 20;
+/** The curve's own constant, hashed with the world's seed for its noise. Never renumbered. */
+export const PATH_SALT = 0x50415448;
+/** Ground cover is shut within this of a path's curve, metres. */
+export const PATH_BAND_COVER = 0.5;
+/** And back to full this much further out. */
+export const PATH_BAND_COVER_RAMP = 0.9;
+/** No tree stands within this of a path's curve, metres. */
+export const PATH_BAND_TREE = 1.0;
+/** And the trees are back to full this much further out. */
+export const PATH_BAND_TREE_RAMP = 1.0;
+
+export const FOREST_TUNABLES = {
+  FOREST_GEN, FOREST_CELL, FOREST_ORIGIN_X, GLADE_MARGIN, GLADE_RADIUS, GLADE_RAMP, GLADE_ODDS, FOREST_SALT, GLADE_COVER, GLADE_COVER_RADIUS, GLADE_LOOSE,
+  PATH_STEP, PATH_WOBBLE, PATH_WAVE, PATH_END, PATH_EASE, PATH_SALT, PATH_BAND_COVER, PATH_BAND_COVER_RAMP, PATH_BAND_TREE, PATH_BAND_TREE_RAMP,
+} as const;
