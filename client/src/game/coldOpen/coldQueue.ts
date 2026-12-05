@@ -10,7 +10,8 @@
  * The queue waits on a render the worker has not yet handed back, but never past that job's deadline with no word that the worker is on
  * its way to it (`RENDER_DEADLINE_MS`, counted from the worker's first word): past it the page renders that job, and the worker the rest.
  * A worker late to start (no first word within `WORKER_LOAD_MS` of the first ask) is kept: the page renders each job awaited until it
- * speaks, and the worker the jobs after. Where there is no worker, or it fails, sends a reply that cannot be read or goes quiet once it
+ * speaks, and the worker the jobs after (it renders those the page took as well, since it was asked for them all, and the page lets
+ * those replies go). Where there is no worker, or it fails, sends a reply that cannot be read or goes quiet once it
  * has spoken (`coldRenderWorker.ts`), the page renders the rest itself, a slice a frame, stopped only by the clock. A beat whose sound is
  * not yet whole is skipped, as one not rendered is; the order and the worker are what keep that from happening (on the medium tier the
  * worker renders the whole queue in about half a minute).
@@ -141,7 +142,7 @@ export type SceneRenderParts = {
  * rendered on the page where it has none, and the samples are made into buffers a slice a call. `end` ends the worker with the scene,
  * asked or not.
  */
-export function sceneRunner(parts: SceneRenderParts): RenderRunner & { end(): void } {
+export function sceneRunner(parts: SceneRenderParts): RenderRunner & { holds(): boolean; end(): void } {
   const { sound, motif, page } = parts;
   const worker = parts.worker === undefined ? COLD_RENDER_WORKER : parts.worker;
   const list = parts.list ?? COLD_RENDERS;
@@ -168,6 +169,8 @@ export function sceneRunner(parts: SceneRenderParts): RenderRunner & { end(): vo
   };
   return {
     ready: () => sound === null || sound.coldUnlocked(),
+    /** Whether it holds a render worker, asked or not, that `end` would end. */
+    holds: () => renders !== null,
     run(r) {
       if (!asked) ask();
       const given = renders?.take(r);
@@ -177,6 +180,7 @@ export function sceneRunner(parts: SceneRenderParts): RenderRunner & { end(): vo
       if (did !== "again") renders?.drop(r);
       return did;
     },
+    /** Ends the worker, asked or not; once ended, a second call does nothing. */
     end() {
       renders?.end();
       renders = null;

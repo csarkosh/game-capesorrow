@@ -2,7 +2,7 @@
  * The scene's render worker, from the page's side: made once for the cold open, with the scene's runner of the queue (`coldQueue.ts`'s
  * `sceneRunner`, as the scene is made after Play), so its module loads while the world does and a ready word it sends before it is asked
  * is heard; asked for every render of the queue at once at the queue's first job (the bus unlocked, its rate known), and ended with the
- * scene, asked or not. It is never made in play or on the title page.
+ * scene, asked or not (or with a start that fails: `coldSide.ts`). It is never made in play or on the title page.
  *
  * What it hands back is kept until the queue comes to it (`take`); a render it has not yet handed back is waited for (null). Where there is
  * no worker (a browser that refuses one, a test in Node), where it cannot be made or asked, where it fails (an error, or a reply that
@@ -10,19 +10,20 @@
  *
  * **Its deadlines**, all counted in the page's own time between two asks (`take`), from the first ask on and never from its making, at
  * most `ASK_MOST_MS` of it an ask, so a page held for seconds (a long frame, the worker's words still unread behind it) has not waited
- * that long on the worker; and none before the worker's first word, its ready word once its module has loaded (`coldRender.worker.ts`),
- * since a cold load on a slow line is not silence:
+ * that long on the worker. A job's deadline and the worker's silence count only after its first word, its ready word once its module has
+ * loaded (`coldRender.worker.ts`), since a cold load on a slow line is not silence; before that word, only a late start's:
  * - **a job's**: the job the queue waits on is the page's once it has waited `RENDER_DEADLINE_MS` with no word of the worker's that it is
  *   on its way there (the ready word, a busy word or a reply for that job or one before it; a word about a later job means the awaited
  *   one's reply was lost, and does not hide it). The page renders that job only; the worker carries on with the rest, and its own reply
  *   to that job, if it comes, is not used.
  * - **a late start's**: one that has not said its first word within `WORKER_LOAD_MS` of the first ask is kept and still listened to, but
  *   the page takes the job awaited, and each job awaited after it at once, as at a job's deadline (said once). Its first word, whenever it
- *   comes, is heard: from then on the jobs not yet taken are the worker's again, under the job's deadline and the worker's silence. One
- *   that never speaks is ended with the scene.
+ *   comes, is heard: from then on the jobs not yet taken are the worker's again, under the job's deadline and the worker's silence. It
+ *   renders the jobs the page took as well (it was asked for them all, and cannot be told otherwise mid-run), on its own thread: the
+ *   page lets those replies go. One that never speaks is ended with the scene.
  * - **the worker's**: one that has spoken and then said nothing at all for `WORKER_SILENT_MS` is taken for lost: it is ended, and the
- *   rest are the page's. The page's asks for a job it took over count toward neither: a worker done with everything else is quiet because
- *   it has nothing to say.
+ *   rest are the page's. One that errors or sends a reply that cannot be read is ended at once, at any time. The page's asks for a job
+ *   it took over count toward neither: a worker done with everything else is quiet because it has nothing to say.
  * A long render says it is busy every `BUSY_MS` of the worker's own clock (`coldRenders.ts`), so a slow worker that works is never cut.
  */
 import { renderName, type ColdRender } from "./coldQueue.js";

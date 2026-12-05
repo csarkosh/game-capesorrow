@@ -2006,9 +2006,10 @@ the same town. The code is `client/src/game/coldOpen/`.
     that it is busy (every `BUSY_MS`, 250 ms of its own clock); a render waited on `RENDER_DEADLINE_MS` (2 s) with no word that the
     worker is on its way to it is rendered by the page and the worker goes on with the rest. One that has said no word within
     `WORKER_LOAD_MS` (10 s) of the first ask is kept and listened to while the page renders each job awaited until its first word
-    comes (said once), and the jobs after it are the worker's again; one that never speaks is ended with the scene. One that has
-    spoken and then says nothing for `WORKER_SILENT_MS`, errors or sends a reply that cannot be read is ended and the page renders
-    the rest, a slice a frame. Every instrument is a generator of grains (`Work`, `GRAIN`, `dsp.ts`) that the page's slicer or the worker's
+    comes (said once), and the jobs after it are the worker's again (it renders the page's too, as it was asked for them all, and
+    those replies are let go); one that never speaks is ended with the scene. One that errors or sends a reply that cannot be read,
+    at any time, or that has spoken and then says nothing for `WORKER_SILENT_MS`, is ended and the page renders the rest, a slice
+    a frame. A start that fails after the side is made ends the worker with the rest of what it made. Every instrument is a generator of grains (`Work`, `GRAIN`, `dsp.ts`) that the page's slicer or the worker's
     whole run drives alike, so the samples are the same either way. The order: at its head the joints' snaps (ready long before the
     first visit, at 20 s of play), then the walk's first sounds (the street's echo, the steps at the walk's and the sprint's weight,
     the settled breath, the gutter, the frightened breath and the first creak), the motif's phrases `a0` to `a3` in visit order, then

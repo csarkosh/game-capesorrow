@@ -48,7 +48,8 @@
  *   whether the scene is played.
  * - **Every buffer the scene plays** is rendered while the scene loads, from the one render queue (`coldQueue.ts`: the scene's sounds,
  *   the motif's variants and the card's music, what is heard first first), so that playing one costs nothing; nothing runs before the bus
- *   is unlocked. The arithmetic runs in the scene's render worker (`coldRenderWorker.ts`, made at the unlock and ended with the scene),
+ *   is unlocked. The arithmetic runs in the scene's render worker (`coldRenderWorker.ts`, made as the side is made, asked at the unlock and
+ *   ended with the scene, or with a start that fails),
  *   and the page makes and fills the buffers a slice a frame (`renderSlices.ts`: never more than a few milliseconds of a frame); with no
  *   worker the page renders them too, a slice a frame. Once the queue is done its frames are the session's after this one (`scene.spare`: the drive
  *   in's music, a slice a frame), until the catch begins.
@@ -318,6 +319,8 @@ export function createColdOpenSide(
   // The render worker is made here, with the scene, so that its module loads while the world does; asked at the queue's first job (the
   // bus unlocked) and ended with the scene.
   const runner = sceneRunner({ sound, motif: host.ambient, page });
+  // A start that fails after this has no `dispose`: the engine undoes what was made, and the worker, where there is one, is ended with it.
+  if (runner.holds()) host.made(() => runner.end());
   const queue = createRenderQueue(runner);
   /** The creature's shaking, by played time; the visit whose voice has come and is still on the stage (0: none); whether the scene is calm (read once). */
   const twitch = createTwitch(host.seed);

@@ -550,15 +550,22 @@ function hushWarnings(): { said: unknown[][]; restore(): void } {
 describe("the scene's render queue: a worker slow to start or slow to work is kept", () => {
   afterEach(() => useSliceClock(null));
 
-  /** What the page rendered itself (a job first asked of its part with no samples handed), by name. */
-  function pageRendered(parts: ReturnType<typeof scenePartsAt>): Set<string> {
+  /**
+   * What the page rendered itself (a job first asked of its part with no samples handed), by name; and, given a clock, when (ms) the page
+   * first rendered each, in `firstAt`.
+   */
+  function pageRendered(parts: ReturnType<typeof scenePartsAt>, clock?: () => number, firstAt?: Map<string, number>): Set<string> {
     const own = new Set<string>();
+    const mark = (name: string): void => {
+      if (clock !== undefined && firstAt !== undefined && !firstAt.has(name)) firstAt.set(name, clock());
+      own.add(name);
+    };
     const prepare = parts.scene.api.coldPrepare;
-    parts.scene.api.coldPrepare = (job, given) => (given === undefined && own.add(`scene:${job}`), prepare(job, given));
+    parts.scene.api.coldPrepare = (job, given) => (given === undefined && mark(`scene:${job}`), prepare(job, given));
     const motif = parts.motif.api.prepareMotif;
-    parts.motif.api.prepareMotif = (v, given) => (given === undefined && own.add(`motif:${v}`), motif(v, given));
+    parts.motif.api.prepareMotif = (v, given) => (given === undefined && mark(`motif:${v}`), motif(v, given));
     const card = parts.page.prepareCard;
-    parts.page.prepareCard = (given) => (given === undefined && own.add("card"), card(given));
+    parts.page.prepareCard = (given) => (given === undefined && mark("card"), card(given));
     return own;
   }
 
@@ -567,7 +574,8 @@ describe("the scene's render queue: a worker slow to start or slow to work is ke
     let t = 0, sliceStart = 0, frame = 0;
     useSliceClock({ now: () => t, charge: (samples) => void (t += samples * perSample) });
     const parts = scenePartsAt(48_000, () => worker, () => t === sliceStart, () => (frame * 1000) / FPS);
-    const own = pageRendered(parts);
+    const ownAt = new Map<string, number>();
+    const own = pageRendered(parts, () => (frame * 1000) / FPS, ownAt);
     const doneAt = new Map<string, number>();
     const queue = createRenderQueue({
       ready: parts.runner.ready,
@@ -582,7 +590,7 @@ describe("the scene's render queue: a worker slow to start or slow to work is ke
       worker.advance((frame * 1000) / FPS);
       queue.step();
     }
-    return { parts, own, doneAt, queue };
+    return { parts, own, ownAt, doneAt, queue };
   }
 
   it("a worker whose first word comes 3 s after it is made is kept, and the finale is ready by the catch", () => {
@@ -727,9 +735,12 @@ describe("the scene's render queue: a worker slow to start or slow to work is ke
       const SPOKE_MS = 15_000;
       expect(SPOKE_MS).toBeGreaterThan(WORKER_LOAD_MS);
       const worker = new FakeRenderWorker(PROFILE_SAMPLE_MS, Number.POSITIVE_INFINITY, "error", { readyAt: SPOKE_MS });
-      const { parts, own, doneAt, queue } = walk(worker, PROFILE_SAMPLE_MS, 40 * 60 * FPS);
+      const { parts, own, ownAt, doneAt, queue } = walk(worker, PROFILE_SAMPLE_MS, 40 * 60 * FPS);
       expect(queue.done()).toBe(true);
       expect(doneAt.size).toBe(COLD_RENDERS.length);
+      // Every job the page took, it took after the load's allowance and before the worker's first word.
+      expect(Math.min(...ownAt.values())).toBeGreaterThan(WORKER_LOAD_MS - 1000 / FPS);
+      expect(Math.max(...ownAt.values())).toBeLessThan(SPOKE_MS);
       expect(worker.terminated).toBe(false);
       // The page's jobs: the queue's head up to where the worker spoke, at least one; the worker's: every one after them, at least one.
       const pages = COLD_RENDERS.map((r) => own.has(renderName(r)));
@@ -767,14 +778,54 @@ describe("the scene's render queue: a worker slow to start or slow to work is ke
     }
     expect(made).toBe(1);
     expect(worker.asked).toBe(1);
+    expect(parts.runner.holds()).toBe(true);
     parts.runner.end();
     expect(worker.terminated).toBe(true);
-    // Ended before it was ever asked: it is ended all the same.
+    expect(parts.runner.holds()).toBe(false);
+    // Ended before it was ever asked: it is ended all the same, and a second end (a failed start's undo, then the scene's) does nothing.
     const never = new FakeRenderWorker(0.001);
     const cut = scenePartsAt(8_000, () => never);
     expect(never.asked).toBe(0);
+    expect(cut.runner.holds()).toBe(true);
     cut.runner.end();
     expect(never.terminated).toBe(true);
+    expect(() => cut.runner.end()).not.toThrow();
     expect(never.asked).toBe(0);
+    // No worker to make: none held, so none for a failed start to end.
+    expect(scenePartsAt(8_000, null).runner.holds()).toBe(false);
+  });
+
+  it("hears a ready word sent before it is asked, and counts nothing between its making and the first ask toward a deadline", () => {
+    const hushed = hushWarnings();
+    try {
+      useSliceClock({ now: () => 0, charge: () => undefined });
+      /** The bus unlocked 20 s after the worker is made; the clock (ms) when the page first rendered a job of its own. */
+      const UNLOCK_MS = 20_000;
+      const firstOwnAfter = (worker: FakeRenderWorker): number => {
+        let clock = 0;
+        const parts = scenePartsAt(8_000, () => worker, () => true, () => clock);
+        const ownAt = new Map<string, number>();
+        pageRendered(parts, () => clock, ownAt);
+        const queue = createRenderQueue({ ready: () => clock >= UNLOCK_MS && parts.runner.ready(), run: parts.runner.run });
+        for (let frame = 0; frame < 200_000 && ownAt.size === 0; frame++) {
+          clock = (frame * 1000) / FPS;
+          worker.advance(clock);
+          queue.step();
+        }
+        expect(worker.asked).toBe(1);
+        parts.runner.end();
+        return Math.min(...ownAt.values()) - UNLOCK_MS;
+      };
+      // Its ready word at once, before the ask, then nothing: the job awaited is the page's at its deadline, not at the load's allowance.
+      const spoke = firstOwnAfter(new FakeRenderWorker(0.001, 1, "silence"));
+      expect(spoke).toBeGreaterThan(RENDER_DEADLINE_MS - 1000 / FPS);
+      expect(spoke).toBeLessThanOrEqual(RENDER_DEADLINE_MS + 2000 / FPS);
+      // Never a word: the 20 s before the ask count for nothing, and the page waits out the whole load's allowance after it.
+      const silent = firstOwnAfter(new FakeRenderWorker(0.001, Number.POSITIVE_INFINITY, "error", { readyAt: Number.POSITIVE_INFINITY }));
+      expect(silent).toBeGreaterThan(WORKER_LOAD_MS - 1000 / FPS);
+      expect(silent).toBeLessThanOrEqual(WORKER_LOAD_MS + 2000 / FPS);
+    } finally {
+      hushed.restore();
+    }
   });
 });
