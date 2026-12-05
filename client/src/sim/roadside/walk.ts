@@ -18,11 +18,12 @@
 import { COVE_Z, roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { spansWithin } from "../town/bridgeDeck.js";
+import { bankWidthD } from "../town/railBank.js";
 import { townReachOf } from "../town/clearing.js";
 import { planFor } from "../town/planFor.js";
 import { whileReadingWithoutStops } from "./reading.js";
 import {
-  BAY_DEPTH, BAY_LENGTH, BEACH_FROM, BEACH_MAX_HEIGHT, BEACH_SHORE, BEACH_SLOPE, BENCH_DEPTH, BENCH_LENGTH, BRIDGE_CLEAR, COVE_CLEAR, GAS_GRADE, LAND_REACH, LOT_DEPTH, LOT_LENGTH,
+  BAY_DEPTH, BAY_LENGTH, BEACH_FROM, FACE_MAX, FACE_PEAK, FACE_ZONE, BEACH_MAX_HEIGHT, BEACH_SHORE, BEACH_SLOPE, BENCH_DEPTH, BENCH_LENGTH, BRIDGE_CLEAR, COVE_CLEAR, GAS_GRADE, LAND_REACH, LOT_DEPTH, LOT_LENGTH,
   NEAR_LAND, NEAR_SEA, OFFSET_STEP, PULLOFF_MIN_HEIGHT, SCORE_MAX_SHARE, SEA_REACH, SLOT, SLOT_FIRST, SLOT_LAST, STATION, TERRACE_ALONG, TERRACE_CROSS, TERRACE_HEIGHT,
   TERRACE_P90, TERRACE_RMAX, TIERS, TIER_MAX, TIER_P90, VIEW_RISE, WET,
 } from "./tunables.js";
@@ -282,6 +283,45 @@ function walk(seed: number): Drafts {
     st[8] = meanH - (G[k] as number);
   }
 
+  /**
+   * The face rule (`FACE_MAX`): the worst, over the survey's samples within `FACE_ZONE` beyond the footprint's far edge and along its length, of the land's own slope there (across the road, between neighbouring samples,
+   * and along it) plus the bank's peak slope for the height `m` of the ground over the pad's plane, `FACE_PEAK * m / B(m)` (`bankWidthD`: the railroad's width for that height). `st` holds the footprint's fit (a terrace's plane).
+   */
+  function face(side: number, len: number, depth: number, k: number, terraced: number): number {
+    const ns = len / STATION + 1;
+    const near = side === 0 ? NEAR_LAND : NEAR_SEA;
+    const kLo = k - (ns - 1) / 2;
+    const midU = side === 0 ? near + depth / 2 : -(near + depth / 2);
+    const sgn = side === 0 ? 1 : -1;
+    const far = near + depth;
+    let worst = 0;
+    for (let i = 0; i < ns; i++) {
+      const kk = kLo + i;
+      const dz = (i - (ns - 1) / 2) * STATION;
+      for (let off = far + OFFSET_STEP; off <= far + FACE_ZONE; off += OFFSET_STEP) {
+        const jj = J0 + (sgn * off) / OFFSET_STEP;
+        if (jj < 0 || jj >= OFFSETS) break;
+        const h = H[kk * OFFSETS + jj] as number;
+        const plane = terraced === 1 ? (st[3] as number) + (st[4] as number) * dz + (st[5] as number) * (sgn * off - midU) : (G[kk] as number);
+        const m = h > plane ? h - plane : plane - h;
+        const jn = jj + sgn;
+        let slope = 0;
+        if (jn >= 0 && jn < OFFSETS) {
+          const a = ((H[kk * OFFSETS + jn] as number) - h) / OFFSET_STEP;
+          slope = a < 0 ? -a : a;
+        }
+        if (i + 1 < ns) {
+          const b = ((H[(kk + 1) * OFFSETS + jj] as number) - h) / STATION;
+          const bb = b < 0 ? -b : b;
+          if (bb > slope) slope = bb;
+        }
+        const e = slope + (FACE_PEAK * m) / bankWidthD(m).v;
+        if (e > worst) worst = e;
+      }
+    }
+    return worst;
+  }
+
   for (let si = 0; si < SLOTS; si++) {
     if (blocked[si] === 1) continue;
     const s = SLOT_FIRST + si;
@@ -354,6 +394,8 @@ function walk(seed: number): Drafts {
             terraced = 1;
           }
           if (tier === TIERS) continue;
+          // The face rule: no pad against a wall of hill.
+          if (face(side, len, depth, k, terraced) > FACE_MAX) continue;
           const cutNeeded = terraced === 1 ? (st[7] as number) : (st[1] as number);
           const p = terraced === 1 ? (st[6] as number) : (st[0] as number);
           const score = p + SCORE_MAX_SHARE * cutNeeded;

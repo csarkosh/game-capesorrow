@@ -159,7 +159,7 @@ describe("a pull-off's ground", () => {
               const allowed = land + 0.1 + (1.5 * m * (1 + bPrime * (land + 0.1))) / bMin + 0.02;
               if (a.h !== a.n) banked++;
               expect(step, `a wall of ${step.toFixed(2)} m (the land's step ${land.toFixed(2)}, allowed ${allowed.toFixed(2)}) at world ${seed} stop ${i} u ${u} z ${z - zc}`).toBeLessThanOrEqual(allowed);
-              expect(step < 3 || land >= step - 0.5, "no wall over 3 m the land did not have").toBe(true);
+              expect(step < 3 || land >= step - 0.5, `no wall over 3 m the land did not have: step ${step.toFixed(2)} land ${land.toFixed(2)} allowed ${allowed.toFixed(2)} m ${m.toFixed(2)} B ${bMin.toFixed(2)} at world ${seed} stop ${i} tier ${t.tier[i]} u ${u} z ${z - zc} d(${du},${dz})`).toBe(true);
             }
           }
         }

@@ -12,7 +12,7 @@
  */
 
 /** The version of the table: raised whenever the same world gives different stops. */
-export const ROADSIDE_GEN = 3;
+export const ROADSIDE_GEN = 4;
 /** The version of the ground a pull-off lays (`groundStop.ts`, with the mask and the paved ground that go with it): raised whenever the same stop would give a different ground, mask or paving. */
 export const ROADSIDE_GROUND = 1;
 
@@ -26,13 +26,22 @@ export const STATION = 10;
 export const OFFSET_STEP = 5;
 /** The reading reaches this far seaward and inland of the centre line, metres. */
 export const SEA_REACH = 150;
-export const LAND_REACH = 50;
+export const LAND_REACH = 80;
 
 /**
  * How deep a cut the owner will allow, metres: 6, 10 or 20, the three tiers below. A stop exists when its footprint holds at a tier whose cut is at most this; the choice is
  * this number and nothing else, so changing it re-pins counts and rewrites no code.
  */
-export const MAX_CUT = 10;
+export const MAX_CUT = 20;
+/**
+ * The face rule: a footprint is no candidate where the ground behind its far edge would stand against it as a wall. Behind the pad the stage that grades it (`groundStop.ts`) eases the ground to the land's over the railroad's
+ * bank (`railBank.ts`, at most 30 m wide however high the hill), so the step it makes in one metre is the land's own slope across the bank plus the bank's peak, `FACE_PEAK` (a cubic ease's steepest slope) times the hill's height over
+ * the plane and over the bank's width for that height. The walk reads it from the survey over `FACE_ZONE` metres beyond the footprint's far edge and keeps out a footprint whose worst sample is over `FACE_MAX` (the ground test's
+ * wall is a step of 3 m in a metre that the land did not have: the land's own slope is most of the sum, and the sum is held well under what the bank can add to it).
+ */
+export const FACE_ZONE = 25;
+export const FACE_PEAK = 1.5;
+export const FACE_MAX = 4;
 /** Whether a stop may stand on the sea side, past the railroad: 0 (the land side only), 1 (both). */
 export const SEA_STOPS = 0;
 
@@ -168,6 +177,9 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   TERRACE_ALONG,
   TERRACE_HEIGHT,
   SCORE_MAX_SHARE,
+  FACE_ZONE,
+  FACE_PEAK,
+  FACE_MAX,
   BAY_LENGTH,
   BAY_DEPTH,
   BENCH_LENGTH,

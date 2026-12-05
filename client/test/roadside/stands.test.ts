@@ -16,7 +16,7 @@ describe("the versions and the level id", () => {
     expect(GROUND_TUNABLES.TOWN_GROUND).toBe(20);
     expect(VERGE_TUNABLES.VERGE_GEN).toBe(5);
     expect(WALK_PROTOCOL).toBe(8);
-    expect(ROADSIDE_GEN).toBe(3);
+    expect(ROADSIDE_GEN).toBe(4);
   });
 
   it("spreads the stops' tunables into the place's, each with its own value, so the level id moves with them", () => {
@@ -25,7 +25,7 @@ describe("the versions and the level id", () => {
     expect(placed.ROADSIDE_GROUND).toBe(1);
     expect(ROADSIDE_TUNABLES.ROADSIDE_GROUND).toBe(1);
     for (const v of Object.values(ROADSIDE_TUNABLES)) expect(Number.isFinite(v)).toBe(true);
-    expect(ROADSIDE_TUNABLES.ROADSIDE_GEN).toBe(3);
+    expect(ROADSIDE_TUNABLES.ROADSIDE_GEN).toBe(4);
     for (const key of ["PACE_MIN", "PACE_MAX", "PACE_FLOOR", "PACE_PICK", "GAS_GAP", "BEACH_GAP"]) expect(ROADSIDE_TUNABLES[key], key).toBeGreaterThan(0);
     expect([ROADSIDE_TUNABLES.PACE_MIN, ROADSIDE_TUNABLES.PACE_MAX, ROADSIDE_TUNABLES.PACE_FLOOR, ROADSIDE_TUNABLES.PACE_PICK, ROADSIDE_TUNABLES.GAS_GAP, ROADSIDE_TUNABLES.BEACH_GAP]).toEqual([1000, 2200, 600, 1000, 6000, 3000]);
   });

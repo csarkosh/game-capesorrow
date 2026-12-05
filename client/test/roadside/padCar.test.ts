@@ -37,10 +37,10 @@ const walk = worldFor(SEED);
 const world: CarWorld = walk;
 const cx = (z: number): number => roadCenterX(SEED, z);
 
-/** The first pull-off of the played world north of the town, and the one with the deepest cut. */
+/** The first pull-off of the played world north of the town where the road runs within a tenth of straight along z over the pad (the drives below are steered by hand, as for a road nearly along the axis). */
 const pulloffs: number[] = [];
 for (let i = 0; i < table.n; i++) if (table.kind[i] === PULLOFF) pulloffs.push(i);
-const STOP = pulloffs.find((i) => (table.z[i] as number) > 0) as number;
+const STOP = pulloffs.find((i) => (table.z[i] as number) > 0 && Math.abs(roadCenterX(SEED, (table.z[i] as number) + 50) - roadCenterX(SEED, (table.z[i] as number) - 50)) < 10) as number;
 const ZC = table.z[STOP] as number;
 const pads = padsOf(SEED);
 const MOUTH = pads.mouth[STOP] as number;

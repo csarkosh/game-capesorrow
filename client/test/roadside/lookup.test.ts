@@ -35,8 +35,11 @@ import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROADSIDE_FRAME_ERROR, roadsideAt, roadsideAtU, stopsFor, stopCount, stopKind, stopSlot, stopStation } from "../../src/sim/roadside/lookup.js";
 import { townReachOf } from "../../src/sim/town/clearing.js";
 import { planFor } from "../../src/sim/town/planFor.js";
-import { REACH, SLOT, SLOT_FIRST, SLOT_LAST, STATION } from "../../src/sim/roadside/tunables.js";
+import { LAND_REACH, OFFSET_STEP, REACH, SEA_REACH, SLOT, SLOT_FIRST, SLOT_LAST, STATION } from "../../src/sim/roadside/tunables.js";
 import type { StopTable } from "../../src/sim/roadside/stops.js";
+
+/** The offsets the walk reads across the road at a station. */
+const OFFSETS_READ = (SEA_REACH + LAND_REACH) / OFFSET_STEP + 1;
 
 const SEEDS = [20261121, 1, 7];
 
@@ -175,7 +178,7 @@ describe("what a sample costs, counted", () => {
     expect(calls, "calls into the engine from 90,000 lookups").toEqual({ centre: 0, grade: 0, ground: 0 });
   });
 
-  it("makes the table with at most one ground sample for each of 41 offsets at each station, and asking after that makes no more", () => {
+  it("makes the table with at most one ground sample for each of the offsets read at each station, and asking after that makes no more", () => {
     const seed = 424242;
     // The town's plan (which the walk asks for its reach) is made first, so that what is counted is the walk's own. (The engine's ground calls the centre line and the grade
     // itself, through the same modules: only the walk's own ground samples are counted.)
@@ -183,8 +186,8 @@ describe("what a sample costs, counted", () => {
     calls.centre = calls.grade = calls.ground = 0;
     const t = stopsFor(seed);
     expect(t.cx.length).toBeGreaterThan(3900);
-    expect(calls.ground, "ground samples").toBeLessThanOrEqual(t.cx.length * 41);
-    expect(calls.ground, "ground samples").toBeGreaterThan(100 * 41);
+    expect(calls.ground, "ground samples").toBeLessThanOrEqual(t.cx.length * OFFSETS_READ);
+    expect(calls.ground, "ground samples").toBeGreaterThan(100 * OFFSETS_READ);
     const before = { ...calls };
     for (let i = 0; i < 1000; i++) roadsideAt(seed, i, i * 17);
     expect(calls).toEqual(before);
