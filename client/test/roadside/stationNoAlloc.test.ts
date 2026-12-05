@@ -45,6 +45,9 @@ describe("stopKeepD's source", () => {
 });
 
 v8.setFlagsFromString("--expose_gc");
+// The hot lookups are held to allocate nothing wherever V8 does not fold a call into its caller (it does not always, and it varies from run to run), so the loops below are compiled with that folding off:
+// a function that hands back a fraction then allocates in every run, not in some. Set here, before any loop runs; the flag is this process's only (vitest runs each file in its own forked process).
+v8.setFlagsFromString("--max-inlined-bytecode-size=0");
 const gcNow = vm.runInNewContext("gc") as () => void;
 
 /** What `n` calls of `run` cost the heap: the bytes it grew by from a collected heap and the minor collections it made. */

@@ -44,6 +44,9 @@ describe("the car's lookups' source", () => {
 });
 
 v8.setFlagsFromString("--expose_gc");
+// The hot lookups are held to allocate nothing wherever V8 does not fold a call into its caller (it does not always, and it varies from run to run), so the loops below are compiled with that folding off:
+// a function that hands back a fraction then allocates in every run, not in some. Set here, before any loop runs; the flag is this process's only (vitest runs each file in its own forked process).
+v8.setFlagsFromString("--max-inlined-bytecode-size=0");
 const gcNow = vm.runInNewContext("gc") as () => void;
 async function cost(run: (n: number) => number, n: number): Promise<{ grew: number; minors: number }> {
   let minors = 0;
@@ -68,6 +71,11 @@ async function cost(run: (n: number) => number, n: number): Promise<{ grew: numb
 }
 
 const SEED = 20261121;
+// Where the tick began, held as numbers made once: a fraction read from a record and handed to a call is a number the caller makes anew (the harness's own cost, not the lookup's).
+const FX = 100.37;
+const FZ = 0.41;
+const FHX = 0.6;
+const FHZ = 0.8;
 const KEEP: unknown[] = new Array(64).fill(null);
 
 describe("the car's lookups' heap", () => {
@@ -85,9 +93,9 @@ describe("the car's lookups' heap", () => {
         for (const u of [0, 4, 8, 11, 14, 18, 22, 40]) {
           us.push(u);
           zs.push(zc + dz);
-          // A car standing there at 8 m/s: a pad's things are asked for by its z; it hits nothing it is clear of.
-          cars.push({ id: 1, x: 100 + u, y: 0, z: zc + dz, hx: 0, hz: 1, speed: 8, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [0, 0, 0, 0] });
-          hulls.push({ x: 100 + u, y: 0, z: zc + dz });
+          // A car standing there at 8 m/s, at a fraction of a metre and heading at a slant (a fraction handed to a call that is not folded in is a new number on the heap): a pad's things are asked for by its z; it hits nothing it is clear of.
+          cars.push({ id: 1, x: 100 + u + 0.37, y: 0, z: zc + dz + 0.41, hx: 0.6, hz: 0.8, speed: 8, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [0, 0, 0, 0] });
+          hulls.push({ x: 100 + u + 0.37, y: 0, z: zc + dz + 0.41 });
         }
       }
     }
@@ -111,7 +119,7 @@ describe("the car's lookups' heap", () => {
       for (let i = 0; i < n; i++) {
         const j = i % m;
         const car = cars[j] as Car;
-        sink += padKnock(SEED, car, car.x, car.z, car.hx, car.hz);
+        sink += padKnock(SEED, car, FX, FZ, FHX, FHZ);
       }
       return sink;
     };
