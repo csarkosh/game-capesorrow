@@ -11,6 +11,7 @@ import v8 from "node:v8";
 import vm from "node:vm";
 import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
+import "../../src/terrain.js";
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
 import { GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
 import { LINK_EAST, LINK_NORTH, PATH_R, linkIn, linkStationInto, linkStations } from "../../src/sim/forest/path.js";

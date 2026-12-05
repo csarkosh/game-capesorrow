@@ -10,13 +10,16 @@ import v8 from "node:v8";
 import vm from "node:vm";
 import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
+import "../../src/terrain.js";
 import { GLADE_R, gladeInto, gladeNear } from "../../src/sim/forest/cells.js";
+import { valleyZAt } from "@csarkosh/engine/sim/olympic";
 import { GLADE_RADIUS } from "../../src/sim/forest/tunables.js";
 
 const SOURCE = readFileSync(new URL("../../src/sim/forest/cells.ts", import.meta.url), "utf8");
 
-const HOT = ["cellHash", "gladeIn", "gladeInto", "gladeNear"];
-const CALLABLE = new Set(["cellHash", "gladeInto", "floor", "Math.floor", "imul", "Math.imul"]);
+const HOT = ["cellHash", "gladeIn", "gladeInto", "inValley", "gladeNear"];
+// `fillAxis` is the cold fill of a valley axis, asked once for each (seed, valley): it is not hot and may allocate; the tests warm it before they measure.
+const CALLABLE = new Set(["cellHash", "gladeInto", "inValley", "fillAxis", "floor", "Math.floor", "imul", "Math.imul", "round", "Math.round"]);
 
 /** The body of `export function name(...)`, with its comments taken out: from its first brace to the closing brace in column 0. */
 function bodyOf(name: string): string {
@@ -118,6 +121,10 @@ function gladeNearBoxed(seed: number, x: number, z: number): { near: boolean; d2
 }
 
 describe("the cells' heap", () => {
+  it("has the place's valleys registered, so the table of axes is in the measure", () => {
+    expect(valleyZAt(SEED, 0)).not.toBeNull();
+  });
+
   it("answers, in the places measured: about half are near a glade", () => {
     const { xs, zs } = places();
     let near = 0;

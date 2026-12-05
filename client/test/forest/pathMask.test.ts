@@ -1,5 +1,7 @@
 /** The distance to the foot paths' curves: it is the same line as the drawn stations, the band's width across it, agreement with a brute force, and the edges of the plane. */
+import { valleyZAt } from "@csarkosh/engine/sim/olympic";
 import { describe, expect, it } from "vitest";
+import "../../src/terrain.js";
 import { cellHash, GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
 import { LINK_EAST, LINK_NORTH, PATH_R, linkBase, linkIn, linkStationInto, linkStations } from "../../src/sim/forest/path.js";
 import { PATH_REACH, pathDistance } from "../../src/sim/forest/pathMask.js";
@@ -111,6 +113,27 @@ describe("pathDistance against a brute force", () => {
       process.stderr.write(`seed ${seed}: ${under} points under 2 m, worst error ${worst.toFixed(4)} m\n`);
       expect(under).toBeGreaterThan(5000);
       expect(worst).toBeLessThan(0.12);
+    });
+  }
+});
+
+describe("the valleys' keep", () => {
+  for (const seed of SEEDS) {
+    it(`seed ${seed}: every station of every link is at least VALLEY_KEEP - 10 m from every valley axis`, () => {
+      expect(valleyZAt(seed, 0)).not.toBeNull();
+      let links = 0, stationsN = 0, nearest = Infinity;
+      for (let i = 0; i < 30; i++) for (let j = -50; j < 50; j++) for (const kind of [LINK_EAST, LINK_NORTH]) {
+        if (!linkIn(seed, i, j, kind)) continue;
+        links++;
+        for (const [, z] of stations({ seed, i, j, kind })) {
+          stationsN++;
+          const k0 = Math.round(z / 9000);
+          for (let k = k0 - 2; k <= k0 + 2; k++) nearest = Math.min(nearest, Math.abs(z - (valleyZAt(seed, k) as number)));
+        }
+      }
+      process.stderr.write(`seed ${seed}: ${links} links, ${stationsN} stations, the nearest ${nearest.toFixed(1)} m from an axis\n`);
+      expect(links).toBeGreaterThan(100);
+      expect(nearest).toBeGreaterThanOrEqual(1000 - 10);
     });
   }
 });
