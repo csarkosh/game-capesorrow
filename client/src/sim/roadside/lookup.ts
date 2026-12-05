@@ -17,6 +17,7 @@
  */
 import { roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { INDEX_COUNT, INDEX_FIRST, buildStops, emptyStops, type StopTable } from "./stops.js";
+import { ASK, HOME_KEY, StopWindow, addWindow, homeWindow, windowFor, windowsOf } from "./windows.js";
 import { WAY_STRIDE, W_CX, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HZ } from "./stair.js";
 import { walkWorld } from "./walk.js";
 import { CROSS_HALF, REACH, SLOT, STATION, WAY_MASK_REACH } from "./tunables.js";
@@ -24,8 +25,8 @@ import { CROSS_HALF, REACH, SLOT, STATION, WAY_MASK_REACH } from "./tunables.js"
 /** The farthest the centre line stands from the engine's own between stations, metres: set by the test that measures it, here as the bound the frame is promised within. */
 export const ROADSIDE_FRAME_ERROR = 0.1;
 
-/** A table made ready to be asked: the stops' reaches as arrays, a flag per slot. */
-type Ready = {
+/** A table made ready to be asked: the stops' reaches as arrays, a flag per slot. Held by its window (`windows.ts`). */
+export type Ready = {
   readonly table: StopTable;
   /** Per stop: the reach's bounds along z and across u. */
   readonly zLo: Float64Array;
@@ -50,17 +51,16 @@ export const GRADE_NODES = 32;
 export const GRADE_STEP = 4;
 const GRADE_SPAN = GRADE_NODES * GRADE_STEP;
 
-/** The tables made, by seed: looked up by key and never walked. */
-const TABLES = new Map<number, Ready>();
-
-/** Makes a table ready: the reaches and the slots they touch. */
+/** Makes a table ready: the reaches and the slots they touch. The index covers the table's slots from `firstSlot - 1`, `slotCount + 2` of them. */
 function ready(table: StopTable): Ready {
   const n = table.n;
   const zLo = new Float64Array(n);
   const zHi = new Float64Array(n);
   const uLo = new Float64Array(n);
   const uHi = new Float64Array(n);
-  const touch = new Uint8Array(INDEX_COUNT);
+  const count = table.index.length;
+  const first = table.firstSlot - 1;
+  const touch = new Uint8Array(count);
   for (let i = 0; i < n; i++) {
     const half = (table.length[i] as number) / 2;
     zLo[i] = (table.z[i] as number) - half - REACH;
@@ -70,9 +70,9 @@ function ready(table: StopTable): Ready {
     const side = table.side[i] as number;
     uLo[i] = (side > 0 ? near : near - depth) - REACH;
     uHi[i] = (side > 0 ? near + depth : near) + REACH;
-    const a = Math.floor((zLo[i] as number) / SLOT) - INDEX_FIRST;
-    const b = Math.floor((zHi[i] as number) / SLOT) - INDEX_FIRST;
-    for (let s = a < 0 ? 0 : a; s <= b && s < INDEX_COUNT; s++) touch[s] = 1;
+    const a = Math.floor((zLo[i] as number) / SLOT) - first;
+    const b = Math.floor((zHi[i] as number) / SLOT) - first;
+    for (let s = a < 0 ? 0 : a; s <= b && s < count; s++) touch[s] = 1;
   }
   // The highway's grade line at the nodes about each stop: what the engine gives, once, here (where the table is made or taken, outside any sample).
   const grade = new Float64Array(n * GRADE_NODES * 2);
@@ -87,7 +87,7 @@ function ready(table: StopTable): Ready {
   // The beach accesses' ways: where nothing is to grow.
   const wayBox = new Float64Array(n * 4).fill(NaN);
   const wayLine = new Float64Array(n * 6).fill(NaN);
-  const wayTouch = new Uint8Array(INDEX_COUNT);
+  const wayTouch = new Uint8Array(count);
   for (let i = 0; i < n; i++) {
     if ((table.wayForm[i] as number) === 0) continue;
     const o = i * WAY_STRIDE;
@@ -102,14 +102,14 @@ function ready(table: StopTable): Ready {
     wayBox[i * 4 + 1] = Math.max(ax, hx, fx) + WAY_MASK_REACH;
     wayBox[i * 4 + 2] = Math.min(az, hz, fz) - WAY_MASK_REACH;
     wayBox[i * 4 + 3] = Math.max(az, hz, fz) + WAY_MASK_REACH;
-    const a = Math.floor((wayBox[i * 4 + 2] as number) / SLOT) - INDEX_FIRST;
-    const b = Math.floor((wayBox[i * 4 + 3] as number) / SLOT) - INDEX_FIRST;
-    for (let s = a < 0 ? 0 : a; s <= b && s < INDEX_COUNT; s++) wayTouch[s] = 1;
+    const a = Math.floor((wayBox[i * 4 + 2] as number) / SLOT) - first;
+    const b = Math.floor((wayBox[i * 4 + 3] as number) / SLOT) - first;
+    for (let s = a < 0 ? 0 : a; s <= b && s < count; s++) wayTouch[s] = 1;
   }
   return { table, zLo, zHi, uLo, uHi, touch, grade, wayBox, wayLine, wayTouch };
 }
 
-// The table asked about now, and its seed.
+// The window asked about now (its table and what is read of it), and its seed. `WFIRST` and `WCOUNT` are the slots its index covers: a place whose slot is outside them is for another window, or none.
 const SEED = new Float64Array(1);
 SEED[0] = NaN;
 let TABLE: StopTable = emptyStops();
@@ -125,9 +125,14 @@ let GRADE: Float64Array = new Float64Array(0);
 let WAY_BOX: Float64Array = new Float64Array(0);
 let WAY_LINE: Float64Array = new Float64Array(0);
 let WAY_TOUCH: Uint8Array = new Uint8Array(INDEX_COUNT);
+let WFIRST = INDEX_FIRST;
+let WCOUNT = INDEX_COUNT;
 
-/** Makes `ready` the table asked about. */
-function select(seed: number, r: Ready): void {
+/** Makes the window's table the one asked about. */
+function select(seed: number, w: StopWindow): void {
+  const r = w.ready as Ready;
+  WFIRST = r.table.firstSlot - 1;
+  WCOUNT = r.table.index.length;
   TABLE = r.table;
   ZLO = r.zLo;
   ZHI = r.zHi;
@@ -144,27 +149,33 @@ function select(seed: number, r: Ready): void {
   SEED[0] = seed;
 }
 
-/** The table of `seed` made ready, made by the walk where it was not made or installed before. Out of line: the answer's slow road. */
+/** The home window of `seed` with its table made ready. */
+function homeOf(seed: number, table: StopTable): StopWindow {
+  const w = new StopWindow(seed, HOME_KEY, table, 0);
+  w.ready = ready(table);
+  addWindow(w);
+  return w;
+}
+
+/** The home table of `seed` made ready and asked about, made by the walk where it was not made or installed before. Out of line: the answer's slow road. */
 export function use(seed: number): void {
-  let r = TABLES.get(seed);
-  if (r === undefined) {
-    r = ready(buildStops(walkWorld(seed)).table);
-    TABLES.set(seed, r);
-  }
-  select(seed, r);
+  let w = homeWindow(seed);
+  if (w === null) w = homeOf(seed, buildStops(walkWorld(seed)).table);
+  select(seed, w);
 }
 
 /**
- * Makes the world's table the one asked about, where this thread holds it, and answers whether it does: where it does not, **nothing is made**. This is the road of a terrain sample, a car's step and a frame to a
- * table (`padAtU`, `padAt`): none of them may build it (the walk reads the ground, and takes seconds), so a thread that was not given the table (`prepare.ts`) sees no stop at all and counts the ask in `missed`.
+ * Makes the window of the world that holds the z in `ASK[0]` the one asked about, where this thread holds it, and answers whether it does: where it does not, **nothing is made**. This is the road of a terrain
+ * sample, a car's step and a frame to a table (`padAtU`, `padAt`): none of them may build it (the walk reads the ground, and takes seconds), so a thread that was not given the table (`prepare.ts`) sees no stop
+ * at all and counts the ask in `missed`. A place no held window covers (past the slots walked) is no stop, as ever, and is not a miss.
  */
 export function adopt(seed: number): boolean {
-  const r = TABLES.get(seed);
-  if (r === undefined) {
-    MISSED[0] = (MISSED[0] as number) + 1;
+  const w = windowFor(seed);
+  if (w === null) {
+    if (windowsOf(seed).length === 0) MISSED[0] = (MISSED[0] as number) + 1;
     return false;
   }
-  select(seed, r);
+  select(seed, w);
   return true;
 }
 
@@ -176,21 +187,26 @@ export function missed(): number {
 
 /** Keeps a table made elsewhere (`prepare.ts`) as the world's, and answers whether it was taken. */
 export function keep(seed: number, table: StopTable): boolean {
-  if (TABLES.has(seed)) return false;
-  TABLES.set(seed, ready(table));
+  if (homeWindow(seed) !== null) return false;
+  homeOf(seed, table);
   SEED[0] = NaN;
   return true;
 }
 
-/** The world's table, where this thread holds it; null where it does not: nothing is made. */
+/** The world's home table, where this thread holds it; null where it does not: nothing is made. */
 export function heldTable(seed: number): StopTable | null {
-  const r = TABLES.get(seed);
-  return r === undefined ? null : r.table;
+  const w = homeWindow(seed);
+  return w === null ? null : w.table;
 }
 
-/** Whether the world's table is held by this thread. */
+/** Whether the world's home table is held by this thread. */
 export function held(seed: number): boolean {
-  return TABLES.has(seed);
+  return homeWindow(seed) !== null;
+}
+
+/** The windows this thread holds for the world, the home one first: the registry's own list, to be read and not kept (`windows.ts`). Nothing is made. */
+export function heldWindows(seed: number): readonly StopWindow[] {
+  return windowsOf(seed);
 }
 
 /** The table of a world (made if it was not): for what asks once, a test, the dev page. */
@@ -209,15 +225,15 @@ export function stopCount(): number {
  */
 export function roadsideAt(seed: number, x: number, z: number): number {
   if (seed !== SEED[0]) use(seed);
-  const s = Math.floor(z / SLOT) - INDEX_FIRST;
-  if (s < 0 || s >= INDEX_COUNT || TOUCH[s] === 0) return -1;
+  const s = Math.floor(z / SLOT) - WFIRST;
+  if (s < 0 || s >= WCOUNT || TOUCH[s] === 0) return -1;
   // The centre line at z: between the two stations either side, straight.
   const f = z / STATION - CX0;
   const k = Math.floor(f);
   if (k < 0 || k + 1 >= CX.length) return -1;
   const u = x - ((CX[k] as number) + ((CX[k + 1] as number) - (CX[k] as number)) * (f - k));
   for (let c = s - 1; c <= s + 1; c++) {
-    if (c < 0 || c >= INDEX_COUNT) continue;
+    if (c < 0 || c >= WCOUNT) continue;
     const i = INDEX[c] as number;
     if (i < 0) continue;
     if (z >= (ZLO[i] as number) && z <= (ZHI[i] as number) && u >= (ULO[i] as number) && u <= (UHI[i] as number)) return i;
@@ -228,10 +244,10 @@ export function roadsideAt(seed: number, x: number, z: number): number {
 /** `roadsideAt` for a hook that is handed the engine's offset `u` from the highway's centre line: no centre line is read. */
 export function roadsideAtU(seed: number, u: number, z: number): number {
   if (seed !== SEED[0]) use(seed);
-  const s = Math.floor(z / SLOT) - INDEX_FIRST;
-  if (s < 0 || s >= INDEX_COUNT || TOUCH[s] === 0) return -1;
+  const s = Math.floor(z / SLOT) - WFIRST;
+  if (s < 0 || s >= WCOUNT || TOUCH[s] === 0) return -1;
   for (let c = s - 1; c <= s + 1; c++) {
-    if (c < 0 || c >= INDEX_COUNT) continue;
+    if (c < 0 || c >= WCOUNT) continue;
     const i = INDEX[c] as number;
     if (i < 0) continue;
     if (z >= (ZLO[i] as number) && z <= (ZHI[i] as number) && u >= (ULO[i] as number) && u <= (UHI[i] as number)) return i;
@@ -243,15 +259,19 @@ export function roadsideAtU(seed: number, u: number, z: number): number {
  * `roadsideAt` for a terrain sample, a car's step or a frame: where this thread holds the world's table, the same answer; where it does not, -1, and nothing is made (`adopt`).
  */
 export function padAt(seed: number, x: number, z: number): number {
-  if (seed !== SEED[0] && !adopt(seed)) return -1;
-  const s = Math.floor(z / SLOT) - INDEX_FIRST;
-  if (s < 0 || s >= INDEX_COUNT || TOUCH[s] === 0) return -1;
+  let s = Math.floor(z / SLOT) - WFIRST;
+  if (seed !== SEED[0] || s < 0 || s >= WCOUNT) {
+    ASK[0] = z;
+    if (!adopt(seed)) return -1;
+    s = Math.floor(z / SLOT) - WFIRST;
+  }
+  if (TOUCH[s] === 0) return -1;
   const f = z / STATION - CX0;
   const k = Math.floor(f);
   if (k < 0 || k + 1 >= CX.length) return -1;
   const u = x - ((CX[k] as number) + ((CX[k + 1] as number) - (CX[k] as number)) * (f - k));
   for (let c = s - 1; c <= s + 1; c++) {
-    if (c < 0 || c >= INDEX_COUNT) continue;
+    if (c < 0 || c >= WCOUNT) continue;
     const i = INDEX[c] as number;
     if (i < 0) continue;
     if (z >= (ZLO[i] as number) && z <= (ZHI[i] as number) && u >= (ULO[i] as number) && u <= (UHI[i] as number)) return i;
@@ -261,11 +281,15 @@ export function padAt(seed: number, x: number, z: number): number {
 
 /** `roadsideAtU` for a terrain sample, a car's step or a frame (`padAt`): the engine's offset `u` is handed, no centre line is read, and no table is ever made. */
 export function padAtU(seed: number, u: number, z: number): number {
-  if (seed !== SEED[0] && !adopt(seed)) return -1;
-  const s = Math.floor(z / SLOT) - INDEX_FIRST;
-  if (s < 0 || s >= INDEX_COUNT || TOUCH[s] === 0) return -1;
+  let s = Math.floor(z / SLOT) - WFIRST;
+  if (seed !== SEED[0] || s < 0 || s >= WCOUNT) {
+    ASK[0] = z;
+    if (!adopt(seed)) return -1;
+    s = Math.floor(z / SLOT) - WFIRST;
+  }
+  if (TOUCH[s] === 0) return -1;
   for (let c = s - 1; c <= s + 1; c++) {
-    if (c < 0 || c >= INDEX_COUNT) continue;
+    if (c < 0 || c >= WCOUNT) continue;
     const i = INDEX[c] as number;
     if (i < 0) continue;
     if (z >= (ZLO[i] as number) && z <= (ZHI[i] as number) && u >= (ULO[i] as number) && u <= (UHI[i] as number)) return i;
@@ -374,12 +398,16 @@ export const WAY_R = new Float64Array(1);
  * `wayNoAlloc.test.ts`, where the fold did not happen).
  */
 export function wayNear(seed: number, x: number, z: number): boolean {
-  if (seed !== SEED[0] && !adopt(seed)) return false;
-  const s = Math.floor(z / SLOT) - INDEX_FIRST;
-  if (s < 0 || s >= INDEX_COUNT || WAY_TOUCH[s] === 0) return false;
+  let s = Math.floor(z / SLOT) - WFIRST;
+  if (seed !== SEED[0] || s < 0 || s >= WCOUNT) {
+    ASK[0] = z;
+    if (!adopt(seed)) return false;
+    s = Math.floor(z / SLOT) - WFIRST;
+  }
+  if (WAY_TOUCH[s] === 0) return false;
   let best = Infinity;
   for (let c = s - 1; c <= s + 1; c++) {
-    if (c < 0 || c >= INDEX_COUNT) continue;
+    if (c < 0 || c >= WCOUNT) continue;
     const i = INDEX[c] as number;
     if (i < 0) continue;
     const b = i * 4;

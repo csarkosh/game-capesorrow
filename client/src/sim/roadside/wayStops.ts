@@ -18,7 +18,7 @@ import { HULL_RADIUS } from "../town/hull.js";
 import { flightSteps, type Bar, type Stand, type Steps } from "../town/steps/field.js";
 import type { PublicStair, Tread } from "../town/steps/entries.js";
 import { padX, tangentOf } from "./frame.js";
-import { heldTable } from "./lookup.js";
+import { ASK, windowFor, type StopWindow } from "./windows.js";
 import { layoutStation, STATE_LONG_DEAD } from "./station.js";
 import type { StopTable } from "./stops.js";
 import { WAY_NONE, WAY_STAIR, WAY_STRIDE, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HY, W_HZ, W_LEN, W_UX, W_UZ } from "./stair.js";
@@ -161,49 +161,66 @@ export function layoutWays(seed: number, t: StopTable): Ways {
   return w;
 }
 
-const MADE = new Map<number, Ways>();
 const SEED = new Float64Array(1);
 SEED[0] = NaN;
 let NOW: Ways = EMPTY;
+/** The z the ways in `NOW` answer for: from `RANGE[0]` (included) to `RANGE[1]` (excluded), the window's. */
+const RANGE = new Float64Array(2);
 
-/** The ways of a world, made once from the table this thread holds: empty, and nothing made, where it holds none. For what asks once (the drawing, a test, the pads' walls). */
+/** The ways of a window, made once from its table (a window holds its own, and lets it go with itself): the ground samples of the stair's aprons are taken here, where the table is held. */
+export function waysOfWindow(win: StopWindow): Ways {
+  let w = win.ways;
+  if (w === null) {
+    w = layoutWays(win.seed, win.table);
+    win.ways = w;
+  }
+  return w;
+}
+
+/** The ways of the world's home window, made once from the table this thread holds: empty, and nothing made, where it holds none. For what asks once (the drawing, a test, the pads' walls). */
 export function waysOf(seed: number): Ways {
-  if (seed === SEED[0]) return NOW;
+  ASK[0] = NaN;
   return waysSwitch(seed);
 }
 
-/** Out of line: the slow road of `waysOf`. */
+/** Out of line: the slow road of `waysOf` and `stopStepsNear`: the ways of the window of `seed` that holds the z in `ASK[0]` (the home window's where it is NaN), made once. Empty where this thread holds none. */
 function waysSwitch(seed: number): Ways {
-  let w = MADE.get(seed);
-  if (w === undefined) {
-    const t = heldTable(seed);
-    if (t === null) return EMPTY;
-    w = layoutWays(seed, t);
-    MADE.set(seed, w);
-  }
+  const win = windowFor(seed);
+  if (win === null) return EMPTY;
+  const w = waysOfWindow(win);
   NOW = w;
   SEED[0] = seed;
+  RANGE[0] = win.zLo;
+  RANGE[1] = win.zHi;
   return w;
 }
 
 /**
- * The steps a walker meets near (x, z): a beach access's crossing and stair with their handrails, or its shed; null where none is within `ROOM` of the point or this thread holds no table. Makes nothing once the world's ways are made.
+ * The steps a walker meets near (x, z): a beach access's crossing and stair with their handrails, or its shed; null where none is within `ROOM` of the point or this thread holds no table. Makes nothing once the window's ways are made.
  */
 export function stopStepsNear(seed: number, x: number, z: number): Steps | null {
-  const w = seed === SEED[0] ? NOW : waysSwitch(seed);
+  let w = NOW;
+  if (seed !== SEED[0] || z < (RANGE[0] as number) || z >= (RANGE[1] as number)) {
+    ASK[0] = z;
+    w = waysSwitch(seed);
+  }
   for (let k = 0; k < w.n; k++) {
     if (x >= (w.x0[k] as number) && x <= (w.x1[k] as number) && z >= (w.z0[k] as number) && z <= (w.z1[k] as number)) return (w.sources[k] as WaySource).steps;
   }
   return null;
 }
 
-/** The handrails of a world's stairs as boxes (centre x, z, unit along, half along, half across), for the car's walls: a stair's rails are walls to a car as the shed is. */
-export function railBoxes(seed: number): { cx: number; cz: number; ux: number; uz: number; hu: number; hv: number }[] {
+/** The handrails of a window's stairs as boxes (centre x, z, unit along, half along, half across), for the car's walls: a stair's rails are walls to a car as the shed is. */
+export function railBoxesOf(w: Ways): { cx: number; cz: number; ux: number; uz: number; hu: number; hv: number }[] {
   const out: { cx: number; cz: number; ux: number; uz: number; hu: number; hv: number }[] = [];
-  const w = waysOf(seed);
   for (const s of w.sources) {
     if (s.kind !== "way") continue;
     for (const b of s.steps.bars) out.push({ cx: b.cx, cz: b.cz, ux: b.ux, uz: b.uz, hu: b.hu, hv: b.hv });
   }
   return out;
+}
+
+/** The handrails of the world's home window's stairs. */
+export function railBoxes(seed: number): { cx: number; cz: number; ux: number; uz: number; hu: number; hv: number }[] {
+  return railBoxesOf(waysOf(seed));
 }

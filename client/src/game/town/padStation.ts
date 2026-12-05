@@ -12,8 +12,8 @@
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
-import { heldTable } from "../../sim/roadside/lookup.js";
-import { padsOf, padX, tangentOf, type PadStation } from "../../sim/roadside/pad.js";
+import { padsOfWindow, padX, tangentOf, type PadStation } from "../../sim/roadside/pad.js";
+import { homeWindow, type StopWindow } from "../../sim/roadside/windows.js";
 import { h01, STATE_LONG_DEAD, STATE_OPEN_ROUND_THE_CLOCK, type StationLayout } from "../../sim/roadside/station.js";
 import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, CURB_HALF, CURB_U, LAMP_HALF, LOT_INSET } from "../../sim/roadside/tunables.js";
 import { stationRecords, STATION_IDS, type StationRecords } from "../../sim/roadside/stationUse.js";
@@ -451,11 +451,11 @@ function storeFar(m: MeshBuilder, t: StopTable, st: PadStation, ground: (x: numb
  * One gas station at a level of detail, in slices (the scheduler's discipline: a slice of the work, then a yield). The flat layer is the asphalt of the lot and the aprons and the planter; the standing one the curb, the
  * islands and pumps, the canopy, the pole sign, the posts, and the store (the town's builders at the near level, a box at the far).
  */
-export function* stationSlices(seed: number, stop: number, lod: StationLod, low: boolean): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
-  const t = heldTable(seed);
-  const st = t === null ? undefined : padsOf(seed).stations.find((q) => q.stop === stop);
-  if (t === null || st === undefined) return { flat: null, solid: null };
-  return yield* stationSlicesOf(seed, t, st, lod, low);
+export function* stationSlices(seed: number, stop: number, lod: StationLod, low: boolean, win: StopWindow | null = null): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
+  const w = win ?? homeWindow(seed);
+  const st = w === null ? undefined : padsOfWindow(w).stations.find((q) => q.stop === stop);
+  if (w === null || st === undefined) return { flat: null, solid: null };
+  return yield* stationSlicesOf(seed, w.table, st, lod, low);
 }
 
 /** `stationSlices` for a station given as a record: the station of the table's stop, or the same with another state (a test's). */
@@ -482,15 +482,15 @@ export function* stationSlicesOf(seed: number, t: StopTable, st: PadStation, lod
 }
 
 /** One station's arrays, built at once. */
-export function stationArrays(seed: number, stop: number, lod: StationLod, low = false): { flat: MeshArrays | null; solid: MeshArrays | null } {
-  return drain(stationSlices(seed, stop, lod, low));
+export function stationArrays(seed: number, stop: number, lod: StationLod, low = false, win: StopWindow | null = null): { flat: MeshArrays | null; solid: MeshArrays | null } {
+  return drain(stationSlices(seed, stop, lod, low, win));
 }
 
 /** One station of a record's arrays, built at once (a test's: the same station in another state). */
-export function stationArraysOf(seed: number, st: PadStation, lod: StationLod, low = false): { flat: MeshArrays | null; solid: MeshArrays | null } {
-  const t = heldTable(seed);
-  if (t === null) return { flat: null, solid: null };
-  return drain(stationSlicesOf(seed, t, st, lod, low));
+export function stationArraysOf(seed: number, st: PadStation, lod: StationLod, low = false, win: StopWindow | null = null): { flat: MeshArrays | null; solid: MeshArrays | null } {
+  const w = win ?? homeWindow(seed);
+  if (w === null) return { flat: null, solid: null };
+  return drain(stationSlicesOf(seed, w.table, st, lod, low));
 }
 
 function drain(it: Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }>): { flat: MeshArrays | null; solid: MeshArrays | null } {

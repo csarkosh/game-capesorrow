@@ -22,7 +22,8 @@ import {
   FURNITURE_RAIL_FRONT, FURNITURE_SLOT_STATIONS, FURNITURE_STATION,
 } from "../town/furnitureTuning.js";
 import { planFor } from "../town/planFor.js";
-import { inMouth, meetsMouth, mouthSpans, stopsEpoch } from "../roadside/mouth.js";
+import { inMouth, meetsMouth, mouthSpansAt, stopsEpochAsked } from "../roadside/mouth.js";
+import { ASK } from "../roadside/windows.js";
 import { regs, type R3 } from "../town/regs.js";
 
 const floor = Math.floor;
@@ -153,9 +154,10 @@ function signOf(v: number): number {
 export function buildSlot(seed: number, slot: number, t: SlotTable): void {
   t.seed = seed;
   t.slot = slot;
-  t.epoch = stopsEpoch(seed);
-  // A pull-off's mouth on its side of the road (`roadside/mouth.ts`): nothing stands there, no run of rail crosses it. Null where the thread holds no table.
-  const mouths = mouthSpans(seed);
+  // The window that holds the slot's middle (`roadside/windows.ts`) is the slot's: its pull-offs' mouths, on their side of the road, are where nothing stands and no run of rail crosses (`roadside/mouth.ts`). Null where the thread holds none.
+  ASK[0] = slot * SLOT_LENGTH + SLOT_LENGTH / 2;
+  t.epoch = stopsEpochAsked(seed);
+  const mouths = mouthSpansAt(seed, slot * SLOT_LENGTH + SLOT_LENGTH / 2);
   reachOf(seed);
   const j0 = slot * SLOT_PANELS;
   const zOf = (g: number): number => (j0 + g) * FURNITURE_PANEL;
@@ -329,7 +331,8 @@ export function tallySlot(t: SlotTable, into: SlotTally): SlotTally {
 export function terminalLow(t: SlotTable, side: number, i: number, fl: number): boolean {
   if ((fl & ATTACH_LOW) !== 0) return false;
   const prev = i > 0 ? ((t.flags[side] as Uint8Array)[i - 1] as number) : 0;
-  const z0 = gridZ(t.slot, i - P0);
+  // `gridZ`'s arithmetic, written in: a helper that hands back a fraction makes a number on the heap wherever the call is not folded into its caller.
+  const z0 = (t.slot * SLOT_PANELS + (i - P0)) * FURNITURE_PANEL;
   return prev === 0 || ((t.za[side] as Float64Array)[i] as number) > z0 + 1e-9;
 }
 
@@ -337,7 +340,7 @@ export function terminalLow(t: SlotTable, side: number, i: number, fl: number): 
 export function terminalHigh(t: SlotTable, side: number, i: number, fl: number): boolean {
   if ((fl & ATTACH_HIGH) !== 0) return false;
   const next = i < NP - 1 ? ((t.flags[side] as Uint8Array)[i + 1] as number) : 0;
-  const z1 = gridZ(t.slot, i - P0 + 1);
+  const z1 = (t.slot * SLOT_PANELS + (i - P0 + 1)) * FURNITURE_PANEL;
   return next === 0 || ((t.zb[side] as Float64Array)[i] as number) < z1 - 1e-9;
 }
 
