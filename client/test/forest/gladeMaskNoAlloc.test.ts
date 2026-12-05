@@ -154,11 +154,12 @@ describe("the glade mask's heap", () => {
   it("grows the heap by under 0.5 MB and makes no minor collection in 300,000 misses", async () => {
     const p = places();
     const real = ask(p.ox, p.oz, false);
-    for (let r = 0; r < 6; r++) await cost(real, 100_000);
+    // The miss's code is still being compiled for its first million or so asks (measured: 0.14 to 0.18 MB per 300,000 until the sixth run of 300,000, then 0.001 for forty runs): warmed past it.
+    for (let r = 0; r < 50; r++) await cost(real, 100_000);
     const o = await cost(real, 300_000);
     process.stderr.write(`miss: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors` + "\n");
     expect(o.minors, `grew ${(o.grew / 1e6).toFixed(3)} MB`).toBe(0);
-    expect(o.grew).toBeLessThan(0.5e6);
+    expect(o.grew).toBeLessThan(0.05e6);
   }, 120_000);
 
   it("would see an allocation: a mutant that copies the mask on a miss fails it", async () => {
