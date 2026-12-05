@@ -31,7 +31,7 @@ const ROUTING: readonly [keyof typeof FILES, string, readonly string[]][] = [
   ["windows", "windowFor", ["homeWindow"]],
   ["windows", "homeWindow", []],
   ["windows", "stopNumber", []],
-  ["lookup", "adopt", ["windowFor", "windowsOf", "select"]],
+  ["lookup", "adopt", ["windowFor", "windowsOf", "select", "farWindowEmpty", "Math.floor"]],
   ["mouth", "stopsEpochAsked", ["windowFor"]],
 ];
 const OFFENDERS: readonly RegExp[] = [/(=|return|\(|,|:|\?)\s*\{/, /(=|return|\(|,|:|\?)\s*\[/, /\bnew\b/, /=>/, /\bfunction\b/, /\.\.\./, /`/, /\.(set|has|add|map|filter|slice|concat|push|keys|values|entries|forEach|assign)\(/, /\b(Set|Object|Array|JSON)\b/];
