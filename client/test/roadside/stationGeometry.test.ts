@@ -272,25 +272,34 @@ describe("the three states", () => {
     expect(nozzle, "two nozzles").toBeGreaterThanOrEqual(16);
   });
 
-  it("has the canopy's soffit a light painted face, and its panels pale faces by day that glow by night where the station is open round the clock: dull and unlit where it is shut, every other one and dull where it is dead", () => {
+  it("has the canopy's soffit a light painted face, and its panels pale faces that glow round the clock (the always code, glow 0.9) and its soffit a small constant glow (0.2) where the station is open round the clock: dull and unlit where it is shut, every other one and dull where it is dead", () => {
     const st = large();
     for (const state of STATES) {
       const { a, at } = vertices(st, state, table);
-      let soffit = 0;
+      const soffits: { glow: number; hours: number }[] = [];
       const panels: { glow: number; hours: number; rgb: [number, number, number] }[] = [];
       for (let i = 0; i < a.positions.length / 3; i++) {
         const v = at(i);
         if (v.ny > -0.9 || v.u < st.canopy.u0 - 1 || v.u > st.canopy.u1 + 1 || v.z < st.canopy.z0 - 1 || v.z > st.canopy.z1 + 1) continue;
-        if (Math.abs(v.y - 4.4) < 0.005 && near(v.rgb, [0.78, 0.78, 0.76])) soffit++;
+        if (Math.abs(v.y - 4.4) < 0.005 && near(v.rgb, [0.78, 0.78, 0.76])) soffits.push(v);
         if (Math.abs(v.y - 4.37) < 0.005) panels.push(v);
       }
-      expect(soffit, `the soffit, state ${state}`).toBeGreaterThanOrEqual(4);
+      expect(soffits.length, `the soffit, state ${state}`).toBeGreaterThanOrEqual(4);
+      if (state === STATE_OPEN_ROUND_THE_CLOCK) {
+        // An open station's soffit carries a small constant glow under the always code: a light ceiling by day, a dim one by night, well under the panels' 0.9.
+        for (const v of soffits) {
+          expect(v.glow, "the soffit's glow is small").toBeCloseTo(0.2, 5);
+          expect(v.hours, "under the always code").toBe(600);
+        }
+      } else {
+        for (const v of soffits) expect(v.glow, "a shut or dead soffit is dark").toBe(0);
+      }
       if (state === STATE_OPEN_ROUND_THE_CLOCK) {
         expect(panels.length).toBe(st.panels.length * 4);
         for (const p of panels) {
           expect(near(p.rgb, [0.88, 0.94, 1])).toBe(true);
           expect(p.glow, "a panel glows below a lens's 1, so that it is pale by day").toBeCloseTo(0.9, 5);
-          expect(p.hours).toBeGreaterThan(600);
+          expect(p.hours, "lit round the clock: the always code").toBe(600);
         }
       } else if (state === STATE_SHUT_DOWN) {
         expect(panels.length).toBe(st.panels.length * 4);

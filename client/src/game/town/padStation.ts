@@ -26,6 +26,7 @@ import { withTownScratchAside } from "./padScratch.js";
 import { heightMemo } from "./townGeometry.js";
 import { GRAVEL_LIFT, apronQuadAt, corner, lotPiecesAt, shape, type Plane } from "./padGeometry.js";
 import { hoursNightCode } from "./fixtures.js";
+import { ALWAYS_CODE } from "./hours.js";
 import { withMat } from "./materials.js";
 import { CURB, GRAVEL, SIGN_WHITE, WALK_CONCRETE, YARD_ASPHALT } from "./palette.js";
 import { LAMP_COLOUR, LENS_GLOW } from "./props/lamps.js";
@@ -121,6 +122,8 @@ const FASCIA_DROP = 0.1;
 const FASCIA_THICK = 0.1;
 /** The panels' glow: below 1, so that by day a panel is its own pale colour and is lit only at night by its code (a glow of 1 and over is a lens, dull by day). The name on the fascia glows less. */
 const PANEL_GLOW = 0.9;
+/** An open station's soffit glow: small and constant (always code), clearly under the panels'. */
+const SOFFIT_GLOW = 0.2;
 const FASCIA_NAME_GLOW = 0.6;
 const SIGN_THICK = 0.15;
 const SIGN_HALF = 1.5;
@@ -254,17 +257,29 @@ function canopy(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, g
   const tan = tangentOf(t, midZ);
   const cx = padX(t, midU, midZ);
   const at = (a: number, b: number): [number, number] => [cx + tan[0] * a + tan[1] * b, midZ + tan[1] * a - tan[0] * b];
-  const frameBox = (a: number, b: number, ha: number, hb: number, y0: number, height: number, side: Rgb, top: Rgb, bottom?: Rgb): void => {
+  const frameBox = (a: number, b: number, ha: number, hb: number, y0: number, height: number, side: Rgb, top: Rgb, bottom?: Rgb | null): void => {
     const [x, z] = at(a, b);
     m.box(x, z, yMid + y0, tan[0], tan[1], ha, hb, height, side, top, true, bottom);
   };
   const fascia: Rgb = dead ? RUST_FASCIA : colour;
+  // An open station's soffit is its own lit face: a small constant glow under the always code, so a light painted ceiling by day and a dim one by night (well under the panels' glow; below a lens's 1, so it keeps its own colour).
+  const litSoffit = (ha: number, hb: number): void => {
+    const y = yMid + CANOPY_UNDER;
+    const corner = (da: number, db: number): Vec3 => {
+      const [x, z] = at(da, db);
+      return [x, y, z];
+    };
+    const pts: Vec3[] = [corner(-ha, -hb), corner(ha, -hb), corner(ha, hb), corner(-ha, hb)];
+    withMat("painted", () => m.withHours(ALWAYS_CODE, () => m.withGlow(SOFFIT_GLOW, () => m.poly(pts, [0, -1, 0], SOFFIT))));
+  };
   if (lod === 1) {
-    withMat("painted", () => frameBox(0, 0, hz, hu, CANOPY_UNDER - FASCIA_DROP, FASCIA_DEEP, fascia, ROOF_TOP, SOFFIT));
+    withMat("painted", () => frameBox(0, 0, hz, hu, CANOPY_UNDER - FASCIA_DROP, FASCIA_DEEP, fascia, ROOF_TOP, lit ? null : SOFFIT));
+    if (lit) litSoffit(hz, hu);
   } else {
     // The deck, its soffit light, set back 25 cm from the edges; the fascia as boards in a ring on the canopy's edge.
     const back = 0.25;
-    withMat("painted", () => frameBox(0, 0, hz - back, hu - back, CANOPY_UNDER, DECK_THICK, fascia, ROOF_TOP, SOFFIT));
+    withMat("painted", () => frameBox(0, 0, hz - back, hu - back, CANOPY_UNDER, DECK_THICK, fascia, ROOF_TOP, lit ? null : SOFFIT));
+    if (lit) litSoffit(hz - back, hu - back);
     const board = (a: number, b: number, ha: number, hb: number, name: number): void => {
       // A dead canopy has lost some of its boards: two in five by the hash.
       if (dead && h01(hash, 0xd0 + name) < 0.4) return;
@@ -316,7 +331,7 @@ function canopy(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, g
     };
     const pts: Vec3[] = [corner4(-PANEL_HALF_ALONG, -bHalf), corner4(PANEL_HALF_ALONG, -bHalf), corner4(PANEL_HALF_ALONG, bHalf), corner4(-PANEL_HALF_ALONG, bHalf)];
     withMat("painted", () => {
-      if (lit) m.withHours(hoursNightCode("always", hash, k), () => m.withGlow(PANEL_GLOW, () => m.poly(pts, [0, -1, 0], PANEL_WHITE)));
+      if (lit) m.withHours(ALWAYS_CODE, () => m.withGlow(PANEL_GLOW, () => m.poly(pts, [0, -1, 0], PANEL_WHITE)));
       else m.poly(pts, [0, -1, 0], dead ? [0.55, 0.55, 0.52] : PANEL_DULL);
     });
   });
