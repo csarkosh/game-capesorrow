@@ -29,7 +29,10 @@ import { CARRY_S, steerFor } from "../../src/game/driveIn/selfDrive.js";
 import { REVEAL_MS, revealAt, type HudReveal } from "../../src/game/driveIn/reveal.js";
 import { WATCH_SEEN, resetWatch } from "../../src/game/hand/watchSeen.js";
 import { mapAsk } from "../../src/game/map/mapCommand.js";
-import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../../src/game/words.js";
+import { chooseDestination, nav, resetNav, routeSeen } from "../../src/game/map/mapNav.js";
+import { mapDataFor } from "../../src/game/map/mapData.js";
+import { ARRIVE, SAID_LINES, WAIT } from "../../src/game/driveIn/arrivalLines.js";
+import { ARRIVAL_SAID, DRIVE_HINT, DRIVE_HINT_TOUCH, WAIT_SAID } from "../../src/game/words.js";
 import { createPlaySound } from "../../src/game/playSound.js";
 import { returnCar } from "../../src/sim/car/rules.js";
 import { DRIVE_CLEAR_PAST_M, driveRun, type DriveRun } from "../../src/sim/car/driveRun.js";
@@ -43,9 +46,11 @@ const run = driveRun(SEED, HANDOVER_S) as DriveRun;
 const FRAME = 1 / 60;
 const at = (i: number): number => DRIVE_LINES[i]!.at;
 const buffers = DRIVE_LINES.map((_, i) => ({ line: i }) as unknown as AudioBuffer);
+/** The arrival's and the wait's voices, heard as lines 100 and 101. */
+const saidBuffers = SAID_LINES.map((_, i) => ({ line: 100 + i }) as unknown as AudioBuffer);
 
 type Options = {
-  touch?: boolean; reduced?: boolean; load?: DriveInDeps["load"]; sound?: DriveInDeps["sound"] | null; seconds?: number; on?: Forest; frameS?: number; joined?: boolean; defaults?: boolean; bed?: DriveInDeps["bed"];
+  touch?: boolean; reduced?: boolean; load?: DriveInDeps["load"]; loadSaid?: DriveInDeps["loadSaid"]; sound?: DriveInDeps["sound"] | null; seconds?: number; on?: Forest; frameS?: number; joined?: boolean; defaults?: boolean; bed?: DriveInDeps["bed"];
 };
 
 function scene(o: Options = {}) {
@@ -101,7 +106,7 @@ function scene(o: Options = {}) {
   const seconds = o.seconds ?? HANDOVER_S;
   const side = createDriveInSide(
     host, inner, { onCut: (fn) => (begin = fn), reducedMotion: () => o.reduced ?? false, party: () => party.on }, VIEW_SCRIPT, seconds,
-    { ...(o.defaults ? {} : { load }), now: () => t.now, page: page as never, sound, bed: o.bed ?? { step: () => false, take: () => null, drop: () => undefined } },
+    { ...(o.defaults ? {} : { load, loadSaid: o.loadSaid ?? (() => Promise.resolve(saidBuffers)) }), now: () => t.now, page: page as never, sound, bed: o.bed ?? { step: () => false, take: () => null, drop: () => undefined } },
   );
   const world: WalkWorld = createDriveWorld(o.on ?? forest, true, seconds);
   const session: HostSession<WalkWorld, never> = createHostSession(driveWalk(seconds), world, () => 0, { levelId: (o.on ?? forest).levelId });
@@ -165,6 +170,7 @@ afterEach(() => {
   mapAsk.to = null;
   mapAsk.open = false;
   resetWatch();
+  resetNav();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -625,6 +631,106 @@ describe("the way to the lodging and the car's map", () => {
     returnCar(home.world, 1);
     home.go(1);
     expect([mapAsk.to, WATCH_SEEN.on, mapAsk.open]).toEqual([null, false, false]);
+  }, timeLimit(60_000));
+});
+
+describe("the detective's lines after the hand-over", () => {
+  const places = mapDataFor(SEED).places;
+  const lodging = places.find((p) => p.kind === "lodging")!.id;
+  const elsewhere = places.find((p) => p.kind !== "lodging")!.id;
+  /** The lodging the destination, as the map makes it from the hand-over's ask, with a route of `metres` driving. */
+  const toLodging = (metres = 600): void => {
+    resetNav(SEED);
+    chooseDestination("place", lodging);
+    routeSeen.metres = metres;
+    routeSeen.profile = "drive";
+  };
+  /** A scene past its hand-over and the car's carry, the lodging the destination, the voices in. */
+  const handed = async (o: Options = {}): Promise<Scene> => {
+    const s = await begun(HANDOVER_S + CARRY_S + 0.5, o);
+    toLodging();
+    s.go(0.5);
+    await new Promise((r) => setTimeout(r, 0));
+    return s;
+  };
+  const heardFor = (i: number): number => SAID_LINES[i]!.seconds - SAID_LINES[i]!.tail;
+  const said = (s: Scene): string[] => s.log.filter((l) => l === "speak 100 true" || l === "speak 101 true");
+
+  it("says the arrival as the car passes the town's edge, its caption shown for its time, once", async () => {
+    const s = await handed();
+    expect(s.car.z).toBeLessThan(run.townZ);
+    expect([said(s), s.said.heards.includes(ARRIVAL_SAID)]).toEqual([[], false]);
+    s.car.z = run.townZ + 2;
+    s.frame();
+    expect(said(s)).toEqual(["speak 100 true"]);
+    // The speech before it is cut first.
+    expect(s.log.slice(-2)).toEqual(["cut", "speak 100 true"]);
+    expect(s.said.heard).toBe(ARRIVAL_SAID);
+    const frames = until(s, () => s.said.heard !== ARRIVAL_SAID, heardFor(ARRIVE) + 1);
+    expect(Math.abs(frames * FRAME - heardFor(ARRIVE))).toBeLessThanOrEqual(FRAME + 1e-6);
+    s.go(3);
+    expect(said(s)).toEqual(["speak 100 true"]);
+    expect(s.said.heard).toBeNull();
+  }, timeLimit(60_000));
+
+  it("holds the wait until the arrival's caption has gone", async () => {
+    const s = await handed();
+    s.car.z = run.townZ + 2;
+    s.frame();
+    s.go(0.5);
+    chooseDestination("place", elsewhere);
+    s.frame();
+    expect([said(s), s.said.heard]).toEqual([["speak 100 true"], ARRIVAL_SAID]);
+    until(s, () => s.said.heard !== ARRIVAL_SAID, heardFor(ARRIVE));
+    expect(s.said.heard).toBe(WAIT_SAID);
+    expect(said(s)).toEqual(["speak 100 true", "speak 101 true"]);
+    expect(s.log.slice(-2)).toEqual(["cut", "speak 101 true"]);
+    const frames = until(s, () => s.said.heard !== WAIT_SAID, heardFor(WAIT) + 1);
+    expect(Math.abs(frames * FRAME - heardFor(WAIT))).toBeLessThanOrEqual(FRAME + 1e-6);
+    s.go(2);
+    expect(said(s)).toEqual(["speak 100 true", "speak 101 true"]);
+  }, timeLimit(60_000));
+
+  it("says neither once the scene ended for a party", async () => {
+    // Before the hand-over: the scene never hands over, and nothing watches the way in.
+    const before = await begun(12);
+    addPlayer(before.world, driveRules(HANDOVER_S));
+    before.go(HANDOVER_S);
+    toLodging();
+    before.car.z = run.townZ + 2;
+    before.go(2);
+    // After it: the party ends the watch.
+    const after = await handed();
+    after.party.on = true;
+    after.frame();
+    after.car.z = run.townZ + 2;
+    after.go(1);
+    chooseDestination("place", elsewhere);
+    after.go(4);
+    for (const s of [before, after]) {
+      expect(said(s)).toEqual([]);
+      expect(s.said.heards.some((l) => l === ARRIVAL_SAID || l === WAIT_SAID)).toBe(false);
+    }
+    expect(nav.dest).toEqual({ kind: "place", id: elsewhere });
+  }, timeLimit(60_000));
+
+  it("fetches the two lines at the hand-over and not before", async () => {
+    const asked: (readonly unknown[])[] = [];
+    const loadSaid: DriveInDeps["loadSaid"] = (lines) => {
+      asked.push(lines);
+      return Promise.resolve(saidBuffers);
+    };
+    const s = await begun(HANDOVER_S - 0.1, { loadSaid });
+    expect(asked).toEqual([]);
+    s.go(0.2);
+    expect(asked).toEqual([SAID_LINES]);
+    s.go(2);
+    expect(asked).toHaveLength(1);
+    // A scene ended before its hand-over fetches neither.
+    const party = await begun(12, { loadSaid });
+    addPlayer(party.world, driveRules(HANDOVER_S));
+    party.go(HANDOVER_S);
+    expect(asked).toHaveLength(1);
   }, timeLimit(60_000));
 });
 

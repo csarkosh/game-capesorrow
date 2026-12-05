@@ -2350,6 +2350,24 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   watch goes on at the hand-over and stays on until the player puts it away (G, the map button or the console's `watch`),
   in the car and out of it: on foot the watch is the map, with the same route on it. Nothing of either is done before the
   hand-over or by any other end of the scene.
+- **The arrival and the waiting line** (`arrival.ts`, `arrivalLines.ts`). After the hand-over the detective says two more
+  lines in the same voice, each with its caption: on first reaching the town's edge (`townZ` of the run, 300 m past the
+  hand-over; the driven car's place while the player drives it, theirs on foot), that he should check in (`ARRIVAL_SAID`),
+  and, after that, on heading away from the lodging, that the check-in can wait (`WAIT_SAID`). Heading away is the route to
+  the lodging growing to `AWAY_M` (200 m) more than the least it has been since the hand-over, measured in the route's own
+  mode (driving or on foot, and from afresh when the mode changes), or another place or a waypoint made the destination; the
+  lodging stays the destination, and the game insists on nothing. The route's length and mode are the map's own, left each
+  frame in `routeSeen` (`mapNav.ts`) by the minimap as it brings the route up to date. Each line is said at most once, the
+  watch ends silent where the destination is cleared or reached, and neither is said in a party or once the player holds
+  the room's key; another place chosen before the town has the arrival said and nothing after it. The watch is made at the
+  hand-over alone, so a world with no run, a joined player and every other end of the scene hear neither. The side steps it
+  in `afterSync`, after the detective's side has set its own caption for the frame: a line cuts any speech under way, plays
+  on the speech player at `VOICE_LEVEL` where its voice loaded and the sound runs, and sets its caption each frame until its
+  last word ends; a wait due while the arrival's caption stands is said once that caption has gone. The two files are
+  fetched and decoded at the hand-over, never before. Their table is `SAID_LINES`, from `arrival.01.mp3`, `arrival.02.mp3`
+  and `arrival.lines.json` (`cutLines.py --prefix arrival`), found by glob: each line starts at its file's start and its
+  caption stands for the file's `seconds` less its `tail`. Without the files, or with a manifest of the wrong length or a
+  bad entry (one console warning), they are captions alone, `CAPTION_ONLY_S` (3 s) each, and nothing is fetched.
 - **Waiting for the world** (`handOff.ts`, `game/town/townParts.ts`, `game/town/away.ts`). This session is not ready until the
   town, the highway's cells, the railroad's and the car all stand, and the people's and the parked vehicles' models while
   they load (below), and have for `STANDS_FRAMES` (3) frames. The engine's word that its session is ready is waited for

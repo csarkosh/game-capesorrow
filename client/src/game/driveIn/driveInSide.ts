@@ -23,6 +23,10 @@
  * - **The way to the lodging**: the hand-over makes the lodging the map's destination (`mapAsk.to`, as the console's `map to lodging` does; the
  *   large map is not opened) and puts the watch on (`WATCH_SEEN.on`), whose unit the car's map is; on foot the watch is the map, so it stays on
  *   until the player puts it away (G, the map button or the console's `watch`).
+ * - **The detective's lines after it** (`arrival.ts`, `arrivalLines.ts`): the hand-over makes the watch over the way to the lodging and fetches the
+ *   two lines' voices. Stepped in `afterSync`, after the detective's side has set its caption, it says the arrival at the town's edge and the wait on
+ *   heading away, each once, each cutting what speech is under way, its caption set each frame until its last word ends; a wait waits for the
+ *   arrival's caption to go. Captions alone where no file is committed.
  * - **A party**, or a second player in the world, ends it at once, with the hint. The car is let go only to a player at the controls: until
  *   then it stays held, and where a second player is in the world it is brought to rest where it stands.
  * - **The view's keys** (V, C) do nothing until the hand-over, with reduced motion too, where the script is the ordinary view's alone (`ORDINARY_VIEW`).
@@ -49,12 +53,16 @@ import { CAR_HELD } from "../car/carHeld.js";
 import { setDriving } from "../car/sportMode.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { mapAsk } from "../map/mapCommand.js";
+import { mapDataFor } from "../map/mapData.js";
+import { nav, routeSeen } from "../map/mapNav.js";
 import type { ViewScript } from "../car/viewKeys.js";
 import { playSound, type PlaySound } from "../playSound.js";
 import { AWAY, resetAway } from "../town/away.js";
 import { modelsAhead } from "../town/modelsAhead.js";
 import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../words.js";
 import { tr } from "../../i18n/tr.js";
+import { newArrival, stepArrival, type Arrival, type ArrivalSeen } from "./arrival.js";
+import { ARRIVE, SAID_LINES, saidUrl, WAIT } from "./arrivalLines.js";
 import { createCues } from "./cues.js";
 import { driveBed, MUSIC_AFTER_S, MUSIC_OUT_S, MUSIC_STOP_S, type DriveBed, type DriveMusic } from "./driveMusic.js";
 import { driveShots, ORDINARY_VIEW } from "./driveShots.js";
@@ -96,6 +104,8 @@ export type ScenePage = Pick<Document, "hidden" | "addEventListener" | "removeEv
 export type DriveInDeps = {
   /** The lines' voices, a null for one that did not load; never a throw. */
   load(lines: readonly Line[], signal: AbortSignal): Promise<readonly (AudioBuffer | null)[]>;
+  /** The arrival's and the wait's voices (`SAID_LINES`), fetched at the hand-over; the same contract. */
+  loadSaid(lines: readonly Line[], signal: AbortSignal): Promise<readonly (AudioBuffer | null)[]>;
   /** The time, seconds. */
   now(): number;
   page: ScenePage | null;
@@ -108,13 +118,13 @@ export type DriveInDeps = {
 type Side = typeof WALK_SIDE;
 type HostSessionOf = Parameters<Side["hostStarted"]>[0];
 
-/** The lines fetched and decoded on a context that needs no person's action. */
-function fetchLines(lines: readonly Line[], signal: AbortSignal): Promise<readonly (AudioBuffer | null)[]> {
+/** The lines fetched (each file's address found by `urlOf`) and decoded on a context that needs no person's action. */
+function fetchLines(lines: readonly Line[], signal: AbortSignal, urlOf: (file: string) => string | null = lineUrl): Promise<readonly (AudioBuffer | null)[]> {
   let ctx: OfflineAudioContext | null = null;
   return loadLines(
     lines,
     async (file) => {
-      const url = lineUrl(file);
+      const url = urlOf(file);
       if (url === null) throw new Error(`${file} is not in the build`);
       const got = await fetch(url, { signal });
       if (!got.ok) throw new Error(`${file}: ${got.status}`);
@@ -182,6 +192,24 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     },
     () => undefined,
   );
+
+  // The detective's lines after the hand-over: the watch over the way to the lodging, made at the hand-over.
+  let arrival: Arrival | null = null;
+  let saidVoices: readonly (AudioBuffer | null)[] = [];
+  /** The line whose caption stands (-1 none), from when; and a wait owed until it has gone (-1 none). */
+  let saying = -1;
+  let sayingAt = 0;
+  let owed = -1;
+  let lodgingId = -1;
+  const route = { metres: 0, profile: "foot" as "foot" | "drive" };
+  const seen: ArrivalSeen = { z: 0, keyed: false, party: false, dest: null, route: null };
+  const say = (i: number): void => {
+    host.ambient.cutSpeech();
+    const voice = saidVoices[i] ?? null;
+    if (voice !== null && sound.running()) host.ambient.speak(voice, VOICE_LEVEL);
+    saying = i;
+    sayingAt = now();
+  };
 
   let music: DriveMusic | null = null;
   /** The bus's context has run since the cut. */
@@ -309,6 +337,15 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     revealMs = 0;
     WATCH_SEEN.on = true;
     mapAsk.to = "lodging";
+    // The watch over the way there, for the detective's two lines, and their voices.
+    arrival = newArrival();
+    lodgingId = mapDataFor(host.seed).places.find((p) => p.kind === "lodging")?.id ?? -1;
+    void (own.loadSaid ?? ((lines, signal) => fetchLines(lines, signal, saidUrl)))(SAID_LINES, loading.signal).then(
+      (got) => {
+        saidVoices = got;
+      },
+      () => undefined,
+    );
     uncover(true);
     view.lockKeys(false);
     drive.handOver();
@@ -351,6 +388,47 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     return null;
   };
 
+  /**
+   * The detective's lines after the hand-over, after the detective's side has set its own caption for the frame: the watch is told where the
+   * local player is (the driven car's place while they drive it), the key, a party, the destination against the lodging (a waypoint is
+   * another place) and the map's route, and a line due is said, its caption set each frame until its last word ends. A wait due while the
+   * arrival's caption stands is said once it has gone, unless a party or the key came meanwhile.
+   */
+  const sayInTown = (on: WalkWorld | undefined, self: Walker | undefined): void => {
+    if (on !== undefined && self !== undefined && arrival !== null) {
+      const car = carOf(self, on);
+      seen.z = car === null ? self.pos.z : car.z;
+      seen.keyed = self.key;
+      seen.party = inParty(on);
+      const dest = nav.seed === host.seed ? nav.dest : null;
+      seen.dest = dest === null ? null : dest.kind === "place" && dest.id === lodgingId ? "lodging" : "other";
+      if (routeSeen.metres === null) seen.route = null;
+      else {
+        route.metres = routeSeen.metres;
+        route.profile = routeSeen.profile;
+        seen.route = route;
+      }
+      const due = stepArrival(arrival, seen, way.townZ);
+      if (seen.party || seen.keyed) owed = -1;
+      if (due === "arrive") say(ARRIVE);
+      else if (due === "wait") {
+        if (saying >= 0) owed = WAIT;
+        else say(WAIT);
+      }
+    }
+    if (saying >= 0) {
+      const line = SAID_LINES[saying]!;
+      if (now() - sayingAt < line.seconds - line.tail) hud.setHeard(line.words);
+      else saying = -1;
+    }
+    if (saying < 0 && owed >= 0) {
+      say(owed);
+      owed = -1;
+      const line = SAID_LINES[saying]!;
+      hud.setHeard(line.words);
+    }
+  };
+
   /** This side has gone: what it had of the page may be another's now. */
   let gone = false;
   /** Lets go of all the scene has of the page, once, and leaves the detective's side alone. */
@@ -360,6 +438,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       modelsAhead.stop();
     }
     gone = true;
+    arrival = null;
+    saying = owed = -1;
     finishReveal();
     const was = stage;
     stage = "done";
@@ -464,6 +544,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       inner.afterSync(...args);
       if (covered) setDriving(false);
       framed = true;
+      if (arrival !== null) sayInTown(args[0] as WalkWorld | undefined, args[3] as Walker | undefined);
     },
     dispose() {
       letGo();
