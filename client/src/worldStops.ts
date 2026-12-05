@@ -5,6 +5,7 @@
  * So the game's work is served through this, which makes the table (once, outside any sample: `sim/roadside/prepare.ts`) where the worker does not hold it.
  */
 import type { WorldWorkGame } from "@csarkosh/engine/game/worldWork";
+import { holdAnchor } from "./farKeep.js";
 import { SPAN_RINGS, ensureFarFor } from "./sim/roadside/farHold.js";
 import { ensureStops } from "./sim/roadside/prepare.js";
 
@@ -36,7 +37,10 @@ export function holdStops(forest: { readonly seed: number } | null, at: readonly
   if (forest === null) return false;
   const made = ensureStops(forest.seed);
   // A session that starts or resumes far from the town (a saved game out on the highway) holds the far windows round each place it stands, during loading and before the first sample (`sim/roadside/farHold.ts`).
-  for (const z of at) ensureFarFor(forest.seed, z - SPAN_RINGS, z + SPAN_RINGS);
+  for (const z of at) {
+    ensureFarFor(forest.seed, z - SPAN_RINGS, z + SPAN_RINGS);
+    holdAnchor(forest.seed, z);
+  }
   return made;
 }
 
