@@ -2363,7 +2363,9 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   hand-over alone, so a world with no run, a joined player and every other end of the scene hear neither. The side steps it
   in `afterSync`, after the detective's side has set its own caption for the frame: a line cuts any speech under way, plays
   on the speech player at `VOICE_LEVEL` where its voice loaded and the sound runs, and sets its caption each frame until its
-  last word ends; a wait due while the arrival's caption stands is said once that caption has gone. The two files are
+  last word ends, counted in the time the player has the controls. A line due in a pause (the large map, where another
+  destination is usually chosen, is the pause screen) is said as play resumes, with its whole caption; a wait due while the
+  arrival's caption stands is said once that caption has gone; a party cuts a line under way and drops what is owed. The two files are
   fetched and decoded at the hand-over, never before. Their table is `SAID_LINES`, from `arrival.01.mp3`, `arrival.02.mp3`
   and `arrival.lines.json` (`cutLines.py --prefix arrival`), found by glob: each line starts at its file's start and its
   caption stands for the file's `seconds` less its `tail`. Without the files, or with a manifest of the wrong length or a

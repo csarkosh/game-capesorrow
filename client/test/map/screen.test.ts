@@ -8,7 +8,7 @@ import type { MapFrame } from "../../src/game/map/mapFeed.js";
 import { CSS } from "../../src/game/map/mapCss.js";
 import { LARGE_BYTES, SIZE, SIZE_NARROW, canvasScale, cornerRect, createMinimap, type Minimap, type MinimapEnv } from "../../src/game/map/minimap.js";
 import { mapAsk } from "../../src/game/map/mapCommand.js";
-import { chooseDestination, nav, resetNav, routeSeen } from "../../src/game/map/mapNav.js";
+import { chooseDestination, clearDestination, nav, resetNav, routeSeen } from "../../src/game/map/mapNav.js";
 import { paletteFor } from "../../src/game/map/mapStyle.js";
 import { largeView, worldToScreen } from "../../src/game/map/mapView.js";
 import { WATCH_SEEN, resetWatch } from "../../src/game/hand/watchSeen.js";
@@ -548,8 +548,7 @@ describe("how present the small map is", () => {
 });
 
 describe("the route as the map leaves it", () => {
-  it("leaves the route's length and mode for the scene, and none with no destination", async () => {
-    const { clearDestination } = await import("../../src/game/map/mapNav.js");
+  it("leaves the route's length and mode for the scene, and none with no destination", () => {
     const p = page(1440, 900);
     const made = (): number | null => (globalThis as unknown as { __capeMap: { nav(): { routeMetres: number | null } } }).__capeMap.nav().routeMetres;
     p.settle();

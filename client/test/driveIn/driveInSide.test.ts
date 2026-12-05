@@ -691,6 +691,54 @@ describe("the detective's lines after the hand-over", () => {
     expect(said(s)).toEqual(["speak 100 true", "speak 101 true"]);
   }, timeLimit(60_000));
 
+  it("holds a line due in a pause until play resumes, and gives its caption its whole time from there", async () => {
+    const s = await handed();
+    s.car.z = run.townZ + 2;
+    s.frame();
+    until(s, () => s.said.heard !== ARRIVAL_SAID, heardFor(ARRIVE) + 1);
+    // The large map is the pause screen: another place is chosen there.
+    s.input.engaged = false;
+    s.input.suppressed = true;
+    s.frame();
+    chooseDestination("place", elsewhere);
+    s.go(heardFor(WAIT) + 1);
+    expect([said(s), s.said.heards.includes(WAIT_SAID)]).toEqual([["speak 100 true"], false]);
+    s.input.engaged = true;
+    s.input.suppressed = false;
+    s.frame();
+    expect(said(s)).toEqual(["speak 100 true", "speak 101 true"]);
+    expect(s.said.heard).toBe(WAIT_SAID);
+    const frames = until(s, () => s.said.heard !== WAIT_SAID, heardFor(WAIT) + 1);
+    expect(Math.abs(frames * FRAME - heardFor(WAIT))).toBeLessThanOrEqual(FRAME + 1e-6);
+    // A pause in the middle of a caption stops its time with the game.
+    const p = await handed();
+    p.car.z = run.townZ + 2;
+    p.frame();
+    p.go(1);
+    p.input.engaged = false;
+    p.go(heardFor(ARRIVE) + 1);
+    expect(p.said.heard).toBe(ARRIVAL_SAID);
+    p.input.engaged = true;
+    const rest = until(p, () => p.said.heard !== ARRIVAL_SAID, heardFor(ARRIVE));
+    expect(Math.abs((rest + Math.round(1 / FRAME)) * FRAME - heardFor(ARRIVE))).toBeLessThanOrEqual(2 * FRAME + 1e-6);
+  }, timeLimit(60_000));
+
+  it("cuts a line under way when a party comes, and owes nothing after", async () => {
+    const s = await handed();
+    s.car.z = run.townZ + 2;
+    s.frame();
+    chooseDestination("place", elsewhere);
+    s.frame();
+    expect(s.said.heard).toBe(ARRIVAL_SAID);
+    s.party.on = true;
+    s.frame();
+    expect(s.log.at(-1)).toBe("cut");
+    expect(s.said.heard).not.toBe(ARRIVAL_SAID);
+    s.go(heardFor(ARRIVE) + heardFor(WAIT) + 1);
+    expect(said(s)).toEqual(["speak 100 true"]);
+    expect(s.said.heards.includes(WAIT_SAID)).toBe(false);
+  }, timeLimit(60_000));
+
   it("says neither once the scene ended for a party", async () => {
     // Before the hand-over: the scene never hands over, and nothing watches the way in.
     const before = await begun(12);
