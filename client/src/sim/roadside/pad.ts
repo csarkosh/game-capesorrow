@@ -148,7 +148,10 @@ function stationThings(seed: number, t: StopTable, i: number, p: Pads, reach: Fl
   for (const post of st.posts) stationWalls(t, { u: post.u, z: post.z, hz: LAMP_HALF, hu: LAMP_HALF }, walls);
   for (const run of st.curb) stationWalls(t, { u: run.u, z: (run.z0 + run.z1) / 2, hz: (run.z1 - run.z0) / 2, hu: CURB_HALF }, walls);
   const idBase = PAD_ID_BASE + 16 * i;
-  st.cans.forEach((c, k) => kn.push({ id: idBase + CODE_CAN + k, kind: 1, x: padX(t, c.u, c.z), z: c.z, ux: 1, uz: 0, hu: KNOCK_RADIUS["trash can"], hv: KNOCK_RADIUS["trash can"] }));
+  for (let k = 0; k < st.cans.length; k++) {
+    const c = st.cans[k] as { u: number; z: number };
+    kn.push({ id: idBase + CODE_CAN + k, kind: 1, x: padX(t, c.u, c.z), z: c.z, ux: 1, uz: 0, hu: KNOCK_RADIUS["trash can"], hv: KNOCK_RADIUS["trash can"] });
+  }
   const signs: PadSign[] = [];
   const first = st.mouths[0] as number;
   const last = st.mouths[st.mouths.length - 1] as number;
