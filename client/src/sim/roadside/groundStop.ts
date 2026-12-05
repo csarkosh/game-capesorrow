@@ -20,6 +20,7 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only. Nothing is allocated per sample (`test/roadside/groundNoAlloc.test.ts`).
  */
+import { CLIFF_ROAD_NEAR } from "@csarkosh/engine/sim/cliffs";
 import { ROAD_BED_HALF, ROAD_CORRIDOR_HALF } from "@csarkosh/engine/sim/road";
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
 import { smootherstepInto, STEP_R } from "../town/fill.js";
@@ -29,7 +30,7 @@ import { regs, readView } from "../town/regs.js";
 import type { R3 } from "../town/regs.js";
 import { wayDistanceAt, PAD_HALF, PAD_H0, PAD_KIND, PAD_SA, PAD_SC, PAD_SIDE, PAD_TERRACED, PAD_U_HI, PAD_U_LO, PAD_Z, loadGrade, loadPad, offsetAt, padAt, padAtU } from "./lookup.js";
 import { readingWithoutStops } from "./reading.js";
-import { LOT_KIND_MASK, PAD_CLUTTER_RAMP, PAD_CLUTTER_SHUT, PAD_FLAT_NEAR, PAD_RAMP, PAD_TREE_RAMP, PAD_TREE_SHUT } from "./tunables.js";
+import { CLIFF_KEEP_RAMP, GAS, LOT_KIND_MASK, PAD_CLUTTER_RAMP, PAD_CLUTTER_SHUT, PAD_FLAT_NEAR, PAD_RAMP, PAD_TREE_RAMP, PAD_TREE_SHUT } from "./tunables.js";
 
 /** Where `padGroundInto` leaves the ground with the pad laid over it. Read at once, before any other call. */
 export const PAD_GROUND_R = regs<R3>(3);
@@ -44,6 +45,7 @@ const GRADE_R = new Float64Array(2);
 /** Where the ramp over the bed ends: a constant read from the module and passed as it is (a sum made at the call would be boxed at every call). */
 const RAMP_END = ROAD_BED_HALF + PAD_RAMP;
 const sqrt = Math.sqrt;
+const floor = Math.floor;
 
 /**
  * The place's ground with a pull-off's pad laid over it: `sh`, `sdx`, `sdz` are the ground the stages before this one leave (height and slopes) at a point whose offset from the highway's centre line is `u` (slope `uDz`
@@ -198,3 +200,34 @@ export function padPavedDistance(seed: number, x: number, z: number): number {
 
 /** The lean of the centre line bounds how much a distance across x may exceed a distance across u: `1 / sqrt(1 + 1)`, as `highwayBedGround.ts`. */
 const SHRINK = 1 / sqrt(2);
+
+/**
+ * The keeps the engine is answered with: a record `{ v, dx, dz }` for each of `KEEP_LEVELS + 1` shares, made once (frozen), so that answering a keep stores nothing in any object: a record's double stored in a field, or a
+ * getter's returned, allocates a number on the heap (measured: about 3 bytes a sample, for the stage's own register and for a record written in place). The share is the ease's own rounded to a 128th, with no slope: the
+ * bands, kept off, would have moved the ground by 26 cm at most in the six worlds `test/roadside/stationGround.test.ts` measures, so a step of a 128th of that is 2 mm.
+ */
+export const KEEP_LEVELS = 128;
+const KEEPS: readonly { readonly v: number; readonly dx: number; readonly dz: number }[] = Array.from({ length: KEEP_LEVELS + 1 }, (_, k) => Object.freeze({ v: k / KEEP_LEVELS, dx: 0, dz: 0 }));
+
+/**
+ * The cliff bands kept off a gas station's far side (`place.ts`, `cliffKeepD`): the engine's bands (`cliffs.ts`) are exactly zero within `CLIFF_ROAD_NEAR` (30 m) of the centre line, and a large lot reaches 50 m, so
+ * past 30 m the share of the bands kept is 0 on the pad's flat and rises to 1 over `CLIFF_KEEP_RAMP` metres from it (a cubic ease of the distance, in 128ths: `KEEPS`). Answers one of `KEEPS`, or null where the stage
+ * leaves the keep to the town's: no gas station's pad is near, or the point is within the bands' own zero, or the ground is being read without stops. Makes nothing.
+ */
+export function stopKeepD(seed: number, u: number, uDz: number, z: number): { readonly v: number; readonly dx: number; readonly dz: number } | null {
+  if (u <= CLIFF_ROAD_NEAR) return null;
+  if (readingWithoutStops() || readingSite()) return null;
+  const i = padAtU(seed, u, z);
+  if (i < 0) return null;
+  loadPad(i, PAD);
+  if (PAD[PAD_KIND] !== GAS || (PAD[PAD_SIDE] as number) < 0) return null;
+  const dzc = z - (PAD[PAD_Z] as number);
+  const along = (dzc < 0 ? -dzc : dzc) - (PAD[PAD_HALF] as number);
+  const dz = along > 0 ? along : 0;
+  const hi = u - (PAD[PAD_U_HI] as number);
+  const du = hi > 0 ? hi : 0;
+  const dist = sqrt(du * du + dz * dz);
+  if (dist >= CLIFF_KEEP_RAMP) return null;
+  smootherstepInto(0, CLIFF_KEEP_RAMP, dist);
+  return KEEPS[floor((STEP_R[0] as number) * KEEP_LEVELS + 0.5)] as { readonly v: number; readonly dx: number; readonly dz: number };
+}

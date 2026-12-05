@@ -10,10 +10,10 @@
  */
 import { heldTable } from "./lookup.js";
 import { WAY_STRIDE, W_CZ } from "./stair.js";
-import { APRON_ROAD_HALF, BEACH, CROSS_HALF, LOT_KIND_MASK } from "./tunables.js";
+import { APRON_ROAD_HALF, BEACH, CROSS_HALF, GAS, LOT_KIND_MASK } from "./tunables.js";
 
-import { MOUTH_MARGIN, MOUTH_POLE_CLEAR, MOUTH_SHIFT_MOST, mouthFor } from "./mouthFor.js";
-export { MOUTH_MARGIN, MOUTH_POLE_CLEAR, MOUTH_SHIFT_MOST, mouthFor };
+import { MOUTH_MARGIN, MOUTH_POLE_CLEAR, MOUTH_SHIFT_MOST, gasMouths, mouthFor } from "./mouthFor.js";
+export { MOUTH_MARGIN, MOUTH_POLE_CLEAR, MOUTH_SHIFT_MOST, gasMouths, mouthFor };
 
 /** Per seed, the spans as triples (low z, high z, side: +1 land, -1 sea), in the table's order of z. */
 const SPANS = new Map<number, Float64Array>();
@@ -27,8 +27,9 @@ export function mouthSpans(seed: number): Float64Array | null {
     const list: number[] = [];
     for (let i = 0; i < t.n; i++) {
       if (((LOT_KIND_MASK >> (t.kind[i] as number)) & 1) === 0) continue;
-      const m = mouthFor(seed, t.z[i] as number);
-      list.push(m - APRON_ROAD_HALF - MOUTH_MARGIN, m + APRON_ROAD_HALF + MOUTH_MARGIN, t.side[i] as number);
+      // A gas station has one mouth or two (`gasMouths`: the ones its station is laid by).
+      const ms = t.kind[i] === GAS ? gasMouths(seed, t.z[i] as number, (t.mouthOut[i] as number) - (t.mouthIn[i] as number), t.length[i] as number) : [mouthFor(seed, t.z[i] as number)];
+      for (const m of ms) list.push(m - APRON_ROAD_HALF - MOUTH_MARGIN, m + APRON_ROAD_HALF + MOUTH_MARGIN, t.side[i] as number);
       // A beach access's crossing, on the sea side: the posts and the guardrail keep clear of the walker's way across the highway to the railroad.
       if (t.kind[i] === BEACH && (t.wayForm[i] as number) !== 0) {
         const cz = t.wayAt[i * WAY_STRIDE + W_CZ] as number;

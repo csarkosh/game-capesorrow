@@ -5,7 +5,7 @@
  * railroad's materials.
  *
  * The items (one reach for all: a sign is a few dozen vertices) are found from the table this thread holds, each frame it is asked (`near`): a list the stream owns and reuses, the items made once and kept by stop and by sign, so nothing is made for a frame that names no new
- * stop. Where the thread holds no table there are none. A gas station or a beach access has no item: nothing of it is drawn.
+ * stop. Where the thread holds no table there are none. A gas station is one item (`padStation.ts`: its lot, store, canopy, pumps, sign and lamps) with its signs ahead as items of their own.
  *
  * `__portAshtonPads.stats()` in the page's console gives what stands.
  */
@@ -13,6 +13,7 @@ import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { padX, padsOf } from "../../sim/roadside/pad.js";
 import { heldTable } from "../../sim/roadside/lookup.js";
 import { padSlices, signSlices } from "./padGeometry.js";
+import { stationSlices } from "./padStation.js";
 import type { RailDraw } from "./railParts.js";
 import { createStreamedPart, type PartReach, type StreamedPart } from "./streamedPart.js";
 
@@ -24,7 +25,7 @@ export const PAD_FULL: PartReach = { build: 1800, release: 1920, near: 380 };
 export const PAD_LOW: PartReach = { build: 900, release: 1020, near: 250 };
 
 /** An item of the stream: a pull-off, or one of its signs. */
-export type PadItem = { readonly kind: "pad" | "sign"; readonly stop: number; readonly which: number; readonly x: number; readonly z: number };
+export type PadItem = { readonly kind: "pad" | "sign" | "station"; readonly stop: number; readonly which: number; readonly x: number; readonly z: number };
 
 /** The distance from (x, z) to an item, metres. */
 export function distanceToPad(item: PadItem, x: number, z: number): number {
@@ -65,11 +66,22 @@ export function createPadStream(host: RenderHost, draw: RailDraw, seed: number, 
           if (distanceToPad(sign, x, z) <= reach) out.push(sign);
         }
       }
+      for (const st of pads.stations) {
+        const station = item(st.stop * 8 + 7, () => ({ kind: "station", stop: st.stop, which: 0, x: padX(t, (t.near[st.stop] as number) + 20, st.zc), z: st.zc }));
+        if (distanceToPad(station, x, z) <= reach) out.push(station);
+        for (let k = 0; k < st.signs.length; k++) {
+          const sg = st.signs[k];
+          if (sg === undefined) continue;
+          const sign = item(st.stop * 8 + 1 + k, () => ({ kind: "sign", stop: st.stop, which: k, x: padX(t, sg.u, sg.z), z: sg.z }));
+          if (distanceToPad(sign, x, z) <= reach) out.push(sign);
+        }
+      }
       return out;
     },
     distance: distanceToPad,
     *build(it, lod) {
       if (it.kind === "pad") return yield* padSlices(seed, it.stop, lod);
+      if (it.kind === "station") return yield* stationSlices(seed, it.stop, lod, low);
       return yield* signSlices(seed, it.stop, it.which, lod);
     },
     full: PAD_FULL,

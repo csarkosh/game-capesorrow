@@ -16,7 +16,8 @@ import { stationGround, stationPlan, storeArrays } from "../../src/game/town/pad
 import { townScratch } from "../../src/game/town/padScratch.js";
 import { townGround } from "../../src/game/town/townGeometry.js";
 import { installStops } from "../../src/sim/roadside/prepare.js";
-import { layoutStation, stationRecords, stationState, STATE_LONG_DEAD, STATE_OPEN_ROUND_THE_CLOCK, STATE_SHUT_DOWN } from "../../src/sim/roadside/station.js";
+import { stationRecords } from "../../src/sim/roadside/stationUse.js";
+import { layoutStation, stationState, STATE_LONG_DEAD, STATE_OPEN_ROUND_THE_CLOCK, STATE_SHUT_DOWN } from "../../src/sim/roadside/station.js";
 import type { StopTable } from "../../src/sim/roadside/stops.js";
 import { GAS } from "../../src/sim/roadside/tunables.js";
 import { walked } from "./worlds.js";
