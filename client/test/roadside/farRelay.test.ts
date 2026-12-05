@@ -183,6 +183,12 @@ describe("the worker's side of the far windows", () => {
   });
 });
 
+/** Waits for a condition, polling it each turn of the event loop, for at most `ms`: the replies come over message channels, whose turns a slow machine takes late; the test asks what it means (that the thing has happened), not how long it took. */
+async function until(cond: () => boolean, ms = 30_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 5));
+}
+
 describe("the page's end of the channels", () => {
   it("gives each worker its channel, asks one of them, adopts what comes back and relays it to the others", async () => {
     stopsFor(SEED);
@@ -219,7 +225,8 @@ describe("the page's end of the channels", () => {
     FAR_KEEPER.add();
     FAR_KEEPER.step(SEED);
     expect(FAR_KEEPER.stats().asked).toBeGreaterThan(0);
-    await new Promise((r) => setTimeout(r, 200));
+    // The stand-in walks the window and answers; the page adopts it and relays it to the other worker.
+    await until(() => FAR_KEEPER.stats().adopted > 0 && [a, b].some((x) => x.box.got.some((m) => (m as { op: string }).op === "adopt")));
     const asked = [...a.box.got, ...b.box.got].filter((m) => (m as { op: string }).op === "make");
     expect(asked.length).toBeGreaterThan(0);
     expect(FAR_KEEPER.stats().adopted).toBeGreaterThan(0);
@@ -232,7 +239,7 @@ describe("the page's end of the channels", () => {
       expect(m.box.got.some((g) => (g as { op: string; w: number }).op === "adopt" && (g as { w: number }).w === w), "not sent back to the one that made it").toBe(false);
     }
     FAR_KEEPER.release(SEED);
-    await new Promise((r) => setTimeout(r, 50));
+    await until(() => [...a.box.got, ...b.box.got].some((m) => (m as { op: string }).op === "drop"));
     expect([...a.box.got, ...b.box.got].some((m) => (m as { op: string }).op === "drop")).toBe(true);
   }, 120_000);
 });
