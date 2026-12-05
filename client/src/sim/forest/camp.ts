@@ -143,10 +143,10 @@ export function campPlan(seed: number, i: number, j: number): CampPlan | null {
     const w = width / 2;
     const ux = dir[0];
     const uz = dir[1];
-    // The corners in the camp's frame: the axis and its across are the world directions turned back into (s, f).
+    // The corners in the camp's frame: the axis is the world direction turned back into (s, f); the across is the world direction (-az, ax) turned back (the frame is a mirror of the world's, so it is (uf, -us)).
     const us = -fz * ux + fx * uz;
     const uf = fx * ux + fz * uz;
-    const at = (a: number, b: number): number => groundAt(s + us * a * l - uf * b * w, f + uf * a * l + us * b * w);
+    const at = (a: number, b: number): number => groundAt(s + us * a * l + uf * b * w, f + uf * a * l - us * b * w);
     tents.push({ s, f, ax: ux, az: uz, length, width, height, state, ground: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1), groundAt(s, f)], colour, bagOut });
   };
   const thing = (kind: CampThing["kind"], s: number, f: number, dir: readonly [number, number], tipped: boolean): void => {
@@ -156,7 +156,7 @@ export function campPlan(seed: number, i: number, j: number): CampPlan | null {
   if (variant === 0) {
     const ts = jit(1, 0.25);
     const tf = -3.2 + jit(2, 0.25);
-    tent(ts, tf, toward(ts, tf, fireS, fireF), 2.2, 1.5, 1.2, 1, (unit01(hash, 3) * 3) | 0 as 0 | 1 | 2, bit(4));
+    tent(ts, tf, toward(ts, tf, fireS, fireF), 2.2, 1.5, 1.2, 1, ((unit01(hash, 3) * 3) | 0) as 0 | 1 | 2, bit(4));
     const a = [-1.4 + jit(5, 0.4), 1.4 + jit(6, 0.4)] as const;
     const b = [1.5 + jit(7, 0.4), 1.1 + jit(8, 0.4)] as const;
     const tipFirst = bit(9);
@@ -170,7 +170,7 @@ export function campPlan(seed: number, i: number, j: number): CampPlan | null {
     const ts = -2.8 + jit(1, 0.25);
     const tf = -1.6 + jit(2, 0.25);
     // The door end, and so the bag, points away from the fire, toward the trees.
-    tent(ts, tf, away(ts, tf, fireS, fireF), 2.4, 2.4, 1.3, 2, (unit01(hash, 3) * 3) | 0 as 0 | 1 | 2, true);
+    tent(ts, tf, away(ts, tf, fireS, fireF), 2.4, 2.4, 1.3, 2, ((unit01(hash, 3) * 3) | 0) as 0 | 1 | 2, true);
     const ls = 1.6 + jit(5, 0.3);
     const lf = 1.6 + jit(6, 0.3);
     // The log faces the fire: its long axis is across the direction to the fire.
@@ -210,11 +210,11 @@ export function campPlan(seed: number, i: number, j: number): CampPlan | null {
     const w = TARP_WIDE / 2;
     const us = -fz * dir[0] + fx * dir[1];
     const uf = fx * dir[0] + fz * dir[1];
-    const at = (a: number, b: number): number => groundAt(ts + us * a * l - uf * b * w, tf + uf * a * l + us * b * w);
+    const at = (a: number, b: number): number => groundAt(ts + us * a * l + uf * b * w, tf + uf * a * l - us * b * w);
     tarp = { s: ts, f: tf, ax: dir[0], az: dir[1], ground: [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)] };
-    // The bedroll under it, lying along the side.
-    const rs = ts + 0.2;
-    const rf = tf - 0.2;
+    // The bedroll under it, toward the low edge (0.5 m back of the middle along the axis, 0.2 m across), lying along the side.
+    const rs = ts - us * 0.5 + uf * 0.2;
+    const rf = tf - uf * 0.5 - us * 0.2;
     thing(6, rs, rf, dirOf(1, 0), false);
     const ls = -1.7 + jit(3, 0.3);
     const lf = 1.4 + jit(4, 0.3);

@@ -76,7 +76,7 @@ const LOG_END: Rgb = [0.5, 0.42, 0.3];
 type L3 = readonly [number, number, number];
 
 /** What a face is made of. */
-type Look = {
+export type Look = {
   readonly layer: LayerName;
   readonly tint: Rgb;
   readonly colour: Rgb;
@@ -189,16 +189,16 @@ class Cx {
   }
 }
 
-function unit(a: Vec3): Vec3 {
+export function unit(a: Vec3): Vec3 {
   const l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
   return l > 1e-12 ? [a[0] / l, a[1] / l, a[2] / l] : a;
 }
 
-function shifted(o: Vec3, t: Vec3, by: number): Vec3 {
+export function shifted(o: Vec3, t: Vec3, by: number): Vec3 {
   return [o[0] - t[0] * by, o[1] - t[1] * by, o[2] - t[2] * by];
 }
 
-function surfaceOf(look: Look, frame: UvFrame): Surface {
+export function surfaceOf(look: Look, frame: UvFrame): Surface {
   return {
     layer: look.layer,
     frame,

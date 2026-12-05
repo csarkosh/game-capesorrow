@@ -70,14 +70,14 @@ describe("the camp's plan", () => {
         const w = t.width / 2;
         const us = -p.fz * t.ax + p.fx * t.az;
         const uf = p.fx * t.ax + p.fz * t.az;
-        for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) expect(planDist(p, t.s + us * a * l - uf * b * w, t.f + uf * a * l + us * b * w)).toBeLessThan(7.5);
+        for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) expect(planDist(p, t.s + us * a * l + uf * b * w, t.f + uf * a * l - us * b * w)).toBeLessThan(7.5);
       }
       for (const t of p.things) expect(planDist(p, t.s, t.f)).toBeLessThan(7.5);
       if (p.tarp !== null) {
         const q = p.tarp;
         const us = -p.fz * q.ax + p.fx * q.az;
         const uf = p.fx * q.ax + p.fz * q.az;
-        for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) expect(planDist(p, q.s + us * a * 1.2 - uf * b * 1.5, q.f + uf * a * 1.2 + us * b * 1.5)).toBeLessThan(7.5);
+        for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) expect(planDist(p, q.s + us * a * 1.2 + uf * b * 1.5, q.f + uf * a * 1.2 - us * b * 1.5)).toBeLessThan(7.5);
       }
       if (p.line !== null) {
         expect(planDist(p, p.line.s0, p.line.f0)).toBeLessThan(7.5);
@@ -96,13 +96,13 @@ describe("the camp's plan", () => {
         const w = t.width / 2;
         const us = -p.fz * t.ax + p.fx * t.az;
         const uf = p.fx * t.ax + p.fz * t.az;
-        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], k) => expect(t.ground[k]).toBe(ground(p, t.s + us * (a as number) * l - uf * (b as number) * w, t.f + uf * (a as number) * l + us * (b as number) * w)));
+        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], k) => expect(t.ground[k]).toBe(ground(p, t.s + us * (a as number) * l + uf * (b as number) * w, t.f + uf * (a as number) * l - us * (b as number) * w)));
       }
       if (p.tarp !== null) {
         const q = p.tarp;
         const us = -p.fz * q.ax + p.fx * q.az;
         const uf = p.fx * q.ax + p.fz * q.az;
-        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], k) => expect(q.ground[k]).toBe(ground(p, q.s + us * (a as number) * 1.2 - uf * (b as number) * 1.5, q.f + uf * (a as number) * 1.2 + us * (b as number) * 1.5)));
+        [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], k) => expect(q.ground[k]).toBe(ground(p, q.s + us * (a as number) * 1.2 + uf * (b as number) * 1.5, q.f + uf * (a as number) * 1.2 - us * (b as number) * 1.5)));
       }
       if (p.line !== null) {
         expect(p.line.g0).toBe(ground(p, p.line.s0, p.line.f0));
