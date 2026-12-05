@@ -95,7 +95,7 @@ describe("the record", () => {
     vi.resetModules();
   });
 
-  it("no place has a neighbour (east, west, north, south) that is a place of the same kind and variant", () => {
+  it("no place has a neighbour (the eight cells round it) that is a place of the same kind and variant", () => {
     const grid = new Map<string, Rec>();
     for (let i = 0; i <= 18; i++) for (let j = -11; j <= 10; j++) grid.set(`${i},${j}`, snap(rec, forestPlace(SEED, i, j)));
     let places = 0;
@@ -103,7 +103,7 @@ describe("the record", () => {
       const a = grid.get(`${i},${j}`) as Rec;
       if (a.why !== WHY_PLACE) continue;
       places++;
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
         const b = grid.get(`${i + di},${j + dj}`) as Rec | undefined;
         if (b === undefined || b.why !== WHY_PLACE) continue;
         expect(a.kind === b.kind && a.variant === b.variant, `cells ${i},${j} and ${i + di},${j + dj}`).toBe(false);

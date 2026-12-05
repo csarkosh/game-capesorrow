@@ -8,7 +8,6 @@ import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { beyondTown } from "../town/clearing.js";
 import { cellHash, GLADE_R, gladeInto } from "./cells.js";
 import { KIND_CABIN, KIND_CAMP, KIND_LOOKOUT, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "./kinds.js";
-import { FOREST_SALT } from "./tunables.js";
 
 /** The steepest a glade's ground may be (rise over run), measured over `SLOPE_REACH` metres either side of the centre. */
 export const SLOPE_MAX = 0.22;
@@ -138,7 +137,7 @@ function make(seed: number, i: number, j: number): number {
     return s;
   }
   PLACE_WHY[s] = WHY_PLACE;
-  const parity = (i + 2 * j) & 1;
+  const parity = (i + j) & 1;
   const lookTop = h - TOP_OVER;
   const top = ground(seed, x + TOP_REACH, z) < lookTop && ground(seed, x - TOP_REACH, z) < lookTop && ground(seed, x, z + TOP_REACH) < lookTop && ground(seed, x, z - TOP_REACH) < lookTop;
   if (top) {
@@ -146,7 +145,7 @@ function make(seed: number, i: number, j: number): number {
     PLACE_VARIANT[s] = (i + 2 * j) & 3;
   } else {
     PLACE_KIND[s] = parity === 0 ? KIND_CABIN : KIND_CAMP;
-    PLACE_VARIANT[s] = (j + (cellHash(seed ^ FOREST_SALT, i, 0) & 3)) & 3;
+    PLACE_VARIANT[s] = (i + 2 * j) & 3;
   }
   PLACE_FACING[s] = (cellHash(seed, i, j) >>> 4) & 15;
   return s;

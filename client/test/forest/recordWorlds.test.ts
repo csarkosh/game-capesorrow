@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 import { cellHash, GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
 import { KIND_CABIN, KIND_CAMP, KIND_LOOKOUT, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "../../src/sim/forest/kinds.js";
 import { FOREST_MAX_X, PLACE_FACING, PLACE_H, PLACE_KIND, PLACE_VARIANT, PLACE_WHY, PLACE_X, PLACE_Z, ROAD_KEEP, SEA_MIN, SLOPE_MAX, SLOPE_REACH, TOP_OVER, TOP_REACH, TOWN_MARGIN, VALLEY_NEAR, VALLEY_OVER, forestPlace } from "../../src/sim/forest/record.js";
-import { FOREST_SALT } from "../../src/sim/forest/tunables.js";
 import { beyondTown } from "../../src/sim/town/clearing.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
@@ -38,8 +37,8 @@ function expected(seed: number, i: number, j: number): [number, number, number, 
   const top = [[TOP_REACH, 0], [-TOP_REACH, 0], [0, TOP_REACH], [0, -TOP_REACH]].every(([dx, dz]) => h(seed, x + (dx as number), z + (dz as number)) < g - TOP_OVER);
   const m = ((i + 2 * j) % 4 + 4) % 4;
   if (top) return [WHY_PLACE, KIND_LOOKOUT, m, facing];
-  const even = ((i + 2 * j) % 2 + 2) % 2 === 0;
-  return [WHY_PLACE, even ? KIND_CABIN : KIND_CAMP, (((j + (cellHash(seed ^ FOREST_SALT, i, 0) & 3)) % 4) + 4) % 4, facing];
+  const even = ((i + j) % 2 + 2) % 2 === 0;
+  return [WHY_PLACE, even ? KIND_CABIN : KIND_CAMP, m, facing];
 }
 
 describe("the forest's places over the 41 worlds", () => {
