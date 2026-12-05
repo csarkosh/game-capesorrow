@@ -28,6 +28,7 @@ import { siteFor } from "../siteFor.js";
 import { streetLiftD } from "../streetField.js";
 import type { Building, Street } from "../types.js";
 import { STEP_TREAD, STEP_WIDER, doorFlight, frontDock, houseEntry, industrialDoors, plainDoor, publicStair, roleOf, sideOpenings, steepleOf, unitDoorSpans, type Dock, type Flight, type GroundOff, type PublicStair } from "./entries.js";
+import { forestHooks } from "../forestHooks.js";
 import { roadsideHooks } from "../roadsideHooks.js";
 import { buildingLevels, roofHeights, wallBlocked, wallsOf, type StepGround, type WallRef } from "./levels.js";
 import { PROFILE } from "./profile.js";
@@ -359,6 +360,12 @@ export function stepsNear(seed: number, x: number, z: number): Steps {
   if (stops !== null) {
     const own = stops.stepsNear(seed, x, z);
     if (own !== null) return own;
+  }
+  // The forest's cabins: far from the town's grid, held by the forest's code (`sim/forest/cabinSteps.ts`).
+  const forest = forestHooks();
+  if (forest !== null) {
+    const cabin = forest.stepsNear(seed, x, z);
+    if (cabin !== null) return cabin;
   }
   const g = gridFor(seed);
   const c = floor((x - g.x0) / STEP_CELL);
