@@ -9,7 +9,8 @@ import { describe, expect, it } from "vitest";
 import { DROP_REACH, ENSURE_REACH, PREFETCH_REACH, createFarKeeper, AT, type FarKeeper, type FarTransport } from "../../src/farKeep.js";
 import { holdStops, withStops } from "../../src/worldStops.js";
 import { FAR_LENGTH, farKey, farWindowEmpty } from "../../src/sim/roadside/farLattice.js";
-import { farCounts, resetFarCounts } from "../../src/sim/roadside/farHold.js";
+import { dropFar, ensureFarFor, farCounts, resetFarCounts } from "../../src/sim/roadside/farHold.js";
+import { createFarHolder, requestSpan } from "../../src/farWorker.js";
 import { dropFarWindow, farHeld, walkWindowLattice, type FarTable } from "../../src/sim/roadside/farWalk.js";
 import { farMissed, padAtU, stopsFor } from "../../src/sim/roadside/lookup.js";
 import { HOME_KEY, windowsOf } from "../../src/sim/roadside/windows.js";
@@ -308,7 +309,7 @@ describe("a party and a start far from the town", () => {
     reset(keeper);
   }, 300_000);
 
-  it("holds them in a world worker too: the start the worker serves (a far start, the first scene's and the first spawn's) is held before its first sample", () => {
+  it("holds them in a world worker too: the start the worker serves (a far start: the first scene's centre) is held before its first sample", () => {
     for (const z of [60000, -60000]) {
       const keeper = createFarKeeper({ ask: () => false, relay: () => undefined, drop: () => undefined }, () => 0);
       reset(keeper);
@@ -319,8 +320,13 @@ describe("a party and a start far from the town", () => {
       for (const off of [0, 500, -500, ENSURE_REACH - 1, -(ENSURE_REACH - 1)]) padAtU(SEED, 14, z + off);
       expect(farMissed() - missed0).toBe(0);
       reset(keeper);
-      game.spawnCells(SEED, { x: 0.3, y: 0.9, z: 0.3 });
+      // And the world's own request (the prepare, the first spawn's cells) and each request after it: the worker's wrapper holds what the request reads before the engine serves it.
+      const held = createFarHolder((seed, lo, hi) => void ensureFarFor(seed, lo, hi), (seed, w) => void dropFar(seed, w));
+      const span = requestSpan({ id: 1, seed: SEED, variant: "v" }, () => z) as { lo: number; hi: number };
+      held.request("scene", SEED, span);
       expect(farHeld(SEED, Math.floor(z / FAR_LENGTH))).toBe(true);
+      for (const off of [0, 500, -500, ENSURE_REACH - 1, -(ENSURE_REACH - 1)]) padAtU(SEED, 14, z + off);
+      expect(farMissed() - missed0).toBe(0);
       reset(keeper);
     }
   }, 300_000);

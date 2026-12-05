@@ -56,21 +56,26 @@ export const FAR_KEEPER: FarKeeper = createFarKeeper(TRANSPORT, () => performanc
 
 /** Gives a worker the game has just made its far channel, and brings it up to date with the windows the page holds. Called for every worker `worldWorkers.ts` makes; nothing where there is no `MessageChannel`. */
 export function attachFar(worker: Worker): Worker {
-  if (typeof MessageChannel === "undefined" || typeof WeakRef === "undefined") return worker;
+  if (typeof MessageChannel === "undefined" || typeof WeakRef === "undefined" || typeof (worker as Partial<Worker>).postMessage !== "function") return worker;
   for (let i = CHANNELS.length - 1; i >= 0; i--) {
     if ((CHANNELS[i] as Channel).worker.deref() !== undefined) continue;
     (CHANNELS[i] as Channel).port.close();
     CHANNELS.splice(i, 1);
   }
   const { port1, port2 } = new MessageChannel();
+  const hello: FarHello = { farHello: 1 };
+  try {
+    worker.postMessage(hello, [port2]);
+  } catch {
+    port1.close();
+    return worker;
+  }
   port1.onmessage = (event: MessageEvent<FarFromWorker>): void => {
     const m = event.data;
     if (m.op === "made") FAR_KEEPER.received(m.seed, m.w, m.table, m.lattice, CHANNELS.findIndex((c) => c.port === port1));
   };
   const channel: Channel = { worker: new WeakRef(worker), port: port1 };
   CHANNELS.push(channel);
-  const hello: FarHello = { farHello: 1 };
-  worker.postMessage(hello, [port2]);
   if (seedNow !== null) {
     for (const win of windowsOf(seedNow) as readonly StopWindow[]) {
       if (win.key === HOME_KEY) continue;

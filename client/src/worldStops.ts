@@ -9,20 +9,19 @@ import { SPAN_RINGS, ensureFarFor } from "./sim/roadside/farHold.js";
 import { ensureStops } from "./sim/roadside/prepare.js";
 
 /**
- * `game` with the world's stops made in the thread first, where it does not hold them, and the far windows of the highway round the start (a session that starts far from the town, `holdStops`: the first scene's rings
- * and the first spawn's cells are read there).
+ * `game` with the world's stops made in the thread first, where it does not hold them, and the far windows of the highway round the start the first scene is centred on (a session that starts far from the town,
+ * `holdStops`: the first scene's rings are read there). The world's own request and the first spawn's cells are read at the start too: `farWorker.ts` holds its windows before the worker serves either, through `startOf`.
  */
 export function withStops(game: WorldWorkGame): WorldWorkGame {
   return {
     startOf(seed) {
+      ensureStops(seed);
       const start = game.startOf(seed);
-      ensureStops(seed, start === null ? undefined : start.z);
+      if (start !== null) ensureStops(seed, start.z);
       return start;
     },
     spawnCells(seed, half) {
       ensureStops(seed);
-      const start = game.startOf(seed);
-      if (start !== null) ensureStops(seed, start.z);
       return game.spawnCells(seed, half);
     },
   };

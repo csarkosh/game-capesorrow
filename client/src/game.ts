@@ -164,7 +164,7 @@ function walkSideOf(host: WalkSessionHost, held: boolean): SessionSide<WalkWorld
 
 /** The session game's renderer, made with `town` as its one game part (play's `townParts`; the title film's has its own windows). */
 export function walkRenderer(town: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi>): EmptyGame["renderer"] {
-  return (canvas, level, forest, options) => (holdStops(forest, forest === null ? undefined : savedStarts(forest.seed)), createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, { ...options, floatsInWater: WALK_RULES.floatsInWater }, town));
+  return (canvas, level, forest, options) => (holdStops(forest), createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, { ...options, floatsInWater: WALK_RULES.floatsInWater }, town));
 }
 
 type EmptyGame = SessionGame<WalkWorld, WalkState, Walker, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud, WalkHost, WalkClient>;

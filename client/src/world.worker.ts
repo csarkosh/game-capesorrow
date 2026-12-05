@@ -16,7 +16,10 @@ import { serveFar } from "./farWorker.js";
 import { withStops } from "./worldStops.js";
 
 const start = startOfWorkerName(self.name);
-const game = start === null ? withStops({ startOf: townStart, spawnCells: townSpawnCells }) : withStops({ startOf: () => start, spawnCells: (seed, half) => townSpawnCells(seed, half, start) });
-serveWorldWork(game);
-// The far windows of the highway (`farWorker.ts`): held before each request that reads them, and asked for, adopted and let go over a channel of their own.
-serveFar((seed) => game.startOf(seed)?.z ?? null);
+if (start === null) {
+  serveWorldWork(withStops({ startOf: townStart, spawnCells: townSpawnCells }));
+} else {
+  serveWorldWork(withStops({ startOf: () => start, spawnCells: (seed, half) => townSpawnCells(seed, half, start) }));
+}
+// The far windows of the highway (`farWorker.ts`): held before each request that reads them, and asked for, adopted and let go over a channel of their own. A request with no place of its own is centred on the start.
+serveFar((seed) => (start === null ? townStart(seed) : start).z);
