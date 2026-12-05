@@ -337,8 +337,12 @@ const REACH_Z = 6;
 const KIND_NAME = ["bench", "trash can", "sign post"] as const;
 const LOSS = [KNOCK_LOSS.bench, KNOCK_LOSS["trash can"], KNOCK_LOSS["sign post"]] as const;
 
-/** The first index of `z[0..n)` (ascending) that is at or above `lo`. */
-function lowerBound(z: Float64Array, n: number, lo: number): number {
+/** The key `lowerBound` is asked for: a fraction is not handed over in an argument (a call V8 does not fold into its caller makes it a number on the heap), so it is left here. */
+const LB = new Float64Array(1);
+
+/** The first index of `z[0..n)` (ascending) that is at or above `LB[0]`. */
+function lowerBound(z: Float64Array, n: number): number {
+  const lo = LB[0] as number;
   let a = 0;
   let b = n;
   while (a < b) {
@@ -349,8 +353,15 @@ function lowerBound(z: Float64Array, n: number, lo: number): number {
   return a;
 }
 
-/** Whether pad thing `k` touches a car's body at (x, z) heading (hx, hz): `knock.ts`'s test of a round thing and of a box. */
-function touchesThing(p: Pads, k: number, x: number, z: number, hx: number, hz: number): boolean {
+/** The body `touchesThing` is asked about: its place (x, z) and heading (hx, hz), left here, not handed over in arguments (a fraction in an argument is a number on the heap wherever the call is not folded into its caller). */
+const BODY = new Float64Array(4);
+
+/** Whether pad thing `k` touches the body in `BODY` (x, z, hx, hz): `knock.ts`'s test of a round thing and of a box. */
+function touchesThing(p: Pads, k: number): boolean {
+  const x = BODY[0] as number;
+  const z = BODY[1] as number;
+  const hx = BODY[2] as number;
+  const hz = BODY[3] as number;
   const dx = (p.kX[k] as number) - x;
   const dz = (p.kZ[k] as number) - z;
   const hu = p.kHu[k] as number;
@@ -376,8 +387,18 @@ export function padKnock(seed: number, car: Car, fromX: number, fromZ: number, f
   const p = padsOf(seed);
   if (p.kn === 0) return 0;
   let hits = 0;
-  for (let k = lowerBound(p.kZ, p.kn, car.z - REACH_Z); k < p.kn && (p.kZ[k] as number) <= car.z + REACH_Z; k++) {
-    if (!touchesThing(p, k, car.x, car.z, car.hx, car.hz) || touchesThing(p, k, fromX, fromZ, fromHx, fromHz)) continue;
+  LB[0] = car.z - REACH_Z;
+  for (let k = lowerBound(p.kZ, p.kn); k < p.kn && (p.kZ[k] as number) <= car.z + REACH_Z; k++) {
+    BODY[0] = car.x;
+    BODY[1] = car.z;
+    BODY[2] = car.hx;
+    BODY[3] = car.hz;
+    if (!touchesThing(p, k)) continue;
+    BODY[0] = fromX;
+    BODY[1] = fromZ;
+    BODY[2] = fromHx;
+    BODY[3] = fromHz;
+    if (touchesThing(p, k)) continue;
     const over = sqrt(car.speed * car.speed + car.slip * car.slip);
     if (over <= 0) break;
     const loss = LOSS[p.kKind[k] as number] as readonly [number, number];
@@ -396,9 +417,14 @@ const SCRATCH = { id: 0, kind: "bench", x: 0, z: 0, r: 0, box: false, ux: 1, uz:
 export function padTouching(seed: number, x: number, z: number, hx: number, hz: number, each: (k: Knockable) => void): void {
   const p = padsOf(seed);
   if (p.kn === 0) return;
-  const start = lowerBound(p.kZ, p.kn, z - REACH_Z);
+  LB[0] = z - REACH_Z;
+  const start = lowerBound(p.kZ, p.kn);
   for (let k = start; k < p.kn && (p.kZ[k] as number) <= z + REACH_Z; k++) {
-    if (!touchesThing(p, k, x, z, hx, hz)) continue;
+    BODY[0] = x;
+    BODY[1] = z;
+    BODY[2] = hx;
+    BODY[3] = hz;
+    if (!touchesThing(p, k)) continue;
     const box = p.kKind[k] === 0;
     SCRATCH.id = p.kId[k] as number;
     SCRATCH.kind = KIND_NAME[p.kKind[k] as number] as (typeof KIND_NAME)[number];
@@ -431,7 +457,8 @@ export function constrainPad(seed: number, pos: Point, vel: Point, radius: numbe
   if (p.wn === 0) return false;
   let moved = false;
   const reach = radius + 6;
-  for (let k = lowerBound(p.wZ, p.wn, pos.z - reach); k < p.wn && (p.wZ[k] as number) <= pos.z + reach; k++) {
+  LB[0] = pos.z - reach;
+  for (let k = lowerBound(p.wZ, p.wn); k < p.wn && (p.wZ[k] as number) <= pos.z + reach; k++) {
     if (abs(pos.x - (p.wX[k] as number)) > (p.wHu[k] as number) + radius + 3) continue;
     WALL_RECTS[0] = p.wX[k] as number;
     WALL_RECTS[1] = p.wZ[k] as number;
