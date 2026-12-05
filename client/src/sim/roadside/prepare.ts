@@ -11,11 +11,12 @@
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
 import { held, keep, stopsFor } from "./lookup.js";
-import { INDEX_COUNT, buildStops, type StopTable } from "./stops.js";
+import { buildStops, type StopTable } from "./stops.js";
 import { WAY_STRIDE } from "./stair.js";
 import { padsOf } from "./pad.js";
 import { waysOf } from "./wayStops.js";
 import { walkWorld } from "./walk.js";
+import { SLOT_FIRST, SLOT_LAST } from "./tunables.js";
 
 /** What `prepareStops` makes and `installStops` takes: the table itself (typed arrays and numbers only: it is cloned across a worker's boundary as it is). */
 export type PreparedStops = StopTable;
@@ -46,6 +47,8 @@ function whole(seed: number, p: unknown): p is PreparedStops {
   if (typeof p !== "object" || p === null) return false;
   const t = p as Record<string, unknown>;
   if (t.seed !== seed || typeof t.n !== "number" || typeof t.cxFirst !== "number") return false;
+  // Only the home table is installed through this door: its slots are the home slots.
+  if (t.firstSlot !== SLOT_FIRST || t.slotCount !== SLOT_LAST - SLOT_FIRST + 1) return false;
   const n = t.n;
   const per: readonly [string, new (...a: never[]) => ArrayBufferView][] = [
     ["kind", Uint8Array], ["kinds", Uint8Array], ["slot", Int32Array], ["side", Int8Array], ["z", Float64Array], ["near", Float64Array], ["depth", Float64Array], ["length", Float64Array],
@@ -63,7 +66,7 @@ function whole(seed: number, p: unknown): p is PreparedStops {
     const a = t[name];
     if (!(a instanceof Float64Array) || a.length !== pool.length) return false;
   }
-  return t.index instanceof Int32Array && t.index.length === INDEX_COUNT && t.cx instanceof Float64Array;
+  return t.index instanceof Int32Array && t.index.length === (t.slotCount as number) + 2 && t.cx instanceof Float64Array;
 }
 
 /** Takes a table made for `seed` elsewhere into this thread. Answers whether it was taken: not where it is not whole, or where this thread holds the world's already. */

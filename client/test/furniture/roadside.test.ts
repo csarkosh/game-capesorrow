@@ -336,6 +336,9 @@ describe("the versions and the level id", () => {
 
 describe("the lookups make no object", () => {
   v8.setFlagsFromString("--expose_gc");
+  // The hot lookups are held to allocate nothing wherever V8 does not fold a call into its caller (it does not always, and it varies from run to run), so the loops below are compiled with that folding off:
+  // a function that hands back a fraction then allocates in every run, not in some. Set here, before any loop runs; the flag is this process's only (vitest runs each file in its own forked process).
+  v8.setFlagsFromString("--max-inlined-bytecode-size=0");
   const gcNow = vm.runInNewContext("gc") as () => void;
   const seed = PLAYED;
 
@@ -347,11 +350,13 @@ describe("the lookups make no object", () => {
    * A sweep of the car-side lookups along 1 km of the road (4 slots, which the pool of 8 holds), a metre a call, over and over: the knock of a car in the lane's middle and the walls round it. The road is open there and most of the 4 km has nothing within reach
    * (a hit stores two doubles in the car's record and a push two in the hull's, as every hit of the town's does: that is the caller's store, and these cases are not in the sweep).
    */
-  function sweep(n: number, c: Car, pos: { x: number; y: number; z: number }, vel: { x: number; y: number; z: number }): number {
+  function sweep(n: number, c: Car, pos: { x: number; y: number; z: number }, vel: { x: number; y: number; z: number }, make = false): number {
     let sink = 0;
     for (let i = 0; i < n; i++) {
       const k = i % 1000;
       const z = 2000 + k;
+      // The control's mutant: the same sweep, and an object made in each call.
+      if (make) KEPT[i & 63] = { a: k * 1.5, b: z };
       c.z = z;
       c.x = (XS[k] as number) + 2;
       pos.x = (XS[k] as number) + 2;
@@ -362,7 +367,9 @@ describe("the lookups make no object", () => {
     return sink;
   }
 
-  async function cost(n: number): Promise<{ grew: number; minors: number }> {
+  const KEPT: unknown[] = new Array(64).fill(null);
+
+  async function cost(n: number, make = false): Promise<{ grew: number; minors: number }> {
     const c = newCar(seed, 1);
     c.hx = 0;
     c.hz = 1;
@@ -380,7 +387,7 @@ describe("the lookups make no object", () => {
     watch.takeRecords();
     minors = 0;
     const before = v8.getHeapStatistics().used_heap_size;
-    const sink = sweep(n, c, pos, vel);
+    const sink = sweep(n, c, pos, vel, make);
     const grew = v8.getHeapStatistics().used_heap_size - before;
     await new Promise((r) => setImmediate(r));
     // An observer is told of its records a turn of the loop after they are queued, which is after this: the ones still queued are counted here, or a collection made by the run would never be.
@@ -397,6 +404,12 @@ describe("the lookups make no object", () => {
     process.stderr.write(`furniture lookups: 300,000 calls grew the heap by ${run.grew} bytes, ${run.minors} minor collections\n`);
     expect(run.minors, `grew ${(run.grew / 1e6).toFixed(3)} MB`).toBe(0);
     expect(run.grew, `grew ${(run.grew / 1e6).toFixed(3)} MB`).toBeLessThan(0.5e6);
+  }, 600_000);
+
+  it("would see an allocation: the same sweep with an object made in each call fails the bar", async () => {
+    for (let r = 0; r < 4; r++) await cost(100_000, true);
+    const run = await cost(300_000, true);
+    expect(run.grew >= 0.5e6 || run.minors > 0, `the sweep that makes an object: grew ${(run.grew / 1e6).toFixed(3)} MB, ${run.minors} minors`).toBe(true);
   }, 600_000);
 
   it("make a slot's build the only thing that allocates: the engine's grade line and ground make some kilobytes of garbage a call, asked once for each station (a memo), so 250 m of road costs under 100 kB and a drive of 100 km under 40 MB in all", async () => {

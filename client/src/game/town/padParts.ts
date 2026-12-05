@@ -10,8 +10,9 @@
  * `__portAshtonPads.stats()` in the page's console gives what stands.
  */
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
-import { padX, padsOf } from "../../sim/roadside/pad.js";
-import { heldTable } from "../../sim/roadside/lookup.js";
+import { padX, padsOfWindow } from "../../sim/roadside/pad.js";
+import { heldWindows } from "../../sim/roadside/lookup.js";
+import { stopNumber, type StopWindow } from "../../sim/roadside/windows.js";
 import { padSlices, signSlices } from "./padGeometry.js";
 import { stationSlices } from "./padStation.js";
 import type { RailDraw } from "./railParts.js";
@@ -25,7 +26,7 @@ export const PAD_FULL: PartReach = { build: 1800, release: 1920, near: 380 };
 export const PAD_LOW: PartReach = { build: 900, release: 1020, near: 250 };
 
 /** An item of the stream: a pull-off, or one of its signs. */
-export type PadItem = { readonly kind: "pad" | "sign" | "station"; readonly stop: number; readonly which: number; readonly x: number; readonly z: number };
+export type PadItem = { readonly kind: "pad" | "sign" | "station"; readonly stop: number; readonly which: number; readonly x: number; readonly z: number; /** The window the stop is in (`stop` is its index in that window's table). */ readonly win: StopWindow };
 
 /** The distance from (x, z) to an item, metres. */
 export function distanceToPad(item: PadItem, x: number, z: number): number {
@@ -61,33 +62,35 @@ export function createPadStream(host: RenderHost, draw: RailDraw, seed: number, 
     // The pull-offs and signs of the table (and the signs ahead of its gas stations), within `reach` of the camera: the list is `out`, refilled. The reach of a sign is its own, and a pad's the pad's: the stream asks with its largest.
     near: (x, z, reach) => {
       out.length = 0;
-      const t = heldTable(seed);
-      if (t === null) return out;
-      const pads = padsOf(seed);
-      for (const l of pads.layouts) {
-        const pad = item(l.stop * 8, () => ({ kind: "pad", stop: l.stop, which: 0, x: padX(t, 15, l.zc), z: l.zc }));
-        if (distanceToPad(pad, x, z) <= reach) out.push(pad);
-        for (let k = 0; k < l.signs.length; k++) {
-          const sg = l.signs[k];
-          if (sg === undefined) continue;
-          const sign = item(l.stop * 8 + 1 + k, () => ({ kind: "sign", stop: l.stop, which: k, x: padX(t, sg.u, sg.z), z: sg.z }));
-          if (distanceToPad(sign, x, z) <= reach) out.push(sign);
+      for (const win of heldWindows(seed)) {
+        const t = win.table;
+        const pads = padsOfWindow(win);
+        // Keyed by the stop's number in the world (`windows.ts`): the home window's are the table's indices, as they were.
+        for (const l of pads.layouts) {
+          const pad = item(stopNumber(win, l.stop) * 8, () => ({ kind: "pad", stop: l.stop, which: 0, x: padX(t, 15, l.zc), z: l.zc, win }));
+          if (distanceToPad(pad, x, z) <= reach) out.push(pad);
+          for (let k = 0; k < l.signs.length; k++) {
+            const sg = l.signs[k];
+            if (sg === undefined) continue;
+            const sign = item(stopNumber(win, l.stop) * 8 + 1 + k, () => ({ kind: "sign", stop: l.stop, which: k, x: padX(t, sg.u, sg.z), z: sg.z, win }));
+            if (distanceToPad(sign, x, z) <= reach) out.push(sign);
+          }
         }
-      }
-      for (const st of pads.stations) {
-        for (let k = 0; k < st.signs.length; k++) {
-          const sg = st.signs[k];
-          if (sg === undefined) continue;
-          const sign = item(st.stop * 8 + 1 + k, () => ({ kind: "sign", stop: st.stop, which: k, x: padX(t, sg.u, sg.z), z: sg.z }));
-          if (distanceToPad(sign, x, z) <= reach) out.push(sign);
+        for (const st of pads.stations) {
+          for (let k = 0; k < st.signs.length; k++) {
+            const sg = st.signs[k];
+            if (sg === undefined) continue;
+            const sign = item(stopNumber(win, st.stop) * 8 + 1 + k, () => ({ kind: "sign", stop: st.stop, which: k, x: padX(t, sg.u, sg.z), z: sg.z, win }));
+            if (distanceToPad(sign, x, z) <= reach) out.push(sign);
+          }
         }
       }
       return out;
     },
     distance: distanceToPad,
     *build(it, lod) {
-      if (it.kind === "pad") return yield* padSlices(seed, it.stop, lod);
-      return yield* signSlices(seed, it.stop, it.which, lod);
+      if (it.kind === "pad") return yield* padSlices(seed, it.stop, lod, it.win);
+      return yield* signSlices(seed, it.stop, it.which, lod, it.win);
     },
     full: PAD_FULL,
     low: PAD_LOW,
@@ -98,17 +101,18 @@ export function createPadStream(host: RenderHost, draw: RailDraw, seed: number, 
     items: [],
     near: (x, z, reach) => {
       stationsOut.length = 0;
-      const t = heldTable(seed);
-      if (t === null) return stationsOut;
-      for (const st of padsOf(seed).stations) {
-        const station = item(st.stop * 8 + 7, () => ({ kind: "station", stop: st.stop, which: 0, x: padX(t, (t.near[st.stop] as number) + 20, st.zc), z: st.zc }));
-        if (distanceToPad(station, x, z) <= reach) stationsOut.push(station);
+      for (const win of heldWindows(seed)) {
+        const t = win.table;
+        for (const st of padsOfWindow(win).stations) {
+          const station = item(stopNumber(win, st.stop) * 8 + 7, () => ({ kind: "station", stop: st.stop, which: 0, x: padX(t, (t.near[st.stop] as number) + 20, st.zc), z: st.zc, win }));
+          if (distanceToPad(station, x, z) <= reach) stationsOut.push(station);
+        }
       }
       return stationsOut;
     },
     distance: distanceToPad,
     *build(it, lod) {
-      return yield* stationSlices(seed, it.stop, lod, low);
+      return yield* stationSlices(seed, it.stop, lod, low, it.win);
     },
     full: STATION_FULL,
     low: STATION_LOW,

@@ -16,10 +16,11 @@ import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { KNOCK_BOX, KNOCK_RADIUS } from "../../sim/town/knockables.js";
 import {
-  BENCH_U, BIN_U, RAIL_HALF_DEPTH, RAIL_PANEL, TABLE_HALF_ACROSS, TABLE_HALF_ALONG, padX, padsOf, tangentOf,
+  BENCH_U, BIN_U, RAIL_HALF_DEPTH, RAIL_PANEL, TABLE_HALF_ACROSS, TABLE_HALF_ALONG, padX, padsOfWindow, tangentOf,
   type PadLayout, type PadRun, type PadSign,
 } from "../../sim/roadside/pad.js";
-import { heldTable } from "../../sim/roadside/lookup.js";
+import { heldWindows } from "../../sim/roadside/lookup.js";
+import { homeWindow, type StopWindow } from "../../sim/roadside/windows.js";
 import { WAY_NONE, WAY_PATH, WAY_STAIR, WAY_STRIDE, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HY, W_HZ, W_UX, W_UZ } from "../../sim/roadside/stair.js";
 import { flightOf } from "../../sim/roadside/wayStops.js";
 import type { StopTable } from "../../sim/roadside/stops.js";
@@ -88,12 +89,12 @@ function beam(m: MeshBuilder, a: Vec3, b: Vec3, half: number, height: number, si
   m.poly([at(b, 1, 0), at(b, -1, 0), at(b, -1, height), at(b, 1, height)], [dx / len, 0, dz / len], side);
 }
 
-/** The world's stop `i` as the drawing has it: its table, its layout and the ground. */
-function stopOf(seed: number, i: number): { t: StopTable; l: PadLayout } | null {
-  const t = heldTable(seed);
-  if (t === null) return null;
-  const l = padsOf(seed).layouts.find((q) => q.stop === i);
-  return l === undefined ? null : { t, l };
+/** The stop `i` of a window (the home one where none is named) as the drawing has it: its table, its layout and the ground. */
+function stopOf(seed: number, i: number, win: StopWindow | null): { t: StopTable; l: PadLayout } | null {
+  const w = win ?? homeWindow(seed);
+  if (w === null) return null;
+  const l = padsOfWindow(w).layouts.find((q) => q.stop === i);
+  return l === undefined ? null : { t: w.table, l };
 }
 
 /** The apron's trapezoid for a stop, in the world (convex, counter-clockwise seen from above with +x east and +z north is the winding the paving takes): the road's end, then the lot's. */
@@ -116,18 +117,20 @@ export function apronQuadAt(t: StopTable, stop: number, m: number): P2[] {
  * The apron quads of the pull-offs of a world whose z reaches into [z0, z1]: what the highway's cells leave out of their paving there. Empty where this thread holds no table (nothing is made).
  */
 export function mouthsIn(seed: number, z0: number, z1: number): P2[][] {
-  const t = heldTable(seed);
-  if (t === null) return [];
   const out: P2[][] = [];
-  const pads = padsOf(seed);
-  for (const l of pads.layouts) {
-    if (l.mouth + APRON_ROAD_HALF < z0 || l.mouth - APRON_ROAD_HALF > z1) continue;
-    out.push(apronQuad(t, l));
-  }
-  for (const st of pads.stations) {
-    for (const m of st.mouths) {
-      if (m + APRON_ROAD_HALF < z0 || m - APRON_ROAD_HALF > z1) continue;
-      out.push(apronQuadAt(t, st.stop, m));
+  for (const w of heldWindows(seed)) {
+    if (z1 < w.zLo || z0 >= w.zHi) continue;
+    const t = w.table;
+    const pads = padsOfWindow(w);
+    for (const l of pads.layouts) {
+      if (l.mouth + APRON_ROAD_HALF < z0 || l.mouth - APRON_ROAD_HALF > z1) continue;
+      out.push(apronQuad(t, l));
+    }
+    for (const st of pads.stations) {
+      for (const m of st.mouths) {
+        if (m + APRON_ROAD_HALF < z0 || m - APRON_ROAD_HALF > z1) continue;
+        out.push(apronQuadAt(t, st.stop, m));
+      }
     }
   }
   return out;
@@ -266,10 +269,11 @@ function sign(m: MeshBuilder, t: StopTable, s: PadSign, kind: number, lod: PadLo
 }
 
 /** One sign ahead as an item: the stop and which of its signs, in slices. */
-export function* signSlices(seed: number, stop: number, which: number, lod: PadLod): Slices<{ solid: MeshArrays | null }> {
-  const t = heldTable(seed);
-  if (t === null) return { solid: null };
-  const pads = padsOf(seed);
+export function* signSlices(seed: number, stop: number, which: number, lod: PadLod, win: StopWindow | null = null): Slices<{ solid: MeshArrays | null }> {
+  const w = win ?? homeWindow(seed);
+  if (w === null) return { solid: null };
+  const t = w.table;
+  const pads = padsOfWindow(w);
   const signs = pads.layouts.find((q) => q.stop === stop)?.signs ?? pads.stations.find((q) => q.stop === stop)?.signs;
   const sg = signs?.[which];
   if (sg === undefined) return { solid: null };
@@ -619,8 +623,8 @@ function pathStrip(surf: Surface, t: StopTable, i: number): void {
 /**
  * One lot's gravel and standing things at a level of detail, in slices (the scheduler's discipline: a slice of the work, then a yield). Null layers where it has nothing; nothing of a gas station or a beach access.
  */
-export function* padSlices(seed: number, stop: number, lod: PadLod): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
-  const s = stopOf(seed, stop);
+export function* padSlices(seed: number, stop: number, lod: PadLod, win: StopWindow | null = null): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
+  const s = stopOf(seed, stop, win);
   if (s === null) return { flat: null, solid: null };
   const { t, l } = s;
   const ground = (x: number, z: number): number => elevationSampleAt(seed, x, z).h;
@@ -649,8 +653,8 @@ export function* padSlices(seed: number, stop: number, lod: PadLod): Slices<{ fl
 }
 
 /** One stop's arrays, built at once. */
-export function padArrays(seed: number, stop: number, lod: PadLod): { flat: MeshArrays | null; solid: MeshArrays | null } {
-  const it = padSlices(seed, stop, lod);
+export function padArrays(seed: number, stop: number, lod: PadLod, win: StopWindow | null = null): { flat: MeshArrays | null; solid: MeshArrays | null } {
+  const it = padSlices(seed, stop, lod, win);
   for (;;) {
     const r = it.next();
     if (r.done === true) return r.value;
@@ -658,8 +662,8 @@ export function padArrays(seed: number, stop: number, lod: PadLod): { flat: Mesh
 }
 
 /** One sign's arrays, built at once. */
-export function signArrays(seed: number, stop: number, which: number, lod: PadLod): { solid: MeshArrays | null } {
-  const it = signSlices(seed, stop, which, lod);
+export function signArrays(seed: number, stop: number, which: number, lod: PadLod, win: StopWindow | null = null): { solid: MeshArrays | null } {
+  const it = signSlices(seed, stop, which, lod, win);
   for (;;) {
     const r = it.next();
     if (r.done === true) return r.value;
