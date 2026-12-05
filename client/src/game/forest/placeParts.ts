@@ -1,5 +1,5 @@
 /**
- * The forest's places drawn in the running game (the cabins of `sim/forest/cabin.ts`, built by `cabinGeometry.ts`), streamed by the camera's place as the highway's pull-offs are (`game/town/padParts.ts`, `streamedPart.ts`): the
+ * The forest's places drawn in the running game (the cabins of `sim/forest/cabin.ts`, built by `cabinGeometry.ts`, and the camps of `sim/forest/camp.ts`, built by `campGeometry.ts`), streamed by the camera's place as the highway's pull-offs are (`game/town/padParts.ts`, `streamedPart.ts`): the
  * items are the cabins of the cells round the camera, each built as a job of the engine's scheduler when the camera comes within `build` of it and let go past `release`, the near level within `near` of it and the far one beyond.
  *
  * The items are found from the cell grid (`forestItemsNear`), once a frame it is asked: the cells the reach covers, in a fixed order, each cell's cabin made once and kept in a memo of at most `MEMO_MOST` cells (the oldest
@@ -7,9 +7,12 @@
  */
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { cabinPlan, type CabinPlan } from "../../sim/forest/cabin.js";
+import { campPlan, type CampPlan } from "../../sim/forest/camp.js";
+import { KIND_CABIN, KIND_CAMP } from "../../sim/forest/kinds.js";
 import { LINK_EAST, LINK_NORTH, linkIn } from "../../sim/forest/path.js";
 import { FOREST_CELL, FOREST_ORIGIN_X } from "../../sim/forest/tunables.js";
 import { cabinSlices } from "./cabinGeometry.js";
+import { campSlices } from "./campGeometry.js";
 import { pathChunks, pathSlices } from "./pathGeometry.js";
 import { routeLink, type PathPiece } from "./pathRoute.js";
 import type { RailDraw } from "../town/railParts.js";
@@ -22,10 +25,20 @@ import { createStreamedPart, type PartReach, type PartStats, type StreamedPart }
 export const FOREST_FULL: PartReach = { build: 700, release: 820, near: 160 };
 export const FOREST_LOW: PartReach = { build: 450, release: 570, near: 110 };
 
-/** An item of the stream: the cabin of one cell. */
-export type ForestItem = { readonly key: number; readonly seed: number; readonly i: number; readonly j: number; readonly x: number; readonly z: number; readonly plan: CabinPlan };
+/** An item of the stream: the place of one cell, a cabin or a camp (a cell holds one, so its key is the cell's and a cabin's and a camp's never meet); the plan of the other kind is null. */
+export type ForestItem = {
+  readonly key: number;
+  readonly seed: number;
+  readonly i: number;
+  readonly j: number;
+  readonly x: number;
+  readonly z: number;
+  readonly kind: typeof KIND_CABIN | typeof KIND_CAMP;
+  readonly cabin: CabinPlan | null;
+  readonly camp: CampPlan | null;
+};
 
-/** The distance from (x, z) to the cabin's centre, metres. */
+/** The distance from (x, z) to the place's centre, metres. */
 export function distanceToForestItem(item: ForestItem, x: number, z: number): number {
   const dx = x - item.x;
   const dz = z - item.z;
@@ -43,13 +56,15 @@ let head = 0;
 
 const keyOf = (i: number, j: number): number => i * 8192 + (j + 4096);
 
-/** The cell's item, made on the first ask and kept. */
+/** The cell's item, made on the first ask and kept (a cell with no cabin or camp is kept as none). */
 function memoFor(seed: number, i: number, j: number): ForestItem | null {
   const key = keyOf(i, j);
   const kept = MEMO.get(key);
   if (kept !== undefined && kept.seed === seed && kept.i === i && kept.j === j) return kept.item;
-  const plan = cabinPlan(seed, i, j);
-  const item: ForestItem | null = plan === null ? null : { key, seed, i, j, x: plan.x, z: plan.z, plan };
+  // A cabin, else a camp, else (a lookout, nothing) none, which the memo keeps as it keeps the rest.
+  const cabin = cabinPlan(seed, i, j);
+  const camp = cabin === null ? campPlan(seed, i, j) : null;
+  const item: ForestItem | null = cabin !== null ? { key, seed, i, j, x: cabin.x, z: cabin.z, kind: KIND_CABIN, cabin, camp: null } : camp !== null ? { key, seed, i, j, x: camp.x, z: camp.z, kind: KIND_CAMP, cabin: null, camp } : null;
   if (kept === undefined) {
     if (RING.length < MEMO_MOST) RING.push(key);
     else {
@@ -62,7 +77,7 @@ function memoFor(seed: number, i: number, j: number): ForestItem | null {
   return item;
 }
 
-/** The cabins of every cell whose glade may lie within `reach` of (x, z) and that are within it, in a fixed order (columns, then rows, upward), written into `out`. */
+/** The places (cabins and camps) of every cell whose glade may lie within `reach` of (x, z) and that are within it, in a fixed order (columns, then rows, upward), written into `out`. */
 export function forestItemsNear(seed: number, x: number, z: number, reach: number, out: ForestItem[]): void {
   out.length = 0;
   const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / FOREST_CELL));
@@ -189,7 +204,7 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
     },
     distance: distanceToForestItem,
     *build(it, lod) {
-      return yield* cabinSlices(it.plan, lod);
+      return it.kind === KIND_CABIN ? yield* cabinSlices(it.cabin as CabinPlan, lod) : yield* campSlices(it.camp as CampPlan, lod);
     },
     full: FOREST_FULL,
     low: FOREST_LOW,

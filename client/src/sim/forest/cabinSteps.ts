@@ -12,6 +12,8 @@ import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { HULL_RADIUS } from "../town/hull.js";
 import type { Bar, Stand, Steps } from "../town/steps/field.js";
 import { cabinPlan, PORCH_DEPTH, type CabinPlan } from "./cabin.js";
+import { campPlan } from "./camp.js";
+import { campSteps } from "./campSteps.js";
 import { gladeNear } from "./cells.js";
 import { FOREST_CELL, FOREST_ORIGIN_X } from "./tunables.js";
 
@@ -117,8 +119,12 @@ export function cabinSteps(p: CabinPlan): Steps {
 function entryFor(seed: number, i: number, j: number, key: number): Entry {
   const plan = cabinPlan(seed, i, j);
   let made: Entry;
-  if (plan === null) made = { seed, i, j, steps: null, cx: 0, cz: 0, r2: 0 };
-  else {
+  if (plan === null) {
+    // Not a cabin: a camp (everything of it within 7.5 m of the centre, the ask's margin as the cabin's), or nothing.
+    const camp = campPlan(seed, i, j);
+    if (camp === null) made = { seed, i, j, steps: null, cx: 0, cz: 0, r2: 0 };
+    else made = { seed, i, j, steps: campSteps(camp), cx: camp.x, cz: camp.z, r2: (8 + MARGIN + 1) * (8 + MARGIN + 1) };
+  } else {
     const hw = plan.width / 2;
     const hd = plan.depth / 2;
     const run = (plan.porch ? PORCH_DEPTH : 0) + hd + DECK_OUT + 12 * TREAD + APRON_MOST + MARGIN + 1;

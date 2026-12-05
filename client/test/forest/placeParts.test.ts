@@ -5,6 +5,8 @@
 import "../../src/terrain.js";
 import { describe, expect, it, vi } from "vitest";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
+import { campPlan } from "../../src/sim/forest/camp.js";
+import { KIND_CABIN, KIND_CAMP } from "../../src/sim/forest/kinds.js";
 import { placesMade } from "../../src/sim/forest/record.js";
 import { distanceToForestItem, FOREST_FULL, FOREST_LOW, forestItemsNear, forestMemoSize, MEMO_MOST, type ForestItem } from "../../src/game/forest/placeParts.js";
 
@@ -21,6 +23,17 @@ vi.mock("../../src/game/forest/pathRoute.js", async (orig) => {
 });
 
 const SEED = 20261121;
+
+/** The first camp found in cells i 0..39, j -40..39. */
+function aCamp(): { i: number; j: number; x: number; z: number } {
+  for (let i = 0; i < 40; i++) {
+    for (let j = -40; j < 40; j++) {
+      const p = campPlan(SEED, i, j);
+      if (p !== null) return { i, j, x: p.x, z: p.z };
+    }
+  }
+  throw new Error("no camp");
+}
 
 /** The first cabin found in cells i 0..39, j -40..39. */
 function aCabin(): { i: number; j: number; x: number; z: number } {
@@ -49,6 +62,33 @@ describe("the forest's items", () => {
     const far: ForestItem[] = [];
     forestItemsNear(SEED, c.x + 300, c.z, 100, far);
     expect(far.find((o) => o.i === c.i && o.j === c.j)).toBeUndefined();
+  });
+
+  it("names a known camp with kind camp and its plan, a cabin with kind cabin, and keys that differ", () => {
+    const k = aCamp();
+    const c = aCabin();
+    const out: ForestItem[] = [];
+    forestItemsNear(SEED, k.x + 20, k.z, 100, out);
+    const camp = out.find((o) => o.i === k.i && o.j === k.j) as ForestItem;
+    expect(camp).toBeDefined();
+    expect(camp.kind).toBe(KIND_CAMP);
+    expect(camp.camp).toEqual(campPlan(SEED, k.i, k.j));
+    expect(camp.cabin).toBeNull();
+    expect(camp.key).toBe(k.i * 8192 + (k.j + 4096));
+    const cabinOut: ForestItem[] = [];
+    forestItemsNear(SEED, c.x + 20, c.z, 100, cabinOut);
+    const cabin = cabinOut.find((o) => o.i === c.i && o.j === c.j) as ForestItem;
+    expect(cabin.kind).toBe(KIND_CABIN);
+    expect(cabin.cabin).toEqual(cabinPlan(SEED, c.i, c.j));
+    expect(cabin.camp).toBeNull();
+    expect(cabin.key).not.toBe(camp.key);
+    // Over a wide sweep every key is unique, whatever the kind, and a cell with a lookout or nothing is not an item.
+    const wide: ForestItem[] = [];
+    forestItemsNear(SEED, 9000, 400, 3000, wide);
+    expect(new Set(wide.map((o) => o.key)).size).toBe(wide.length);
+    expect(wide.some((o) => o.kind === KIND_CABIN)).toBe(true);
+    expect(wide.some((o) => o.kind === KIND_CAMP)).toBe(true);
+    for (const o of wide) expect(o.kind === KIND_CABIN ? o.cabin !== null && o.camp === null : o.camp !== null && o.cabin === null).toBe(true);
   });
 
   it("does not ask the record pool again for a place asked 1,000 times", () => {

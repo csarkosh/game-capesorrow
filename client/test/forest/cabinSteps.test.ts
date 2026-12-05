@@ -94,7 +94,7 @@ function walkTo(world: WalkWorld, p: Walker, x: number, z: number, ticks: number
 }
 
 describe("the cabin's steps", () => {
-  it("is null away from a glade, in a camp's glade and in an empty glade, and a cabin's own at the cabin", () => {
+  it("is null away from a glade and in an empty glade, and a cabin's own at the cabin (a camp's glade is the camp's, `campSteps.test.ts`)", () => {
     expect(FOUND.cabins.length).toBeGreaterThan(30);
     expect(FOUND.camps.length).toBeGreaterThan(3);
     expect(FOUND.empty.length).toBeGreaterThan(3);
@@ -104,7 +104,7 @@ describe("the cabin's steps", () => {
       expect(forestStepsNear(SEED, c.plan.x, c.plan.z)).not.toBeNull();
       expect(forestStepsNear(SEED, c.plan.x + 15, c.plan.z)).toBeNull();
     }
-    for (const c of [...FOUND.camps.slice(0, 8), ...FOUND.empty.slice(0, 8)]) {
+    for (const c of FOUND.empty.slice(0, 8)) {
       const p = centre(c.i, c.j);
       expect(forestStepsNear(SEED, p.x, p.z)).toBeNull();
       expect(forestStepsNear(SEED, p.x + 3, p.z + 2)).toBeNull();

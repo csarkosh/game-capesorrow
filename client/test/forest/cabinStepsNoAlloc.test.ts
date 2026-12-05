@@ -11,6 +11,7 @@ import vm from "node:vm";
 import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
+import { campPlan } from "../../src/sim/forest/camp.js";
 import { forestStepsNear } from "../../src/sim/forest/cabinSteps.js";
 import { GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
 import { forestPlace } from "../../src/sim/forest/record.js";
@@ -186,5 +187,52 @@ describe("the cabin steps' heap", () => {
     const a = await cost(arr, 300_000);
     expect(o.grew >= 0.5e6 || o.minors > 0, `an object: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors`).toBe(true);
     expect(a.grew >= 0.5e6 || a.minors > 0, `an array: grew ${(a.grew / 1e6).toFixed(3)} MB, ${a.minors} minors`).toBe(true);
+  }, 120_000);
+});
+
+/** Integer places inside the glades of camps (made on the first ask here): at the centre and out to 9 m, where the camp's steps answer, and 12 m, beyond its reach. */
+function campPlaces(): { xs: Int32Array; zs: Int32Array; near: number } {
+  const xs: number[] = [];
+  const zs: number[] = [];
+  for (let i = 1; i < 8; i++) {
+    for (let j = -6; j < 6; j++) {
+      const plan = campPlan(SEED, i, j);
+      if (plan === null) continue;
+      for (const [dx, dz] of [[0, 0], [2, 1], [-3, 2], [4, -4], [6, 0], [0, 7], [-5, -5], [12, 12]] as const) {
+        xs.push(Math.round(plan.x + dx));
+        zs.push(Math.round(plan.z + dz));
+      }
+    }
+  }
+  return { xs: Int32Array.from(xs), zs: Int32Array.from(zs), near: xs.length };
+}
+
+describe("the camp steps' heap (the same ask, in a warmed camp's glade)", () => {
+  it("answers with a camp's steps at the camp and null past its reach", () => {
+    const { xs, zs } = campPlaces();
+    expect(xs.length).toBeGreaterThan(40);
+    let hit = 0;
+    for (let i = 0; i < xs.length; i++) if (forestStepsNear(SEED, xs[i] as number, zs[i] as number) !== null) hit++;
+    expect(hit).toBeGreaterThan(xs.length / 2);
+    expect(hit).toBeLessThan(xs.length);
+  });
+
+  it("grows the heap by under 0.5 MB and makes no minor collection in 300,000 asks", async () => {
+    const { xs, zs } = campPlaces();
+    const m = xs.length;
+    for (let i = 0; i < m; i++) forestStepsNear(SEED, xs[i] as number, zs[i] as number);
+    const ask = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) {
+        const j = i % m;
+        if (forestStepsNear(SEED, xs[j] as number, zs[j] as number) !== null) sink += 1;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 6; r++) await cost(ask, 100_000);
+    const asked = await cost(ask, 300_000);
+    console.log(`camp steps heap: asks grew ${(asked.grew / 1e6).toFixed(3)} MB, ${asked.minors} minors`);
+    expect(asked.minors, `the asks: grew ${(asked.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(asked.grew, "the asks").toBeLessThan(0.5e6);
   }, 120_000);
 });
