@@ -572,7 +572,7 @@
   "Hi there! Checking in?": "안녕하세요! 체크인하시나요?",
   "Yeah, should be a reservation.": "네, 예약이 되어 있을 겁니다.",
   "Got it. Room {n}, up the stairs. Here's your key.": "알겠습니다. {n}호는 계단 위입니다. 열쇠 여기 있습니다.",
-  "Got it. Room {n}, down the corridor. Here's your key.": "알겠습니다. {n}호는 복도 쪽입니다. 열쇠 여기 있습니다.",
+  "Got it. Room {n}, down the corridor. Here's your key.": "알겠습니다. {n}호는 복도를 따라가시면 됩니다. 열쇠 여기 있습니다.",
   "Enjoy your stay!": "편안히 머무세요!",
   "Alright. First thing, get checked in and drop my bag.": "좋아. 일단 체크인하고 가방부터 내려놓자.",
   "Eh, the check-in can wait till later.": "체크인은 나중에 해도 되겠지."

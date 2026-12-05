@@ -571,11 +571,11 @@
   "Locked: the key is at the front desk.": "Заперто: ключ на стойке регистрации.",
   "Hi there! Checking in?": "Здравствуйте! Заселяетесь?",
   "Yeah, should be a reservation.": "Да, должна быть бронь.",
-  "Got it. Room {n}, up the stairs. Here's your key.": "Понял. Номер {n}, вверх по лестнице. Вот ваш ключ.",
-  "Got it. Room {n}, down the corridor. Here's your key.": "Понял. Номер {n}, по коридору. Вот ваш ключ.",
+  "Got it. Room {n}, up the stairs. Here's your key.": "Хорошо. Номер {n}, вверх по лестнице. Вот ваш ключ.",
+  "Got it. Room {n}, down the corridor. Here's your key.": "Хорошо. Номер {n}, по коридору. Вот ваш ключ.",
   "Enjoy your stay!": "Приятного отдыха!",
   "Alright. First thing, get checked in and drop my bag.": "Ладно. Сначала заселиться и оставить сумку.",
-  "Eh, the check-in can wait till later.": "Да ладно, заселение подождёт."
+  "Eh, the check-in can wait till later.": "Эх, заселение подождёт."
  },
  "signPatterns": [
   [
