@@ -1317,6 +1317,29 @@ given it, so the lock only keeps a player out and never in: one put there by an 
 the wire ("On the wire"), and the host's word corrects the local player's key as it does the room, so a joined player's prediction holds a keyless walker at the
 shut door exactly where the host does. It is kept in the save (`SavedGame.key`); a save written before it has none and is read as without it.
 
+### Checking in
+
+The screen's side of the front desk is `client/src/game/checkIn/`. The line at a door (`doorLine`, `client/src/game/doors.ts`) asks in a room in the order
+the host's press does: at the desk (`deskAt`) it offers "Check in" to a player without the key and nothing to one with it, since the desk still has the press
+there; then a seat's, the bed's or the shower's line; then, at the player's room's shut door without the key (`lockLineAt`), "Locked: the key is at the front
+desk."; then the room's door.
+
+The exchange is a talk of timed lines (`deskTalk.ts`): `checkInTalk(number, upstairs)` is the clerk's hello (0 to 1.6 s), the detective's "should be a
+reservation" (1.6 to 3.2 s) and the clerk's room by the lock's number, up the stairs in a hotel or down the corridor in a motel, filled in the player's
+language (3.2 to 5.4 s), with the keys heard at 4.6 s; `againTalk()` is the clerk's "Enjoy your stay!" alone (1.8 s), with no keys. The desk is unvoiced, as
+every talk in town is. `createCheckInSide` (`checkInSide.ts`), chained around the needs' half in play and in the drive-in, plays one on the interact button's
+press (down this frame and not the last) from a player standing at the desk: the first talk to a player who had no key before the frame's ticks (the host's own
+press has already given it by the time the frame is read), the short one to one who had it, and nothing while one plays. The clerk's line is the one entry of
+`SIDE_SAID` (`game/town/speech.ts`), a line put at a point of the world and aged as the people's are, which the renderer's part places on the view with the
+people's (`captionsOf`'s `also`), so it stands over the clerk: `clerkPoint` is the head of the design's `till` person nearest the reception desk (1.95 m over
+their floor), else over the reception desk's middle, else over the middle of the desk's zone (1.6 m up). The detective's line is his caption at the foot of the
+view (`setHeard`). A player who leaves the room or goes more than `DESK_LEAVE_M` (1.5 m) from the desk's zone cuts the talk: its captions go at once, and the
+keys are not heard after. The key on the wire is the host's press alone; the talk is only what the screen plays after it.
+
+The keys' sound (`keySound.ts`, joined to the game's bus in `sound.ts` as the body's sounds are) is three short metallic clinks, each three sine partials at
+inharmonic ratios over about 3 kHz with a little band-passed noise, struck and decaying in 0.2 s, at most `KEYS_PEAK` (0.12), the whole under `KEYS_SECONDS`
+(0.5 s); one shot whose nodes are let go as it ends.
+
 ### A room as a design
 
 Every `InsideRoom` has a `design` (`client/src/sim/inside/design.ts`): one pure description of the room, made in the simulation from the world's seed and the place's own measures, from which both the

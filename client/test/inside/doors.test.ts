@@ -5,7 +5,7 @@ import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { addPlayer } from "@csarkosh/engine/sim/tick";
 import { createCapeSide, promptFor } from "../../src/game/car/side.js";
 import { darkFor, doorLine, faceYaw, goinTarget, INSIDE_COMMANDS } from "../../src/game/doors.js";
-import { GO_IN, GO_OUT, HOST_PUTS_IN } from "../../src/game/words.js";
+import { CHECK_IN, GO_IN, GO_OUT, HOST_PUTS_IN, ROOM_LOCKED } from "../../src/game/words.js";
 import { WALK_SIDE } from "../../src/game.js";
 import { createWalkHud, DARK_MS, CLEAR_MS } from "../../src/hud.js";
 import { WALK_RULES, type Walker } from "../../src/sim.js";
@@ -13,7 +13,10 @@ import { doorPlace } from "../../src/sim/car/seats.js";
 import { newCar } from "../../src/sim/car/start.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { newNeeds } from "../../src/sim/needs/needs.js";
-import { arriveIn, arriveOut, GOING_IN, GOING_OUT, INSIDE, newInside, OUTSIDE, roomOf, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { arriveIn, arriveOut, fromRoom, GOING_IN, GOING_OUT, INSIDE, insideRooms, newInside, OUTSIDE, roomOf, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { deskAt, lockLineAt } from "../../src/sim/inside/checkIn.js";
+import { spotsOf } from "../../src/sim/needs/spots.js";
+import { GAME_SEEDS } from "./seeds.js";
 import { worldFor } from "../townWorld/world.js";
 
 const SEED = 20261121;
@@ -63,6 +66,55 @@ describe("the line at a door", () => {
     expect(promptFor(atStreet(1), [], SEED, 0)).toBe(GO_IN);
     expect(promptFor(walker(arriveIn(room(1)), { place: 1, phase: INSIDE, ticks: 0, spot: 0 }), [car], SEED, 0)).toBe(GO_OUT);
   }, timeLimit(60_000));
+});
+
+/** Where a hull's centre stands at a place of a room's design, its feet at `y` over the room's floor. */
+const placeIn = (r: InsideRoom, s: number, d: number, y: number): { x: number; y: number; z: number } => {
+  const p = fromRoom(r, r.s0 + s, d);
+  return { x: p.x, y: r.floorY + y + PLAYER_HALF.y, z: p.z };
+};
+const inLodging = (r: InsideRoom): Inside => ({ place: r.id, phase: INSIDE, ticks: 0, spot: 0 });
+const keyed = (w: Walker): Walker => ({ ...w, key: true });
+
+describe("the lodging's lines", () => {
+  it("offers Check in at the desk to a player without the key, and no desk line with it", () => {
+    const r = room(3);
+    const z = r.design.desk!;
+    const at = walker(placeIn(r, (z.s0 + z.s1) / 2, (z.d0 + z.d1) / 2, z.y), inLodging(r));
+    expect(deskAt(r, at.pos)).toBe(true);
+    expect(doorLine(at, SEED)).toBe(CHECK_IN);
+    expect(doorLine(keyed(at), SEED)).toBeNull();
+    // A step off the zone, no desk line.
+    const off = walker(placeIn(r, z.s1 + 1.5, (z.d0 + z.d1) / 2, z.y), inLodging(r));
+    expect(doorLine(off, SEED)).not.toBe(CHECK_IN);
+  }, timeLimit(60_000));
+
+  it("says the room is locked at the shut door without the key, and nothing there with it", () => {
+    const r = room(3);
+    const lock = r.design.lock!;
+    const at = walker(placeIn(r, lock.at.s, lock.at.d, lock.at.y), inLodging(r));
+    expect(lockLineAt(r, at.pos)).toBe(true);
+    expect(doorLine(at, SEED)).toBe(ROOM_LOCKED);
+    expect(doorLine(keyed(at), SEED)).toBeNull();
+  }, timeLimit(60_000));
+
+  it("puts the desk's line before a seat's on every lodging of the game's seeds, as the host's press does", () => {
+    for (const seed of GAME_SEEDS) {
+      const r = insideRooms(seed)[2] as InsideRoom;
+      for (const sp of spotsOf(r)) {
+        if (sp.kind !== "seat") continue;
+        const at = walker(placeIn(r, sp.s, sp.d, sp.y - r.floorY), inLodging(r));
+        if (!deskAt(r, at.pos)) continue;
+        expect(doorLine(at, seed), `seed ${seed}, seat ${sp.id}`).toBe(CHECK_IN);
+      }
+      // And at the desk's own zone, wherever a seat is near.
+      const z = r.design.desk!;
+      for (const [fs, fd] of [[0.1, 0.1], [0.5, 0.5], [0.9, 0.9], [0.1, 0.9], [0.9, 0.1]] as const) {
+        const at = walker(placeIn(r, z.s0 + (z.s1 - z.s0) * fs, z.d0 + (z.d1 - z.d0) * fd, z.y), inLodging(r));
+        if (deskAt(r, at.pos)) expect(doorLine(at, seed), `seed ${seed} at ${fs}, ${fd}`).toBe(CHECK_IN);
+      }
+    }
+  }, timeLimit(120_000));
 });
 
 describe("the screen's dark", () => {

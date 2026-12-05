@@ -96,7 +96,7 @@ import { createSplashParts, type SplashParts } from "./splashParts.js";
 import { newWalkerTimes, stepWalkerTimes, walkerDone, walkerHour, walkerStill } from "./walkerTime.js";
 import { setPlayerPush } from "./playerPush.js";
 import { indoorLife, noLife, setIndoorLife } from "./indoorLife.js";
-import { captionsOf, showCaptions, type Caption } from "./speech.js";
+import { captionsOf, showCaptions, SIDE_SAID, type Caption } from "./speech.js";
 import { cameraAxes, restAxes } from "@csarkosh/engine/game/lite/cameraPose";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { heldBy, tradeAt } from "./handHeld.js";
@@ -672,8 +672,8 @@ export const townPartsWith = (
       look(state, x, y, z, yaw, pitch, fov, aspect, hour, mist) {
         base.side.wildlife.look(state, x, y, z, yaw, pitch, fov, aspect, hour, mist);
         viewAspect = aspect;
-        // What the people are saying, placed on this frame's view for the HUD (`speech.ts`).
-        showCaptions(captionsOf(react.said, x, y, z, cameraAxes(yaw, pitch, 0, speechAxes), fov, aspect, captions));
+        // What the people are saying, and the lines a session's side put in the world (the front desk's clerk), placed on this frame's view for the HUD (`speech.ts`).
+        showCaptions(captionsOf(react.said, x, y, z, cameraAxes(yaw, pitch, 0, speechAxes), fov, aspect, captions, SIDE_SAID));
         const moved = Math.abs(hour - shownHour) > HOUR_STEP;
         if (moved) {
           shownHour = hour;

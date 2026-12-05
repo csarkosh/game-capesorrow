@@ -25,6 +25,7 @@ import { townStart } from "../../sim/town/start.js";
 import { createCapeSide } from "../car/side.js";
 import { createSaveSide } from "../save/saveSide.js";
 import { createNeedsSide } from "../needs/needsSide.js";
+import { createCheckInSide } from "../checkIn/checkInSide.js";
 import { VIEW_SCRIPT } from "../car/viewKeys.js";
 import { townPartsWith } from "../town/townParts.js";
 import { createDriveInSide, type DriveInHooks } from "./driveInSide.js";
@@ -56,9 +57,9 @@ export function driveInGame(hooks: DriveInHooks, bright: boolean = BRIGHT_FIRST_
     look,
     startOf,
     renderer: walkRenderer(townPartsWith({ look, from: startOf, near })),
-    // The needs' half is the detective's, as in play's: the scene wraps it (its captions held until the wheel is handed over).
+    // The needs' half and the front desk's are the detective's, as in play's: the scene wraps them (their captions held until the wheel is handed over).
     // Kept and put back as the detective's game is (`../save/saveSide.ts`): a new game that began with the cold open is saved from the drive in on.
-    side: (host) => createSaveSide(host, createDriveInSide(host, createNeedsSide(host, createCapeSide(host, walkSide(host))), hooks, VIEW_SCRIPT, HANDOVER_S)),
+    side: (host) => createSaveSide(host, createDriveInSide(host, createCheckInSide(host, createNeedsSide(host, createCapeSide(host, walkSide(host)))), hooks, VIEW_SCRIPT, HANDOVER_S)),
     host: (_level, _seed, clock, o) => createHostSession(walk, createDriveWorld(o.forest, true, HANDOVER_S), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
     join: (_level, _seed, transport, clock, o) => createClientSession(walk, createDriveWorld(o.forest, false, HANDOVER_S), transport, clock, { expectedLevelId: o.expectedLevelId }),
   };
