@@ -103,7 +103,7 @@ const DEAD_FACE: Rgb = [0.34, 0.33, 0.3];
 const CANOPY_UNDER = 4.4;
 /** How far under the canopy's underside its lamps hang (over the ground at its middle: its panels are 3 cm under the slab), and the height of a lamp post's lens over the ground, metres. */
 export const CANOPY_LAMP_DROP = CANOPY_UNDER - 0.2;
-export const LAMP_LENS_HEIGHT = 6.9;
+export const LAMP_LENS_HEIGHT = 6.88;
 const CANOPY_THICK = 0.55;
 const SIGN_BOX = { low: 6.4, high: 3.5, half: 1.5, thick: 0.15 } as const;
 const PANEL_HALF_ALONG = 0.9;
@@ -189,8 +189,8 @@ function islands(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, 
         const c: Plane = { x, y: y + 1.15, z: pump.z, nx: side * -tan[1], nz: side * tan[0] };
         const pts: [number, number][] = [[-0.26, -0.16], [0.26, -0.16], [0.26, 0.16], [-0.26, 0.16]];
         const code = hoursNightCode("always", t.hash[st.stop] as number, 40);
-        if (lit) m.withHours(code, () => m.withGlow(1.6, () => m.poly(pts.map(([u, v]) => corner(c, u, v, PUMP.halfAcross + 0.02)), [c.nx, 0, c.nz], [0.35, 0.8, 0.5])));
-        else m.poly(pts.map(([u, v]) => corner(c, u, v, PUMP.halfAcross + 0.02)), [c.nx, 0, c.nz], [0.06, 0.07, 0.08]);
+        if (lit) m.withHours(code, () => m.withGlow(1.6, () => m.poly(pts.map(([u, v]) => corner(c, u, v, PUMP.halfAcross + 0.04)), [c.nx, 0, c.nz], [0.35, 0.8, 0.5])));
+        else m.poly(pts.map(([u, v]) => corner(c, u, v, PUMP.halfAcross + 0.04)), [c.nx, 0, c.nz], [0.06, 0.07, 0.08]);
       }
     }
   }
@@ -219,7 +219,8 @@ function canopy(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, g
         const x = padX(t, isle.u, z);
         const tan = tangentOf(t, z);
         const y = ground(x, z);
-        m.box(x, z, y, tan[0], tan[1], 0.2, 0.2, CANOPY_UNDER + 0.02, STEEL, STEEL);
+        // (The column runs down into the island, its foot 35 cm under the ground: its bottom is nowhere near the island's.)
+        m.box(x, z, y - 0.35, tan[0], tan[1], 0.2, 0.2, CANOPY_UNDER + 0.37, STEEL, STEEL);
       }
     }
   });
@@ -312,17 +313,32 @@ function posts(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, gr
     const lens: Vec3[] = [[x - tan[0] * 0.38, y + LAMP_LENS_HEIGHT + 0.09, p.z - tan[1] * 0.38], [x + tan[0] * 0.38, y + 6.99, p.z + tan[1] * 0.38], [x + tan[0] * 0.38 + tan[1] * 0.1, y + 6.99, p.z + tan[1] * 0.38 - tan[0] * 0.1], [x - tan[0] * 0.38 + tan[1] * 0.1, y + 6.99, p.z - tan[1] * 0.38 - tan[0] * 0.1]];
     if (lit) m.withHours(hoursNightCode("always", hash, 60 + k), () => m.withGlow(LENS_GLOW, () => m.poly(lens, [0, -1, 0], LAMP_COLOUR.sodium)));
   });
-  if (lod === 1) return;
   for (const c of st.cans) {
     const x = padX(t, c.u, c.z);
-    withKnock(() => withMat("steel", () => m.cylinder(x, c.z, ground(x, c.z) - 0.05, 0.28, 0.95, 8, BIN_GREEN, BIN_GREEN)));
+    withKnock(() => withMat("steel", () => m.cylinder(x, c.z, ground(x, c.z) - 0.05, 0.28, 0.95, lod === 0 ? 8 : 4, BIN_GREEN, BIN_GREEN)));
   }
 }
 
-/** The store at the far level: a box of the wall's colour with its flat roof's rim. */
+/**
+ * The store at the far level: a box of the wall's colour, and on its front one band of window (dark glass by day, lit warm from dusk while the station is open round the clock: the near level's windows are openings onto its
+ * lit room, which at this distance is a band of light). The band runs the width of the front less a pier at each end.
+ */
 function storeFar(m: MeshBuilder, t: StopTable, st: PadStation, ground: (x: number, z: number) => number): void {
-  const wall: Rgb = st.state === STATE_LONG_DEAD ? [0.3, 0.29, 0.27] : [0.62, 0.6, 0.56];
+  const dead = st.state === STATE_LONG_DEAD;
+  const wall: Rgb = dead ? [0.3, 0.29, 0.27] : [0.62, 0.6, 0.56];
   withMat("painted", () => standBox(m, t, st.store, -0.3, 3.9, wall, ROOF_TOP, ground));
+  if (dead) return;
+  const lit = st.state === STATE_OPEN_ROUND_THE_CLOCK;
+  // The front wall's middle is the box's centre less its half depth along the box's own across axis (`standBox`: (tz, -tx)), not along x.
+  const tan = tangentOf(t, st.store.z);
+  const cx = padX(t, st.store.u, st.store.z);
+  const x = cx - tan[1] * st.store.hu;
+  const z = st.store.z + tan[0] * st.store.hu;
+  const c: Plane = { x, y: ground(cx, st.store.z) + 1.7, z, nx: -tan[1], nz: tan[0] };
+  const half = st.store.hz - 0.8;
+  const pts: [number, number][] = [[-half, -0.75], [half, -0.75], [half, 0.75], [-half, 0.75]];
+  const glass = (): void => m.poly(pts.map(([u, v]) => corner(c, u, v, 0.03)), [c.nx, 0, c.nz], lit ? [0.95, 0.78, 0.5] : [0.05, 0.07, 0.1]);
+  withMat("painted", () => (lit ? m.withHours(hoursNightCode("always", t.hash[st.stop] as number, 70), () => m.withGlow(0.9, glass)) : glass()));
 }
 
 /**
@@ -333,6 +349,12 @@ export function* stationSlices(seed: number, stop: number, lod: StationLod, low:
   const t = heldTable(seed);
   const st = t === null ? undefined : padsOf(seed).stations.find((q) => q.stop === stop);
   if (t === null || st === undefined) return { flat: null, solid: null };
+  return yield* stationSlicesOf(seed, t, st, lod, low);
+}
+
+/** `stationSlices` for a station given as a record: the station of the table's stop, or the same with another state (a test's). */
+export function* stationSlicesOf(seed: number, t: StopTable, st: PadStation, lod: StationLod, low: boolean): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
+  const stop = st.stop;
   const ground = (x: number, z: number): number => elevationSampleAt(seed, x, z).h;
   const flat = new MeshBuilder();
   const surf = new Surface(flatGround(seed, ground), () => flat);
@@ -355,7 +377,17 @@ export function* stationSlices(seed: number, stop: number, lod: StationLod, low:
 
 /** One station's arrays, built at once. */
 export function stationArrays(seed: number, stop: number, lod: StationLod, low = false): { flat: MeshArrays | null; solid: MeshArrays | null } {
-  const it = stationSlices(seed, stop, lod, low);
+  return drain(stationSlices(seed, stop, lod, low));
+}
+
+/** One station of a record's arrays, built at once (a test's: the same station in another state). */
+export function stationArraysOf(seed: number, st: PadStation, lod: StationLod, low = false): { flat: MeshArrays | null; solid: MeshArrays | null } {
+  const t = heldTable(seed);
+  if (t === null) return { flat: null, solid: null };
+  return drain(stationSlicesOf(seed, t, st, lod, low));
+}
+
+function drain(it: Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }>): { flat: MeshArrays | null; solid: MeshArrays | null } {
   for (;;) {
     const r = it.next();
     if (r.done === true) return r.value;
