@@ -2347,9 +2347,9 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
 - **The way to the lodging.** The hand-over makes the lodging the map's destination (`mapAsk.to`, as the console's
   `map to lodging` does, so the route is drawn on the car's map from its first frame) and puts the watch on
   (`WATCH_SEEN.on`), whose unit the car's map is; the large map is not opened, as it would cover the road just given. The
-  first time the player is on foot after the hand-over the watch is put away again, as G would put it away, unless the
-  player has flipped it in the meantime (G, the map button or the console's `watch`, seen as the switch found off): from
-  then on it is the player's alone. Nothing of either is done before the hand-over or by any other end of the scene.
+  watch goes on at the hand-over and stays on until the player puts it away (G, the map button or the console's `watch`),
+  in the car and out of it: on foot the watch is the map, with the same route on it. Nothing of either is done before the
+  hand-over or by any other end of the scene.
 - **Waiting for the world** (`handOff.ts`, `game/town/townParts.ts`, `game/town/away.ts`). This session is not ready until the
   town, the highway's cells, the railroad's and the car all stand, and the people's and the parked vehicles' models while
   they load (below), and have for `STANDS_FRAMES` (3) frames. The engine's word that its session is ready is waited for

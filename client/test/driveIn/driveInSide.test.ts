@@ -27,14 +27,14 @@ import { modelsAhead } from "../../src/game/town/modelsAhead.js";
 import { DRIVE_LINES, HANDOVER_S, REPLAY_BUDGET_S } from "../../src/game/driveIn/lines.js";
 import { CARRY_S, steerFor } from "../../src/game/driveIn/selfDrive.js";
 import { REVEAL_MS, revealAt, type HudReveal } from "../../src/game/driveIn/reveal.js";
-import { WATCH_SEEN, resetWatch, toggleWatch } from "../../src/game/hand/watchSeen.js";
+import { WATCH_SEEN, resetWatch } from "../../src/game/hand/watchSeen.js";
 import { mapAsk } from "../../src/game/map/mapCommand.js";
 import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../../src/game/words.js";
 import { createPlaySound } from "../../src/game/playSound.js";
 import { returnCar } from "../../src/sim/car/rules.js";
 import { DRIVE_CLEAR_PAST_M, driveRun, type DriveRun } from "../../src/sim/car/driveRun.js";
 import { HORN_BIT, INTERACT_BIT } from "../../src/sim/car/tuning.js";
-import { FOOT, SEATED, type Car } from "../../src/sim/car/types.js";
+import { FOOT, type Car } from "../../src/sim/car/types.js";
 import type { WalkWorld, Walker } from "../../src/sim.js";
 
 const SEED = 20261121;
@@ -530,23 +530,6 @@ function until(s: Scene, done: () => boolean, most: number): number {
   return n;
 }
 
-/** Brings the car to rest on the handbrake (still, and sliding no more) and gets the player out of it, on foot. */
-function getOut(s: Scene): void {
-  s.sample.moveZ = 0;
-  s.sample.moveX = 0;
-  s.sample.buttons = MoveButton.Jump;
-  until(s, () => Math.abs(s.car.speed) < 0.2 && Math.abs(s.car.slip) < 0.2, 20);
-  // The handbrake held through it, and the press until a tick has read it: a frame may run none.
-  s.sample.buttons = MoveButton.Jump | INTERACT_BIT;
-  until(s, () => s.me().ride.phase !== SEATED, 1);
-  s.sample.buttons = MoveButton.Jump;
-  until(s, () => s.me().ride.phase === FOOT, 5);
-  s.sample.buttons = 0;
-  expect(s.me().ride.phase).toBe(FOOT);
-  // Seen on the frame after.
-  s.frame();
-}
-
 describe("the HUD's fade at the hand-over", () => {
   it("fades the HUD in over 1.2 s from the hand-over, the map first, and leaves it whole", async () => {
     const s = await begun(HANDOVER_S - 0.3);
@@ -642,28 +625,6 @@ describe("the way to the lodging and the car's map", () => {
     returnCar(home.world, 1);
     home.go(1);
     expect([mapAsk.to, WATCH_SEEN.on, mapAsk.open]).toEqual([null, false, false]);
-  }, timeLimit(60_000));
-
-  it("puts the watch away the first time the player gets out of the car after the hand-over", async () => {
-    const s = await begun(HANDOVER_S + 1);
-    expect(WATCH_SEEN.on).toBe(true);
-    getOut(s);
-    expect(WATCH_SEEN.on).toBe(false);
-    // Once: what the player does with it from then on is theirs.
-    toggleWatch();
-    s.go(1);
-    expect(WATCH_SEEN.on).toBe(true);
-  }, timeLimit(60_000));
-
-  it("leaves the watch alone on getting out where the player flipped it first", async () => {
-    const s = await begun(HANDOVER_S + 1);
-    toggleWatch();
-    s.frame();
-    toggleWatch();
-    s.frame();
-    expect(WATCH_SEEN.on).toBe(true);
-    getOut(s);
-    expect(WATCH_SEEN.on).toBe(true);
   }, timeLimit(60_000));
 });
 
