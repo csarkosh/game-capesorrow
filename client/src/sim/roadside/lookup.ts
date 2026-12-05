@@ -365,7 +365,7 @@ export function stopHeight(i: number): number {
 }
 
 /** The squared distance from (px, pz) to the segment (ax, az)-(bx, bz): numbers only. */
-function segmentDistanceSquared(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+export function segmentDistanceSquared(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const ex = bx - ax;
   const ez = bz - az;
   const l2 = ex * ex + ez * ez;

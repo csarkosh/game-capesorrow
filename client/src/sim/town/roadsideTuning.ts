@@ -189,7 +189,7 @@ export const WAY_RISE = 0.17;
 export const WAY_RUN = 0.3;
 export const WAY_FLIGHT = 10;
 export const WAY_LANDING = 1.2;
-export const WAY_CLEAR = 0.08;
+export const WAY_CLEAR = 0.05;
 
 /** What the table declares of itself for the level id: spread into the place's tunables (`place.ts`). */
 export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {

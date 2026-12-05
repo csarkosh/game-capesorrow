@@ -13,6 +13,7 @@
 import { held, keep, stopsFor } from "./lookup.js";
 import { INDEX_COUNT, buildStops, type StopTable } from "./stops.js";
 import { WAY_STRIDE } from "./stair.js";
+import { waysOf } from "./wayStops.js";
 import { walkWorld } from "./walk.js";
 
 /** What `prepareStops` makes and `installStops` takes: the table itself (typed arrays and numbers only: it is cloned across a worker's boundary as it is). */
@@ -67,7 +68,10 @@ function whole(seed: number, p: unknown): p is PreparedStops {
 /** Takes a table made for `seed` elsewhere into this thread. Answers whether it was taken: not where it is not whole, or where this thread holds the world's already. */
 export function installStops(seed: number, prepared: unknown): boolean {
   if (!whole(seed, prepared)) return false;
-  return keep(seed, prepared);
+  if (!keep(seed, prepared)) return false;
+  // The beach accesses' steps are made now, outside any sample, as the table is: a walker's first step near one makes nothing.
+  waysOf(seed);
+  return true;
 }
 
 /** Whether this thread holds the world's table, made here or installed. */

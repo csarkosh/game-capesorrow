@@ -13,6 +13,8 @@ async function thread(): Promise<{
   prepare: typeof import("../../src/sim/roadside/prepare.js");
   stops: typeof import("../../src/sim/roadside/stops.js");
   lookup: typeof import("../../src/sim/roadside/lookup.js");
+  ways: typeof import("../../src/sim/roadside/wayStops.js");
+  stair: typeof import("../../src/sim/roadside/stair.js");
   sim: typeof import("@csarkosh/engine/sim/terrain");
   walks: { n: number };
 }> {
@@ -28,6 +30,8 @@ async function thread(): Promise<{
     prepare: await import("../../src/sim/roadside/prepare.js"),
     stops: await import("../../src/sim/roadside/stops.js"),
     lookup: await import("../../src/sim/roadside/lookup.js"),
+    ways: await import("../../src/sim/roadside/wayStops.js"),
+    stair: await import("../../src/sim/roadside/stair.js"),
     sim: await import("@csarkosh/engine/sim/terrain"),
     walks,
   };
@@ -38,7 +42,7 @@ function groundOver(t: Awaited<ReturnType<typeof thread>>, seed: number): number
   const table = t.lookup.stopsFor(seed);
   const out: number[] = [];
   for (let i = 0; i < table.n; i++) {
-    if (table.kind[i] !== 0) continue;
+    if ((table.kind[i] as number) > 1) continue;
     const z = table.z[i] as number;
     for (const dz of [-35, -12, 0, 17, 33]) for (const u of [8, 12, 18, 26, 34]) {
       const x = (table.cx[Math.round(z / 10 + dz / 10) - table.cxFirst] as number) + u;
@@ -80,6 +84,33 @@ describe("the table in every thread", () => {
     expect(b.stops.stopsDigest(b.lookup.stopsFor(SEED))).toBe(digest);
     expect(groundOver(b, SEED), "the same ground").toEqual(groundA);
     expect(b.walks.n, "no walk in the thread that was given the table, and none in its samples").toBe(0);
+  }, 120_000);
+
+  it("holds a beach access's way in the thread that installed the clone as in the one that made it: the same steps near its head and foot and the same distance for the feature mask, and none before it is installed", async () => {
+    const a = await thread();
+    const made = a.sim.terrainVariant("olympic")?.prepare?.(SEED) as ReturnType<typeof a.prepare.prepareStops>;
+    const probe = (t: Awaited<ReturnType<typeof thread>>, table: typeof made): string[] => {
+      const out: string[] = [];
+      for (let i = 0; i < table.n; i++) {
+        if (table.kind[i] !== 1) continue;
+        const o = i * t.stair.WAY_STRIDE;
+        for (const [fx, fz] of [[t.stair.W_HX, t.stair.W_HZ], [t.stair.W_FX, t.stair.W_FZ], [t.stair.W_CX, t.stair.W_CZ]] as const) {
+          const x = table.wayAt[o + fx] as number;
+          const z = table.wayAt[o + fz] as number;
+          const st = t.ways.stopStepsNear(SEED, x, z);
+          out.push(`${i}: ${st === null ? "none" : `${st.stands.length} stands ${st.bars.length} bars ${st.stands.map((q) => q.top.length).join("/")}`}, ${t.lookup.wayDistanceAt(SEED, x + 2, z).toFixed(6)}`);
+        }
+      }
+      return out;
+    };
+    const inA = probe(a, made);
+    expect(inA.length).toBeGreaterThan(8);
+    expect(inA.every((l) => !l.includes("none ,") && !l.includes(": none")), "every probe finds the way's steps where the table is held").toBe(true);
+    const b = await thread();
+    expect(probe(b, made).every((l) => l.includes(": none, Infinity")), "none before the table is installed").toBe(true);
+    expect(b.sim.terrainVariant("olympic")?.install?.(SEED, structuredClone(made))).toBe(true);
+    expect(probe(b, made)).toEqual(inA);
+    expect(b.walks.n, "no walk in the thread that was given the table").toBe(0);
   }, 120_000);
 
   it("is made by a world worker the page told held the table already, when it is asked for the spawn's cells, and not before or by a sample", async () => {
