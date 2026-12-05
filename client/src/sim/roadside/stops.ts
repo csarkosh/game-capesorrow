@@ -110,7 +110,7 @@ export type Candidates = {
 export type StopStats = { readonly held: number; readonly capable: readonly [number, number, number] };
 
 /** A table of `n` empty records, with an empty index. */
-function allocate(seed: number, n: number, cx: Float64Array, cxFirst: number, firstSlot: number = SLOT_FIRST, slotCount: number = SLOT_LAST - SLOT_FIRST + 1): StopTable {
+export function allocate(seed: number, n: number, cx: Float64Array, cxFirst: number, firstSlot: number = SLOT_FIRST, slotCount: number = SLOT_LAST - SLOT_FIRST + 1): StopTable {
   return {
     seed,
     n,
@@ -172,7 +172,7 @@ export function stopHash(seed: number, slot: number, kind: number, side: number)
 }
 
 /** The candidates of a world from its drafts, at the cut and sides allowed. */
-function candidatesOf(d: Drafts, maxCut: number, sides: number): { cands: Candidates; held: number; capable: [number, number, number] } {
+export function candidatesOf(d: Drafts, maxCut: number, sides: number): { cands: Candidates; held: number; capable: [number, number, number] } {
   type C = { slot: number; variant: number; side: number; tier: number; at: number; mask: number };
   const list: C[] = [];
   let held = 0;
@@ -372,9 +372,16 @@ export function buildStops(d: Drafts, options: StopOptions = {}): { table: StopT
   const picks: number[] = [];
   for (let i = south.length - 1; i >= 0; i--) picks.push(south[i] as number);
   for (const i of north) picks.push(i);
+  return { table: tableFromPicks(d, cands, picks), stats: { held, capable }, candidates: cands };
+}
 
+/**
+ * The table of the stops `picks` (indices of `cands`, in order of z) over the slots the drafts were walked for: the records from the candidates and the drafts, each beach access's way down made. `hashes`, where given, are the
+ * records' hashes in place of the candidates' (a far window's stops are hashed by their place in the lattice, `farWalk.ts`). The home table is this with the pacing's picks.
+ */
+export function tableFromPicks(d: Drafts, cands: Candidates, picks: readonly number[], hashes?: ArrayLike<number>): StopTable {
   const n = picks.length;
-  let table = allocate(d.seed, n, d.cx.slice(), d.cxFirst, d.slotFirst, d.slotCount);
+  const table = allocate(d.seed, n, d.cx.slice(), d.cxFirst, d.slotFirst, d.slotCount);
   const index = table.index;
   const plans: (WayPlan | null)[] = [];
   for (let i = 0; i < n; i++) {
@@ -402,13 +409,12 @@ export function buildStops(d: Drafts, options: StopOptions = {}): { table: StopT
     table.cut[i] = d.cut[at] as number;
     table.tier[i] = cands.tier[p] as number;
     table.terraced[i] = d.terraced[at] as number;
-    table.hash[i] = cands.hash[p] as number;
+    table.hash[i] = hashes === undefined ? (cands.hash[p] as number) : (hashes[i] as number);
     table.way[i] = d.way[at] as number;
     index[(cands.slot[p] as number) - (d.slotFirst - 1)] = i;
     plans.push(null);
   }
-  table = withWays(table, plans);
-  return { table, stats: { held, capable }, candidates: cands };
+  return withWays(table, plans);
 }
 
 /**

@@ -17,7 +17,7 @@
  */
 import { roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { INDEX_COUNT, INDEX_FIRST, buildStops, emptyStops, type StopTable } from "./stops.js";
-import { ASK, HOME_KEY, StopWindow, addWindow, homeWindow, windowFor, windowsOf } from "./windows.js";
+import { ASK, HOME_KEY, StopWindow, addWindow, homeWindow, onDrop, windowFor, windowsOf } from "./windows.js";
 import { WAY_STRIDE, W_CX, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HZ } from "./stair.js";
 import { walkWorld } from "./walk.js";
 import { CROSS_HALF, REACH, SLOT, STATION, WAY_MASK_REACH } from "./tunables.js";
@@ -52,7 +52,7 @@ export const GRADE_STEP = 4;
 const GRADE_SPAN = GRADE_NODES * GRADE_STEP;
 
 /** Makes a table ready: the reaches and the slots they touch. The index covers the table's slots from `firstSlot - 1`, `slotCount + 2` of them. */
-function ready(table: StopTable): Ready {
+export function ready(table: StopTable): Ready {
   const n = table.n;
   const zLo = new Float64Array(n);
   const zHi = new Float64Array(n);
@@ -148,6 +148,27 @@ function select(seed: number, w: StopWindow): void {
   WAY_TOUCH = r.wayTouch;
   SEED[0] = seed;
 }
+
+// A window let go (`windows.ts`, `dropWindow`) is forgotten here when it is the one held in the registers: the next ask for its z finds the registry without it.
+onDrop((w) => {
+  if (w.table !== TABLE) return;
+  SEED[0] = NaN;
+  TABLE = emptyStops();
+  ZLO = new Float64Array(0);
+  ZHI = new Float64Array(0);
+  ULO = new Float64Array(0);
+  UHI = new Float64Array(0);
+  TOUCH = new Uint8Array(INDEX_COUNT);
+  INDEX = new Int32Array(INDEX_COUNT).fill(-1);
+  CX = new Float64Array(0);
+  CX0 = 0;
+  GRADE = new Float64Array(0);
+  WAY_BOX = new Float64Array(0);
+  WAY_LINE = new Float64Array(0);
+  WAY_TOUCH = new Uint8Array(INDEX_COUNT);
+  WFIRST = INDEX_FIRST;
+  WCOUNT = INDEX_COUNT;
+});
 
 /** The home window of `seed` with its table made ready. */
 function homeOf(seed: number, table: StopTable): StopWindow {
