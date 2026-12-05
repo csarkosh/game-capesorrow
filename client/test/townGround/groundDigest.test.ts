@@ -239,9 +239,10 @@ function digests(): Record<string, string> {
 // Taken at generator 38, made ground 18: the spur's bench and banks are laid on the ground of the worlds that have a spur (1 and 20261121; world 6 has none, and its keys stand), and the plan the town's ground reads has the spur's windows. VERGE_GEN stands at 3 (the strip's and the mask's arithmetic are as they were).
 // Taken again at generator 43 (made ground 20: the estuary plane's band closes where the road inland stands within a ramp's length of the water, `estuaryPlane.ts`, and the ramps never run under the quay): the hooks:, town: and walked: keys of worlds 1 and 20261121 and the world: keys of all three moved (world 6's hooks:, town: and walked: keys and the windows key stood). Old: hooks 659fe0630dc7c23f, ce17032e04bbe1db; town 626a9db85981fc5e, ea3926d69feafe02; walked 0cda7f83be5aa6f0, c122d8dea7b29cf7; world a476b23d8d6b3aae, 128a0fb37484f482, 6ba3a38bc0b31082 (1, 20261121, 6).
 const PINNED: Record<string, string> = {
-  "hooks:1": "523ea46d6e73d507/360000",
-  "hooks:20261121": "61252f5edb197930/360000",
-  "hooks:6": "f7a629da1026b0f1/360000",
+  // The hooks: keys of all three worlds moved at `FOREST_GEN` 1: a forest glade's clearing (`sim/forest/gladeMask.ts`) falls in each window's mask, beyond the town. The town:, walked: and world: keys stood.
+  "hooks:1": "a9e52e11cd8b1b85/360000",
+  "hooks:20261121": "f0df5e63ef53c2ed/360000",
+  "hooks:6": "8b4d59863508046b/360000",
   "town:1": "402860a2bb30acc2/1876578",
   "town:20261121": "c07b660f71a7a9fc/1877358",
   "town:6": "f6c22771e52118b2/1876628",
