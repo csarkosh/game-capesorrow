@@ -1429,6 +1429,10 @@ by the street's room builder; a room with a design of its own (the bar) is drawn
 - **Its own material.** `insideParts.ts` makes the room one mesh in the town's solid material without the wet look (a floor indoors is not wet); the engine's air stays on it, since on the tiers with
   no post chain it also carries the display curve and the grade. The room is built when the local player is `INSIDE` or `GOING_OUT`, or in `GOING_IN` once the hold is past 12 ticks (the screen is dark), at once for a
   player who is simply `INSIDE`, and let go the frame the phase is `OUTSIDE`: a room is never kept while the player is in the street.
+- **The player's hotel room's door leaf** (`roomLeaf.ts`). The lodging's design does not bake the leaf of the player's room: `insideParts.ts` makes it as a mesh of its own with the room, drawn by the furniture's own
+  `doorLeaf` on the lock's pose (`Design.lock.leaf`) through `designGeometry.ts`'s `decorMesh`, in the room's world frame and lit by the room's bake as its furniture is. It stands shut across the doorway while the local player's
+  record has no key (`townParts.ts` passes `key` to `InsideParts.frame`), and open against the closet wall once it has; the mesh is made again when that changes and dropped with the room. It is drawn per screen
+  because the room's own mesh is one for everyone; the walker's block in the doorway (`Design.lock.block`) is what keeps a keyless player out whatever is drawn.
 - **Rain and sound indoors** (`game/insideWeather.ts`, from `walkSide.beforeSync`). The engine knows nothing of indoors, and two of its rain draws ignore a roof. The lens (the droplets the post chain refracts the frame through) is a
   function of the weather's rain and the view's pitch alone, with no cover in it. The drips are drawn *under* hard cover (alpha is covered x (1 - canopy) x the canopy's water, a state a minute of rain fills and ten of dry drain),
   so a roof over the room would show them. So the room is not registered as cover, and from the start of the hold at the street door to the start of the way out the local view's weather is the real weather with no rain

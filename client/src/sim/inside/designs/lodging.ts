@@ -322,9 +322,8 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
   }
   b.slab({ kind: "floor", s0: cm(Rs), s1: cm(Rs + ROOM_W + WALL), d0: Bw, d1: D, y: cm(roomY + 0.012), thick: 0.0, mat: "carpet", tint: [0.5, 0.4, 0.3] });
   if (!multi) b.slab({ kind: "floor", s0: 0.15, s1: cm(Wm - 0.15), d0: Dc, d1: cm(Dc + CORRIDOR), y: 0.012, thick: 0.0, mat: "carpet", tint: [0.55, 0.45, 0.38] });
-  // The door's leaf stands open against the closet wall; the closet front and a number plate.
+  // The door's leaf stands open against the closet wall, but it is not baked into the room: it is drawn as a mesh of its own, shut or open by the local player's key (`game/town/roomLeaf.ts`). The closet front goes in the room.
   const openLeaf = { kind: "door_leaf", s: X(0.22), d: Y(0.5), y: roomY + 1.0, face: TOWARD_RIGHT, w: 1.0, h: 2.0 };
-  b.decorate(openLeaf);
   b.decorate({ kind: "closet_front", s: X(0), d: Y(hasBath ? 1.6 : 0.9), y: roomY + 1.05, face: TOWARD_RIGHT, w: hasBath ? 1.0 : 0.6, h: 2.1 });
   // The bed: its head on the right wall, its foot toward the left, between its two bedside tables.
   const yb = cm(min(entry + 0.55 + 0.5 + 0.97, Ly - 0.97 - 0.3));

@@ -9,7 +9,7 @@
  *
  * The materials are `interiorMaterials.ts`'s; what each kind of furniture is made of is `furniture/`'s.
  */
-import { FRONT_WALL, type Design, type Finish, type Rail, type Slab, type Stair, type Wall } from "../../sim/inside/design.js";
+import { FRONT_WALL, type Decor, type Design, type Finish, type Rail, type Slab, type Stair, type Wall } from "../../sim/inside/design.js";
 import type { Opening } from "../../sim/town/types.js";
 import { hoursCode, type Hours } from "./hours.js";
 import { materialOf } from "./interiorMaterials.js";
@@ -97,10 +97,24 @@ export function designMesh(r: DrawIn): RoomArrays {
   return Object.assign(arrays, { through: marked !== null && marked.vertices > 0 ? marked.take() : null, outside });
 }
 
+/** One piece of decor of the design drawn alone, in the room's world frame and lit by the room's bake as its furniture is: the arrays of a mesh of its own. */
+export function decorMesh(r: DrawIn, dc: Decor): MeshArrays {
+  const d = r.design;
+  const out = new MeshBuilder(true);
+  const build = DECOR[dc.kind];
+  if (build === undefined) throw new Error(`no builder for the decor kind ${dc.kind}`);
+  const g = new Geo(out, r.xf, r.floorY, bakeLight(d, panesOf(r)), r.seed, d.height);
+  out.withHours(hoursCode(r.hours), () => out.withGlow(1, () => build(g.under(underside(d, dc.s, dc.d, dc.y)), dc)));
+  return out.take();
+}
+
+function panesOf(r: DrawIn): DayPane[] {
+  return (r.front?.openings ?? []).map((o) => ({ s0: Math.min(o.s0, o.s1), s1: Math.max(o.s0, o.s1), through: THROUGH[o.cover] ?? 1 }));
+}
+
 export function designGeometry(out: MeshBuilder, r: DrawIn): void {
   const d = r.design;
-  const panes: DayPane[] = (r.front?.openings ?? []).map((o) => ({ s0: Math.min(o.s0, o.s1), s1: Math.max(o.s0, o.s1), through: THROUGH[o.cover] ?? 1 }));
-  const light = bakeLight(d, panes);
+  const light = bakeLight(d, panesOf(r));
   const g = new Geo(out, r.xf, r.floorY, light, r.seed, d.height);
   const part = (name: string, fn: () => void): void => {
     const from = out.vertices;

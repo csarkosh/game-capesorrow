@@ -1110,7 +1110,7 @@ export const townPartsWith = (
       layDown(held.cars, dt);
       // Where the local player is by the rooms: the room is built or let go, the people and the town follow.
       const by = (me as { inside?: Inside } | undefined)?.inside;
-      inside?.frame(by);
+      inside?.frame(by, (me as { key?: boolean } | undefined)?.key === true);
       // The thing the local player was served is on their table while they eat or drink it (`../needs/served.ts`).
       const mine = me as { order?: { item: number; ticks: number } } | undefined;
       const served = by !== undefined && mine?.order !== undefined ? servedAt(worldSeed, by, mine.order) : null;
