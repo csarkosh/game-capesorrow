@@ -7,7 +7,7 @@
  * with a television and full-height curtains at the windows. A small lodging (under 12 m wide) keeps the desk, the slat wall, two armchairs with a low table and the stair.
  *
  * A building of two storeys or more has a stair of two flights and a landing at the lobby's far end from the street door, rising through a slot in the floor slab to floor 2 (the lobby is not open to it: its ceiling is the corridor's floor).
- * Floor 2 is a corridor 1.8 m wide along `s` with shut numbered doors on both sides and the player's room, whose door stands open. At three storeys or more the corridor's other end has the flight above, eight steps built and a barrier across
+ * Floor 2 is a corridor 1.8 m wide along `s` with shut numbered doors on both sides and the player's room, whose door is locked to a player without its key (`Design.lock`). At three storeys or more the corridor's other end has the flight above, eight steps built and a barrier across
  * it at the third (a step ladder, paint cans, a dust sheet, a sign), with the dark behind it. A motel of one storey has no stair: the corridor is on the ground floor behind the lobby, through an open doorway.
  *
  * The room is about 4.25 m wide and 6.5 m long: a short entry past a closet front and a shut bathroom door, a king bed with its head on the teal right wall between two wall lamps, a dresser with a television opposite
@@ -16,7 +16,7 @@
  * Simulation code: the arithmetic of AGENTS.md applies.
  */
 import { arrivalOf } from "../convert.js";
-import { DesignBuilder, FRONT_WALL, cm, mirrorDesign, onWall, type Design, type Slab, type Spot, type Surface, type WallOpening } from "../design.js";
+import { DesignBuilder, FRONT_WALL, cm, mirrorDesign, onWall, type Design, type DeskZone, type RoomLock, type Slab, type Spot, type Surface, type WallOpening } from "../design.js";
 import { footOf } from "../kinds.js";
 
 const { ceil, floor, max, min, round } = Math;
@@ -322,8 +322,8 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
   }
   b.slab({ kind: "floor", s0: cm(Rs), s1: cm(Rs + ROOM_W + WALL), d0: Bw, d1: D, y: cm(roomY + 0.012), thick: 0.0, mat: "carpet", tint: [0.5, 0.4, 0.3] });
   if (!multi) b.slab({ kind: "floor", s0: 0.15, s1: cm(Wm - 0.15), d0: Dc, d1: cm(Dc + CORRIDOR), y: 0.012, thick: 0.0, mat: "carpet", tint: [0.55, 0.45, 0.38] });
-  // The door's leaf stands open against the closet wall; the closet front and a number plate.
-  b.decorate({ kind: "door_leaf", s: X(0.22), d: Y(0.5), y: roomY + 1.0, face: TOWARD_RIGHT, w: 1.0, h: 2.0 });
+  // The door's leaf stands open against the closet wall, but it is not baked into the room: it is drawn as a mesh of its own, shut or open by the local player's key (`game/town/roomLeaf.ts`). The closet front goes in the room.
+  const openLeaf = { kind: "door_leaf", s: X(0.22), d: Y(0.5), y: roomY + 1.0, face: TOWARD_RIGHT, w: 1.0, h: 2.0 };
   b.decorate({ kind: "closet_front", s: X(0), d: Y(hasBath ? 1.6 : 0.9), y: roomY + 1.05, face: TOWARD_RIGHT, w: hasBath ? 1.0 : 0.6, h: 2.1 });
   // The bed: its head on the right wall, its foot toward the left, between its two bedside tables.
   const yb = cm(min(entry + 0.55 + 0.5 + 0.97, Ly - 0.97 - 0.3));
@@ -570,6 +570,21 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
     { name: "room", s: X(1.2), d: Y(entry + 0.3), y: roomY },
     ...(closed ? [{ name: "beyond", s: cm(Cs0 + 0.6), d: cm(Dc + CORRIDOR / 2), y: F + 1.0 }] : []),
   ];
+  // The player's room's door, locked until they check in: a block across its doorway for a walker without the key, the room behind it, where the door's line is offered in the corridor, the leaf
+  // open (as it stands against the closet wall) and shut (in the doorway, facing the corridor), its number as its plate says, and whether it is up the stairs.
+  const lock: RoomLock = {
+    block: { s: sDoor, d: Bw, ax: 1, ad: 0, ha: 0.55, hb: WALL / 2, y0: yc, y1: cm(yc + 2.05) },
+    room: { s0: cm(Rs + WALL / 2), s1: X(ROOM_W), d0: cm(Bw + WALL / 2), d1: D, y: yc },
+    at: { s: sDoor, d: cm(Bw - WALL / 2 - 0.5), y: yc },
+    leaf: {
+      open: { ...openLeaf, id: b.decor.length },
+      shut: { kind: "door_leaf", s: sDoor, d: Bw, y: yc + 1.0, face: TOWARD_FRONT, w: 1.0, h: 2.0, id: b.decor.length + 1 },
+    },
+    number: backNo(sDoor),
+    upstairs: multi,
+  };
+  // Where a guest stands to check in: the floor before the reception desk on the guest's side (the desk is 0.35 m deep each side of `deskS`; its clerk stands at the smaller `s`).
+  const desk: DeskZone = { s0: cm(deskS + 0.35), s1: cm(deskS + 1.55), d0: cm(deskD - deskLen / 2), d1: cm(deskD + deskLen / 2), y: 0 };
   const wallFinish = { mat: "painted", tint: [1.15, 1.1, 1.0] as [number, number, number], skirt: "dark_wood" };
   return b.build({
     name: "lodging",
@@ -583,6 +598,8 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
     ...(multi ? { cuts: [cm(F - 0.15)] } : {}),
     frontCurtains: !small,
     marks,
+    lock,
+    desk,
   });
 }
 

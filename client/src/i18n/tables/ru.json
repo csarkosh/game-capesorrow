@@ -566,7 +566,16 @@
   "The opening is not playing.": "Вступление сейчас не идёт.",
   "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip указывается в адресе титульной страницы (?cmd=debug;coldskip), где он пропускает вступление при запуске.",
   "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D для езды, Space для ручного тормоза, Shift для Sport",
-  "The stick drives. Double-tap the screen for the handbrake.": "Рулит стик. Ручной тормоз: дважды коснитесь экрана."
+  "The stick drives. Double-tap the screen for the handbrake.": "Рулит стик. Ручной тормоз: дважды коснитесь экрана.",
+  "Check in": "Заселиться",
+  "Locked: the key is at the front desk.": "Заперто: ключ на стойке регистрации.",
+  "Hi there! Checking in?": "Здравствуйте! Заселяетесь?",
+  "Yeah, should be a reservation.": "Да, должна быть бронь.",
+  "Got it. Room {n}, up the stairs. Here's your key.": "Хорошо. Номер {n}, вверх по лестнице. Вот ваш ключ.",
+  "Got it. Room {n}, down the corridor. Here's your key.": "Хорошо. Номер {n}, по коридору. Вот ваш ключ.",
+  "Enjoy your stay!": "Приятного отдыха!",
+  "Alright. First thing, get checked in and drop my bag.": "Ладно. Сначала заселиться и оставить сумку.",
+  "Eh, the check-in can wait till later.": "Эх, заселение подождёт."
  },
  "signPatterns": [
   [

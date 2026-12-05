@@ -1,18 +1,24 @@
 /**
  * The doors of the town's buildings as the screen shows them: the line at a door ("Click to go in"), whether the screen is dark while a player goes through,
  * and the console's `goin`, which puts the host's player in a room to look at it. The rules are `sim/inside/rules.ts`; the line asks the same questions
- * of the same functions as the host's press does (`streetDoorAt`, `roomDoorAt`), so the line and the action agree.
+ * of the same functions as the host's press does (`streetDoorAt`, `roomDoorAt`, the lodging's `deskAt`), so the line and the action agree.
  */
 import type { CommandSpec } from "@csarkosh/engine/game/commands";
 import { FOOT } from "../sim/car/types.js";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
+import { deskAt, lockLineAt } from "../sim/inside/checkIn.js";
 import { GOING_IN, GOING_OUT, INSIDE, isInRoom, insideRooms, OUTSIDE, roomDoorAt, roomOf, SITTING, streetDoorAt, type InsideRoom } from "../sim/inside/rooms.js";
 import { spotAt } from "../sim/needs/spots.js";
 import type { Walker } from "../sim.js";
 import { roomDrawn } from "./insideReady.js";
-import { GET_UP, GO_IN, GO_OUT, SHOWER, SIT, SLEEP } from "./words.js";
+import { CHECK_IN, GET_UP, GO_IN, GO_OUT, ROOM_LOCKED, SHOWER, SIT, SLEEP } from "./words.js";
 
-/** What the line at a door says to a player on foot: to go in at a street door, at a spot of a room its own (sit, sleep, shower; get up when sitting), to go out at a room's door, else nothing (and nothing during a hold). `seed` is the world's, or null where there is none; `others` are the players the screen knows (a seat one of them holds is not offered). */
+/**
+ * What the line at a door says to a player on foot: to go in at a street door; in a room, in the order the host's press asks (`net.ts`), to check in at the lodging's
+ * front desk without the key (with it, nothing there: the desk still has the press, and the clerk's short line answers it), then a spot's own (sit, sleep, shower; get up
+ * when sitting), then that the room is locked at its shut door without the key, then to go out at the room's door; else nothing (and nothing during a hold). `seed` is
+ * the world's, or null where there is none; `others` are the players the screen knows (a seat one of them holds is not offered).
+ */
 export function doorLine(self: Walker | undefined, seed: number | null, others: Iterable<Walker> = []): string | null {
   if (self === undefined || seed === null || self.ride.phase !== FOOT) return null;
   if (self.inside.phase === OUTSIDE) return streetDoorAt(seed, self.pos) === undefined ? null : GO_IN;
@@ -21,14 +27,21 @@ export function doorLine(self: Walker | undefined, seed: number | null, others: 
   // Sitting: a click with no order waiting gets up, whether or not the room has a list (the list is the HUD's buttons beside this line).
   if (self.inside.phase === SITTING) return GET_UP;
   if (self.inside.phase !== INSIDE) return null;
-  // At a seat, the bed or the shower the spot's line comes before the door's (the host's press asks `spotAt` first).
+  // The front desk's line comes first, as the host's press asks the desk first (`checkInPressed`), whatever the key.
+  if (deskAt(room, self.pos)) return self.key ? null : CHECK_IN;
+  // At a seat, the bed or the shower the spot's line comes before the door's (the host's press asks `spotAt` next).
   const spot = spotAt(room, self.pos.x, self.pos.z, self.pos.y - PLAYER_HALF.y);
-  if (spot !== undefined && spot.kind === "seat") {
-    for (const q of others) if (q.id !== self.id && q.inside.place === room.id && q.inside.spot === spot.id && q.inside.phase === SITTING) return roomDoorAt(room, self.pos) ? GO_OUT : null;
-    return SIT;
-  }
-  if (spot !== undefined) return spot.kind === "seat" ? SIT : spot.kind === "bed" ? SLEEP : SHOWER;
+  if (spot !== undefined && spot.kind !== "seat") return spot.kind === "bed" ? SLEEP : SHOWER;
+  if (spot !== undefined && !heldByOther(self, room, spot.id, others)) return SIT;
+  // At the player's room's shut door, without the key: why it does not open.
+  if (!self.key && lockLineAt(room, self.pos)) return ROOM_LOCKED;
   return roomDoorAt(room, self.pos) ? GO_OUT : null;
+}
+
+/** Whether another player the screen knows sits on seat `spot` of `room`. */
+function heldByOther(self: Walker, room: InsideRoom, spot: number, others: Iterable<Walker>): boolean {
+  for (const q of others) if (q.id !== self.id && q.inside.place === room.id && q.inside.spot === spot && q.inside.phase === SITTING) return true;
+  return false;
 }
 
 /**

@@ -16,7 +16,7 @@ import { municipalFrame } from "../../sim/inside/designs/municipal.js";
 import type { Opening } from "../../sim/town/types.js";
 import { buildingLevels } from "./buildingGeometry.js";
 import { pickOf } from "./buildingKit.js";
-import { designMesh, type RoomArrays } from "./designGeometry.js";
+import { designMesh, type DrawIn, type RoomArrays } from "./designGeometry.js";
 import { unitHours } from "./hours.js";
 import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
 import { roomGeometry } from "./roomGeometry.js";
@@ -75,6 +75,11 @@ export function insideGeometry(g: TownGround, room: InsideRoom, detail: Detail, 
 /** A room drawn from its design: the unit's own front (its windows, its hours) with the design's walls, floors and furniture behind it, in the design's own frame (`s` from the unit's left end). */
 function designedGeometry(g: TownGround, room: InsideRoom, detail: Detail, report?: (part: string, vertices: number) => void, glass = false): RoomArrays {
   if (room.unit === -1) return municipalDesigned(g, room, detail, report, glass);
+  return designMesh(unitDrawIn(g, room, detail, report, glass));
+}
+
+/** What a unit's designed room is drawn with: its frame in the world, its floor, its hours and the plan's front. Throws for a room with no unit. */
+export function unitDrawIn(g: TownGround, room: InsideRoom, detail: Detail, report?: (part: string, vertices: number) => void, glass = false): DrawIn {
   const b = g.plan.buildings[room.building];
   const use = g.plan.uses[room.building];
   const u = use?.units.find((x) => x.id === room.unit);
@@ -83,7 +88,7 @@ function designedGeometry(g: TownGround, room: InsideRoom, detail: Detail, repor
   if (frame === null) throw new Error(`building ${room.building} has no front wall frame`);
   // The design's own `s` runs from the unit's left end: the frame is the building's, moved along its wall to there.
   const xf = { ...frame, ox: frame.ox + frame.tx * u.s0, oz: frame.oz + frame.tz * u.s0, width: room.design.width, depth: room.design.depth };
-  return designMesh({
+  return {
     design: room.design,
     xf,
     floorY: room.floorY,
@@ -93,7 +98,7 @@ function designedGeometry(g: TownGround, room: InsideRoom, detail: Detail, repor
     glass,
     front: { openings: u.openings.map((o) => ({ ...o, s0: o.s0 - u.s0, s1: o.s1 - u.s0 })), era: b.era, doorHead: doorHeadOf(b.era, u.fascia) },
     ...(report === undefined ? {} : { report }),
-  });
+  };
 }
 
 

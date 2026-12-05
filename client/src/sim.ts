@@ -23,12 +23,13 @@ import { newCar, walkGround } from "./sim/car/start.js";
 import { footGround } from "./sim/footGround.js";
 import { newInside, OUTSIDE, type Inside } from "./sim/inside/rooms.js";
 import { insideHeld, insideMove, insideStep } from "./sim/inside/rules.js";
+import { checkInStep } from "./sim/inside/checkIn.js";
 import { townConstrain } from "./sim/town/solid.js";
 import { constrainSteps } from "./sim/town/steps/field.js";
 import { townStart } from "./sim/town/start.js";
 
-/** A player: what the engine moves, where it is in a car, and where it is by the rooms that can be walked into (`sim/inside/rooms.ts`). */
-export type Walker = Rider & { inside: Inside; order: Order };
+/** A player: what the engine moves, where it is in a car, where it is by the rooms that can be walked into (`sim/inside/rooms.ts`), and whether it holds the key to its room at the lodging (`sim/inside/checkIn.ts`). */
+export type Walker = Rider & { inside: Inside; order: Order; key: boolean };
 /** An order in progress at a counter: the item (-1 none; 0 to 3 as the menu lists it) and the ticks it has been waiting. */
 export type Order = { item: number; ticks: number };
 /** The state: the tick, the players, the two counters every state carries, and the cars. */
@@ -84,7 +85,7 @@ export function streetStep(world: WalkWorld, p: Walker, cmd: InputCommand): void
 
 export const WALK_RULES: Rules<WalkWorld, Walker> = {
   spawn: (world) => ({ pos: spiralSpawn(world.boxes, world.forest.seed, PLAYER_HALF, walkFrom(world.forest.seed)), yaw: townStart(world.forest.seed).yaw }),
-  newPlayer: (id, at) => ({ id, pos: cloneVec3(at.pos), vel: { x: 0, y: 0, z: 0 }, yaw: at.yaw, pitch: 0, grounded: false, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } }),
+  newPlayer: (id, at) => ({ id, pos: cloneVec3(at.pos), vel: { x: 0, y: 0, z: 0 }, yaw: at.yaw, pitch: 0, grounded: false, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 }, key: false }),
   /**
    * A player getting in or out of the car, or going through a door, is held still. One sitting, asleep or washing is not: a held player presses nothing, and a seated player
    * must press to order and to get up. `needsMove` keeps them in place instead.
@@ -104,11 +105,12 @@ export const WALK_RULES: Rules<WalkWorld, Walker> = {
     constrainSteps(world.forest.seed, world.ground, pos, vel);
     townConstrain(world, pos, vel);
   },
-  /** The cars' step, then each player's door. */
+  /** The cars' step, then each player's door, the key of a player found in their room at the lodging, and their needs. */
   hostStep: (world) => {
     onCarGround(world, () => carHostStep(world));
     for (const p of world.state.players.values()) {
       insideStep(world, p);
+      checkInStep(world, p);
       needsStep(world, p);
     }
     nightStep(world, [...world.state.players.values()].sort((a, b) => a.id - b.id));

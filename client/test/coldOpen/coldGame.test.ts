@@ -376,7 +376,7 @@ function fakeHost(engaged = true) {
     seed: SEED,
     canvas: { clientWidth: 1280, clientHeight: 720 },
     renderer: { setView: rec("setView"), project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
-    hud: { setPrompt: rec("setPrompt"), setMap: rec("setMap"), setDrive: rec("setDrive"), setHorn: rec("setHorn"), setSport: rec("setSport"), setLampKind: rec("setLampKind"), setSpeech: rec("setSpeech"), setHeard: rec("setHeard"), setDark: rec("setDark"), setBlur: rec("setBlur"), setWet: rec("setWet"), flash: rec("flash") },
+    hud: { setPrompt: rec("setPrompt"), setMap: rec("setMap"), setDrive: rec("setDrive"), setHorn: rec("setHorn"), setSport: rec("setSport"), setLampKind: rec("setLampKind"), setReveal: rec("setReveal"), setSpeech: rec("setSpeech"), setHeard: rec("setHeard"), setDark: rec("setDark"), setBlur: rec("setBlur"), setWet: rec("setWet"), flash: rec("flash") },
     input: { engaged, setSuppressed: rec("setSuppressed"), setLook: rec("setLook") },
     ambient: { thud: rec("thud"), car: rec("car"), horn: rec("horn"), indoor: rec("indoor"), door: rec("door"), setHush: rec("setHush"), prepareMotif: rec("prepareMotif"), motif: rec("motif"), cutMotif: rec("cutMotif"), speak: rec("speak"), cutSpeech: rec("cutSpeech") },
   };
@@ -401,7 +401,7 @@ function scripted(at: Record<number, SceneBeat[]> = {}) {
 }
 
 const state = (tick: number, players: Map<number, Walker> = new Map()): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [], clockShift: 0 });
-const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } });
+const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 }, key: false });
 
 describe("the named looks for looking", () => {
   const differing = (look: typeof COLD_LOOK): string[] => (Object.keys(COLD_LOOK) as (keyof typeof COLD_LOOK)[]).filter((k) => look[k] !== COLD_LOOK[k]).sort();

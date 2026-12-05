@@ -35,9 +35,10 @@ export function acts(b: Block, feet: number): boolean {
 
 /**
  * Keeps a circle of radius `r` (a hull's, with a little to spare) in the room's outer box and out of every block that acts at `feet`, sliding along both:
- * the velocity loses its part into what it met. `at` is the place, in the room's frame, and is moved; `vel` is in the same frame.
+ * the velocity loses its part into what it met. `at` is the place, in the room's frame, and is moved; `vel` is in the same frame. `lock` is one more block
+ * (a locked door's, `Design.lock`, for a walker without its key), after the design's own.
  */
-export function constrainDesign(design: Design, at: { s: number; d: number }, vel: { s: number; d: number }, feet: number, r: number): void {
+export function constrainDesign(design: Design, at: { s: number; d: number }, vel: { s: number; d: number }, feet: number, r: number, lock: Block | null = null): void {
   const sLo = r;
   const sHi = design.width - r;
   const dLo = FRONT_WALL + r;
@@ -51,8 +52,9 @@ export function constrainDesign(design: Design, at: { s: number; d: number }, ve
   walls();
   for (let pass = 0; pass < PASSES; pass++) {
     let moved = false;
-    for (let i = 0; i < design.blocks.length; i++) {
-      const b = design.blocks[i] as Block;
+    const n = design.blocks.length;
+    for (let i = 0; i < n + (lock === null ? 0 : 1); i++) {
+      const b = i < n ? (design.blocks[i] as Block) : (lock as Block);
       if (!acts(b, feet)) continue;
       const ds = at.s - b.s;
       const dd = at.d - b.d;
@@ -94,15 +96,16 @@ export function constrainDesign(design: Design, at: { s: number; d: number }, ve
 }
 
 /**
- * Whether a circle of radius `r` at (s, d) stands in the room as `constrainDesign` means it to (inside the outer box, clear of every block that acts at `feet`, to
- * within `slack`), and has ground under it. A place between two pieces of furniture that stand closer than a hull is wide has no such answer.
+ * Whether a circle of radius `r` at (s, d) stands in the room as `constrainDesign` means it to (inside the outer box, clear of every block that acts at `feet`, and
+ * of `lock` where one is given, to within `slack`), and has ground under it. A place between two pieces of furniture that stand closer than a hull is wide has no such answer.
  */
-export function fitsDesign(design: Design, s: number, d: number, feet: number, r: number, slack: number): boolean {
+export function fitsDesign(design: Design, s: number, d: number, feet: number, r: number, slack: number, lock: Block | null = null): boolean {
   const rr = r - slack;
   if (s < rr || s > design.width - rr || d < FRONT_WALL + rr || d > design.depth - rr) return false;
   if (groundAt(design, s, d, feet) === null) return false;
-  for (let i = 0; i < design.blocks.length; i++) {
-    const b = design.blocks[i] as Block;
+  const n = design.blocks.length;
+  for (let i = 0; i < n + (lock === null ? 0 : 1); i++) {
+    const b = i < n ? (design.blocks[i] as Block) : (lock as Block);
     if (!acts(b, feet)) continue;
     const ds = s - b.s;
     const dd = d - b.d;

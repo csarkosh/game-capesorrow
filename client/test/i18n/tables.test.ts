@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { catalog, type Entry } from "../../src/i18n/catalog.js";
+import { ARRIVAL_SAID, CHECK_IN, CLERK_ENJOY, CLERK_HELLO, CLERK_ROOM_CORRIDOR, CLERK_ROOM_UPSTAIRS, DETECTIVE_RESERVATION, ROOM_LOCKED, WAIT_SAID } from "../../src/game/words.js";
 import { LANGUAGES, languageOfTag, pickLanguage, type LanguageId } from "../../src/i18n/languages.js";
 import { setLanguage, signLine, tr, trf, type Table } from "../../src/i18n/tr.js";
 import de from "../../src/i18n/tables/de.json";
@@ -62,6 +63,12 @@ describe("the catalog", () => {
     expect(counts.caption ?? 0).toBeGreaterThan(200);
     expect(counts.sign ?? 0).toBeGreaterThan(80);
     expect(counts.ui ?? 0).toBeGreaterThan(30);
+  });
+
+  it("lists the check-in's spoken and desk lines as captions, and its two lines at a door as the HUD's", () => {
+    const kind = (t: string) => CATALOG.find((e) => e.text === t)?.kind;
+    for (const t of [CLERK_HELLO, DETECTIVE_RESERVATION, CLERK_ROOM_UPSTAIRS, CLERK_ROOM_CORRIDOR, CLERK_ENJOY, ARRIVAL_SAID, WAIT_SAID]) expect(kind(t), t).toBe("caption");
+    for (const t of [CHECK_IN, ROOM_LOCKED]) expect(kind(t), t).toBe("ui");
   });
 
   it("has every sign line still in the code that paints it", () => {

@@ -379,6 +379,19 @@ describe("what is said", () => {
     expect(captionsOf([{ ...said[0]!, z: HEAR_FAR - 2 }], 0, 2, 0, axes, 1.2, 16 / 9, out)[0]!.alpha).toBeLessThan(0.5);
   });
 
+  it("shows a side's line among the people's", () => {
+    const said = { key: -1, text: "Hi there! Checking in?", x: 0, y: 2, z: 10, age: 1, life: 3, kind: "greeting" as const };
+    const out: Caption[] = [];
+    const axes = cameraAxes(0, 0, 0, restAxes());
+    captionsOf([], 0, 2, 0, axes, 1.2, 16 / 9, out, [said]);
+    expect(out.length).toBe(1);
+    expect(out[0]!.text).toBe(said.text);
+    expect(out[0]!.mean).toBe(false);
+    // With the people's own, both stand.
+    captionsOf([{ ...said, key: 1, text: "Morning.", x: 1 }], 0, 2, 0, axes, 1.2, 16 / 9, out, [said]);
+    expect(out.map((c) => c.text).sort()).toEqual(["Hi there! Checking in?", "Morning."]);
+  });
+
   it("stays finite for a frame of no time, a long one and no number, and for a person, a car or a player that is no number", () => {
     for (const dt of [0, 5, -1, NaN, Infinity]) {
       const set = newReact();

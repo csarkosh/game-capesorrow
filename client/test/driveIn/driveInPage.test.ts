@@ -138,7 +138,7 @@ function carded(listen?: (type: string, fn: () => void) => void, during: () => v
   const heard: (string | null)[] = [];
   const input = { engaged: false, suppressed: false, setSuppressed: () => undefined, setLook: () => undefined };
   const nothing = (): undefined => undefined;
-  const hud = { setHorn: nothing, setSport: nothing, setDrive: nothing, setLampKind: nothing, setPrompt: nothing, setMap: nothing, setDark: nothing, setBlur: nothing, setWet: nothing, setSpeech: nothing, flash: nothing, setHeard: (l: string | null) => void heard.push(l) };
+  const hud = { setHorn: nothing, setSport: nothing, setDrive: nothing, setLampKind: nothing, setReveal: nothing, setPrompt: nothing, setMap: nothing, setDark: nothing, setBlur: nothing, setWet: nothing, setSpeech: nothing, flash: nothing, setHeard: (l: string | null) => void heard.push(l) };
   const own = { ...hud };
   const side = game.side({
     made: nothing, seed: SEED, base: { hour: 11, weather: DRIVE_LOOK.weather }, appliedHour: 11, appliedWeather: DRIVE_LOOK.weather, renderer: { setView: nothing }, touchStart: false, debugOn: false,
@@ -333,7 +333,7 @@ describe("the files fetched in the cold open for the session after it", () => {
     const side = PORTASHTON_PAGE.game.side({
       base: { hour: 18, weather: {} }, appliedHour: 18, appliedWeather: {}, debugOn: false, seed: SEED, canvas: { clientWidth: 1280, clientHeight: 720 },
       renderer: { setView: rec(), project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
-      hud: { setPrompt: rec(), setMap: rec(), setLampKind: rec(), setSpeech: rec(), setHeard: rec(), setDark: rec(), flash: rec() },
+      hud: { setPrompt: rec(), setMap: rec(), setLampKind: rec(), setReveal: rec(), setSpeech: rec(), setHeard: rec(), setDark: rec(), flash: rec() },
       input: { engaged: true, suppressed: false, setSuppressed: rec() },
       ambient: { thud: rec(), car: rec(), indoor: rec(), setHush: rec(), prepareMotif: rec(), motif: rec(), cutMotif: rec() },
     } as never);

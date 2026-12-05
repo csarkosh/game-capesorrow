@@ -60,7 +60,7 @@ vi.mock("../../src/game/scare/scare.js", async (original) => {
 });
 
 const state = (tick: number, players: Map<number, Walker>): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [], clockShift: 0 });
-const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } });
+const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 }, key: false });
 
 /** The scene from its lull to the card's beat with the page's own scare: what it showed, what it asked of the sound, and the sting's beat. */
 function play(during: () => void = () => undefined) {
@@ -77,7 +77,7 @@ function play(during: () => void = () => undefined) {
     base: { hour: 18, weather: COLD_LOOK.weather }, appliedHour: 18, appliedWeather: COLD_LOOK.weather, debugOn: false, seed: 20261121,
     canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
     renderer: { setView: no, project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
-    hud: { setPrompt: no, setMap: no, setLampKind: no, setSpeech: no, setHeard: no, setDark: no, flash: no },
+    hud: { setPrompt: no, setMap: no, setLampKind: no, setReveal: no, setSpeech: no, setHeard: no, setDark: no, flash: no },
     input: { engaged: true, suppressed: false, setSuppressed: no },
     ambient: {
       thud: no, car: no, indoor: no, setHush: no, prepareMotif: no, motif: no, cutMotif: no, unlock: no, fadeWorld: no,

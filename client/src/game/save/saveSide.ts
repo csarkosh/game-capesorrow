@@ -54,6 +54,8 @@ export function restoreSave(world: WalkWorld, p: Walker, localId: number, s: Sav
   p.vel = { x: 0, y: 0, z: 0 };
   p.order = { item: -1, ticks: 0 };
   p.needs = needsFrom(s.needs, tick);
+  // A save written before the key was kept has none: the player checks in (or, put back in the room, is given it by the host's step).
+  p.key = s.key === true;
   const car = world.state.cars[0];
   const at = { x: s.car.x, z: s.car.z, hx: s.car.hx, hz: s.car.hz };
   if (car !== undefined) {

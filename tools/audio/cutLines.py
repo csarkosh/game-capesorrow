@@ -17,7 +17,7 @@ the files on disk are the manifest's. Needs ffmpeg.
 
 `--prefix` names the set (default drivein): its files are <prefix>.NN.mp3 and its manifest <prefix>.lines.json, and the other set's
 files in the folder are left alone. Every entry also carries a stable `id` (detective.NN for drivein, her.NN for coldline,
-monster.NN for coldvoice).
+monster.NN for coldvoice, and the set's own name for any other, as arrival.NN).
 
 `--files` takes ready-made files, one a line and in order, in place of a recording and times: each is re-encoded as it stands (mono,
 44.1 kHz, 128 kbit/s, no tags, 5 ms fade at each end), and its `lead` and `tail` are measured as the quiet before its first sound

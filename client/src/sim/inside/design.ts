@@ -116,6 +116,18 @@ export type Mood = {
 /** A window in the back or a side wall: `a0` to `a1` along the wall (`s` for the back, `d` for a side), `y0` to `y1` over the floor. */
 export type DesignWindow = { readonly wall: "back" | "left" | "right"; readonly a0: number; readonly a1: number; readonly y0: number; readonly y1: number };
 
+/** The player's room's door, locked until they check in: the doorway as a block, the room behind it, where its line is offered on the corridor's side, the leaf's two poses (kind "door_leaf"), its number, and whether it is up the stairs. */
+export type RoomLock = {
+  readonly block: Block;
+  readonly room: Zone & { readonly y: number };
+  readonly at: Spot & { readonly y: number };
+  readonly leaf: { readonly open: Decor; readonly shut: Decor };
+  readonly number: number;
+  readonly upstairs: boolean;
+};
+/** Where a guest stands to check in: the floor before the reception desk on the guest's side, at height `y`. */
+export type DeskZone = Zone & { readonly y: number };
+
 export type Design = {
   readonly name: string;
   /** True for a design the converter made from the plan's one-floor record: the old whole-room path draws it. */
@@ -150,6 +162,10 @@ export type Design = {
   readonly frontCurtains?: boolean;
   /** Places a test or a tool may ask for by name: a point inside the player's room, one past a barrier. `y` is the height of the floor there. */
   readonly marks?: readonly { readonly name: string; readonly s: number; readonly d: number; readonly y: number }[];
+  /** The lodging's alone: the player's room's door, a block to a walker without the key (`constrainDesign`'s `lock`). */
+  readonly lock?: RoomLock;
+  /** The lodging's alone: where a guest stands at the reception desk to check in. */
+  readonly desk?: DeskZone;
 };
 
 export { hash01 };
@@ -506,6 +522,16 @@ export function mirrorDesign(d: Design, about: number = d.width): Design {
     people: d.people.map((p): DesignPerson => ({ ...p, s: m(p.s), face: flip(p.face) })),
     ...(d.windows === undefined ? {} : { windows: d.windows.map((w): DesignWindow => (w.wall === "back" ? { ...w, a0: m(w.a1), a1: m(w.a0) } : { ...w, wall: w.wall === "left" ? "right" : "left" })) }),
     ...(d.marks === undefined ? {} : { marks: d.marks.map((k) => ({ ...k, s: m(k.s) })) }),
+    ...(d.lock === undefined ? {} : {
+      lock: {
+        ...d.lock,
+        block: { ...d.lock.block, s: m(d.lock.block.s), ax: -d.lock.block.ax },
+        room: { ...d.lock.room, s0: m(d.lock.room.s1), s1: m(d.lock.room.s0) },
+        at: { ...d.lock.at, s: m(d.lock.at.s) },
+        leaf: { open: { ...d.lock.leaf.open, s: m(d.lock.leaf.open.s), face: flip(d.lock.leaf.open.face) }, shut: { ...d.lock.leaf.shut, s: m(d.lock.leaf.shut.s), face: flip(d.lock.leaf.shut.face) } },
+      },
+    }),
+    ...(d.desk === undefined ? {} : { desk: { ...d.desk, s0: m(d.desk.s1), s1: m(d.desk.s0) } }),
   };
 }
 

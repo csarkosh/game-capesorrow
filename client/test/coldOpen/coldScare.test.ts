@@ -308,7 +308,7 @@ function fakeHost() {
     seed: SEED,
     canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
     renderer: { setView: () => undefined, project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
-    hud: { setPrompt: () => undefined, setMap: () => undefined, setLampKind: () => undefined, setSpeech: () => undefined, setHeard: () => undefined, setDark: () => undefined, flash: () => undefined },
+    hud: { setPrompt: () => undefined, setMap: () => undefined, setLampKind: () => undefined, setReveal: () => undefined, setSpeech: () => undefined, setHeard: () => undefined, setDark: () => undefined, flash: () => undefined },
     input: {
       get engaged() {
         return live.engaged;
@@ -351,7 +351,7 @@ function scripted(at: Record<number, SceneBeat[]> = {}) {
 }
 
 const state = (tick: number, players: Map<number, Walker> = new Map()): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [], clockShift: 0 });
-const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } });
+const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 }, key: false });
 
 /** The real scare on the scene's score in use, its frames and layers stood in for, on hand time; what it is handed is kept. */
 function realScare(time: ReturnType<typeof handTime>, decoded = 52) {

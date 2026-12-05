@@ -22,7 +22,7 @@ import { paletteFor } from "./mapStyle.js";
 import { WATCH_H, WATCH_W, createPlacement, drawWatchStart, drawWatchStatus, START_FADE, fadeFor, formatClock, watchBacking, type WatchApp } from "./watchScreen.js";
 import { MapDrawer, type Scene } from "./mapDraw.js";
 import type { MapFrame } from "./mapFeed.js";
-import { ARRIVED, chooseDestination, clearDestination, formatDistance, goalOf, nav, navFor, newTracker, placeWaypoint, removeWaypoint, restoreNav, saveNav, updateTracker } from "./mapNav.js";
+import { ARRIVED, chooseDestination, clearDestination, formatDistance, goalOf, nav, navFor, newTracker, placeWaypoint, removeWaypoint, restoreNav, routeSeen, saveNav, updateTracker } from "./mapNav.js";
 import { createMapReady, type MapReady } from "./mapReady.js";
 import { graphIfMade, routeLengths, type Profile } from "./mapRoute.js";
 import { placeSpots, type Spot } from "./mapMarks.js";
@@ -650,6 +650,8 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     dash.classList.toggle("night", vs.nightGoal === 1);
     root.classList.toggle("night", vs.nightGoal === 1);
     const route = graph === null ? null : updateTracker(tracker, () => graph, now, ox, oz, profile, goal2);
+    routeSeen.metres = route === null ? null : route.length;
+    routeSeen.profile = profile;
     let slim: string | null;
     if (goal2 !== null) slim = route === null ? goal2.name : `${goal2.name} · ${formatDistance(route.length)}`;
     else if (room !== undefined) slim = room.name;

@@ -566,7 +566,16 @@
   "The opening is not playing.": "开场当前没有在播放。",
   "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip 应加在标题页的地址上（?cmd=debug;coldskip），开始游戏时会跳过开场。",
   "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D 驾驶，Space 拉手刹，Shift 切换运动模式",
-  "The stick drives. Double-tap the screen for the handbrake.": "用摇杆驾驶。双击屏幕拉手刹。"
+  "The stick drives. Double-tap the screen for the handbrake.": "用摇杆驾驶。双击屏幕拉手刹。",
+  "Check in": "办理入住",
+  "Locked: the key is at the front desk.": "已上锁：钥匙在前台。",
+  "Hi there! Checking in?": "您好！要办理入住吗？",
+  "Yeah, should be a reservation.": "对，应该订过房。",
+  "Got it. Room {n}, up the stairs. Here's your key.": "好的。{n}号房，上楼就是。这是您的钥匙。",
+  "Got it. Room {n}, down the corridor. Here's your key.": "好的。{n}号房，走廊里。这是您的钥匙。",
+  "Enjoy your stay!": "祝您住得愉快！",
+  "Alright. First thing, get checked in and drop my bag.": "行。先办入住，把包放下。",
+  "Eh, the check-in can wait till later.": "嗯，入住的事可以晚点再办。"
  },
  "signPatterns": [
   [

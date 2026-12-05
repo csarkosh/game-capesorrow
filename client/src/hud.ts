@@ -21,6 +21,7 @@ import type { MapFrame } from "./game/map/mapFeed.js";
 import { createMinimap } from "./game/map/minimap.js";
 import { mapAsk } from "./game/map/mapCommand.js";
 import { createShowerScreen, type ShowerScreen } from "./game/needs/showerScreen.js";
+import type { HudReveal } from "./game/driveIn/reveal.js";
 
 /** The car's headlights as line paths (`headlightIcon`): the lamp's housing, a D, and three beams leaving it. */
 const HEADLIGHT_PATHS: readonly string[] = ["M3.5 7.5h5.5a4.5 4.5 0 0 1 0 9H3.5z", "M15.5 8.5l5-2", "M16 12h5", "M15.5 15.5l5 2"];
@@ -239,7 +240,15 @@ html.cape-driving .touch .lamp { bottom: calc(208px + env(safe-area-inset-bottom
 .walk-hud .pause:hover, .walk-hud .pause:focus-visible { opacity: 1; }
 .walk-hud .pause:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 3px; }
 .walk-hud .pause svg { width: 22px; height: 22px; display: block; }
+/* The drive-in's hand-over brings the HUD in by a fade (game/driveIn/reveal.ts, setReveal): each part's level is a custom property on the page's root, laid as a filter only while the root has the class cape-reveal, since a filter makes an element a containing block and none may be one outside a fade. The map's own is in game/map/mapCss.ts; the map button and the Pause button stand through the drive and are no part of it. */
+html.cape-reveal .walk-hud .gauges, html.cape-reveal .walk-hud .gauge-plate { filter: opacity(var(--cape-reveal-gauges, 1)); }
+html.cape-reveal .walk-hud .horn, html.cape-reveal .walk-hud .sport, html.cape-reveal .walk-hud .lamp, html.cape-reveal .walk-hud .prompt, html.cape-reveal .touch .lamp { filter: opacity(var(--cape-reveal-buttons, 1)); }
+html.cape-reveal .walk-hud .flash { filter: opacity(var(--cape-reveal-hint, 1)); }
 `;
+
+/** The parts of the HUD the drive-in's hand-over fades in, and the page's custom property each one's level is written to. */
+const REVEAL_PARTS = ["map", "gauges", "buttons", "hint"] as const;
+const REVEAL_VARS: Record<(typeof REVEAL_PARTS)[number], string> = { map: "--cape-reveal-map", gauges: "--cape-reveal-gauges", buttons: "--cape-reveal-buttons", hint: "--cape-reveal-hint" };
 
 /** How long the screen takes to go black, and to clear, in milliseconds: a door's hold is longer than the first, so the screen is black before a player is moved. */
 export const DARK_MS = 200, CLEAR_MS = 450;
@@ -293,6 +302,13 @@ export type WalkHud = PageHud & {
   setHorn(shown: boolean, touch: boolean, sounding: boolean): void;
   /** The switch between Drive and Sport (`sportMode.ts`), just under the headlights' control: shown while the local player drives, round on a touch screen (`touch`), and lit in Sport. */
   setSport(shown: boolean, touch: boolean, sport: boolean): void;
+  /**
+   * The HUD's fade at the drive-in's hand-over (`game/driveIn/reveal.ts`): each part's level, written on the page's root as
+   * `--cape-reveal-map|gauges|buttons|hint` with its class `cape-reveal`, under which the parts wear it; null clears all of it, and the HUD is whole.
+   */
+  setReveal(r: HudReveal | null): void;
+  /** The fade's levels now, or null while there is none. */
+  reveal(): HudReveal | null;
 };
 
 /** What the lamp's hint draws: the hand torch, or the car's headlights. */
@@ -506,6 +522,21 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   let kind: LampKind | null = null;
   let drawn: LampKind | null = null;
   const icons: Record<LampKind, SVGSVGElement | null> = { lamp: null, headlights: null };
+  // The fade at the drive-in's hand-over, while one is under way.
+  let revealed: HudReveal | null = null;
+  const setReveal = (r: HudReveal | null): void => {
+    revealed = r;
+    const html = typeof document === "undefined" ? undefined : document.documentElement;
+    if (html === undefined || html === null) return;
+    // The class goes on after the levels are written and comes off before they are cleared: no part wears it with no level, which reads as whole.
+    if (r === null) html.classList?.remove("cape-reveal");
+    for (let i = 0; i < REVEAL_PARTS.length; i++) {
+      const part = REVEAL_PARTS[i] as (typeof REVEAL_PARTS)[number];
+      if (r === null) html.style?.removeProperty(REVEAL_VARS[part]);
+      else html.style?.setProperty(REVEAL_VARS[part], r[part].toFixed(3));
+    }
+    if (r !== null) html.classList?.add("cape-reveal");
+  };
   const paintLamp = (): void => {
     if (controls === null) return;
     const { lamp, lampKey } = controls;
@@ -770,7 +801,10 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       controls.pauseKey.textContent = state?.key ?? "";
     },
     pause: () => (controls !== null && controls.pause.classList.contains("shown") ? { key: controls.pauseKey.textContent ?? "" } : null),
+    setReveal,
+    reveal: () => revealed,
     dispose() {
+      if (revealed !== null) setReveal(null);
       if (flashTimer !== null) clearTimeout(flashTimer);
       map?.dispose();
       wet?.dispose();

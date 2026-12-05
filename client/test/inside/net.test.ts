@@ -14,7 +14,7 @@ import { GOING_IN, GOING_OUT, INSIDE, newInside, OUTSIDE, type Inside } from "..
 const forest = createForest(20261121);
 
 const mover = (id: number, inside: Inside, x = 0): WalkMover => ({
-  id, pos: { x, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, yaw: 1, pitch: 0, grounded: true, ride: { car: 0, seat: 0, phase: FOOT, ticks: 0 }, inside, needs: newNeeds(), order: { item: -1, ticks: 0 },
+  id, pos: { x, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, yaw: 1, pitch: 0, grounded: true, ride: { car: 0, seat: 0, phase: FOOT, ticks: 0 }, inside, needs: newNeeds(), order: { item: -1, ticks: 0 }, key: false,
 });
 const snapOf = (players: WalkMover[]): WalkSnapshot => ({ tick: 9, lastProcessedInput: 3, clockShift: 0, players, cars: [] });
 const HEAD = 14;
@@ -29,15 +29,15 @@ describe("a player's place by the rooms on the wire", () => {
     ];
     const bytes = encodeWalkSnapshot(snapOf(players));
     expect(bytes.byteLength).toBe(HEAD + 4 * MOVER_BYTES + 1);
-    expect(WALK_PROTOCOL).toBe(8);
-    expect(WALK.protocolVersion).toBe(8);
+    expect(WALK_PROTOCOL).toBe(9);
+    expect(WALK.protocolVersion).toBe(9);
     const back = decodeWalkSnapshot(bytes);
     expect(back.players.map((p) => p.inside)).toEqual(players.map((p) => p.inside));
     const v = new DataView(bytes);
     // The room, the phase, the ticks (two bytes).
     const at = HEAD + 1 * MOVER_BYTES + 28;
     expect([v.getUint8(at), v.getUint8(at + 1), v.getUint16(at + 2, true)]).toEqual([3, GOING_IN, 27]);
-    expect(MOVER_BYTES).toBe(58);
+    expect(MOVER_BYTES).toBe(59);
   }, timeLimit(60_000));
 
   /** The snapshot's one mover, with its place by the rooms written over. */

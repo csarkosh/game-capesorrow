@@ -1,9 +1,11 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
-import { STEP_UP, stairBlocks, wallBlocks, type Design } from "../../src/sim/inside/design.js";
+import { STEP_UP, cm, mirrorDesign, stairBlocks, wallBlocks, type Design } from "../../src/sim/inside/design.js";
 import { acts, groundAt } from "../../src/sim/inside/designWalk.js";
+import { insideRooms } from "../../src/sim/inside/rooms.js";
 import { CELL, GALLERY, R, STAIR_FROM, STAIR_TO, centre, explore, flood, reached, rest, roomOfDesign, standAt, standsAt, stepTo, testDesign, walkTo, walkable, whereIs } from "./designHelpers.js";
+import { GAME_SEEDS } from "./seeds.js";
 
 /** The test-only design: a ground floor, a flight up to a gallery over its back with a rail, and a room under the gallery. */
 describe("walking on levels, on a design of a hall with a gallery", () => {
@@ -156,5 +158,25 @@ describe("walking on levels, on a design of a hall with a gallery", () => {
     walkTo(room, b, 12, -3, 60);
     expect(standsAt(design, whereIs(room, b).s, whereIs(room, b).d, 0, R)).not.toBeNull();
     expect(b.pos.y).toBe(before.y);
+  });
+});
+
+describe("a design mirrored", () => {
+  it("mirrors the lock and the desk with the room", () => {
+    const d = (insideRooms(GAME_SEEDS[0] as number)[2] as NonNullable<ReturnType<typeof insideRooms>[number]>).design;
+    const lock = d.lock as NonNullable<Design["lock"]>;
+    const desk = d.desk as NonNullable<Design["desk"]>;
+    const m = mirrorDesign(d);
+    expect(m.lock?.block.s).toBe(cm(d.width - lock.block.s));
+    expect(m.lock?.block.ax).toBe(-lock.block.ax);
+    expect(m.lock?.room.s0).toBe(cm(d.width - lock.room.s1));
+    expect(m.lock?.at.s).toBe(cm(d.width - lock.at.s));
+    expect(m.desk?.s0).toBe(cm(d.width - desk.s1));
+    expect(m.desk?.s1).toBe(cm(d.width - desk.s0));
+    expect(m.lock?.leaf.open.face.s).toBe(-lock.leaf.open.face.s);
+    expect(m.lock?.leaf.shut.face.s).toBe(-lock.leaf.shut.face.s);
+    const back = mirrorDesign(m);
+    expect(back.lock).toEqual(d.lock);
+    expect(back.desk).toEqual(d.desk);
   });
 });

@@ -11,14 +11,24 @@ import { newNeeds } from "../../src/sim/needs/needs.js";
 const HEAD = 14;
 const mover = (inside: Inside, over: Partial<WalkMover> = {}): WalkMover => ({
   id: 1, pos: { x: 0, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, ride: { car: 0, seat: 0, phase: FOOT, ticks: 0 }, inside,
-  needs: newNeeds(), order: { item: -1, ticks: 0 }, ...over,
+  needs: newNeeds(), order: { item: -1, ticks: 0 }, key: false, ...over,
 });
 const snapOf = (players: WalkMover[], clockShift = 0): WalkSnapshot => ({ tick: 9, lastProcessedInput: 3, clockShift, players, cars: [] });
 
 describe("the needs and the clock on the wire", () => {
-  it("is protocol 8", () => {
-    expect(WALK_PROTOCOL).toBe(8);
-    expect(WALK.protocolVersion).toBe(8);
+  it("is protocol 9", () => {
+    expect(WALK_PROTOCOL).toBe(9);
+    expect(WALK.protocolVersion).toBe(9);
+  });
+
+  it("carries the key through encode and decode, and refuses a key byte other than 0 or 1", () => {
+    const shot = snapOf([mover({ place: 3, phase: INSIDE, ticks: 0, spot: 0 }, { key: true }), mover(newInside(), { id: 2 })]);
+    const bytes = encodeWalkSnapshot(shot);
+    expect(MOVER_BYTES).toBe(59);
+    expect([new DataView(bytes).getUint8(HEAD + 58), new DataView(bytes).getUint8(HEAD + MOVER_BYTES + 58)]).toEqual([1, 0]);
+    expect(decodeWalkSnapshot(bytes)).toEqual(shot);
+    new DataView(bytes).setUint8(HEAD + 58, 2);
+    expect(() => decodeWalkSnapshot(bytes)).toThrow("a snapshot of the game with a key of neither 0 nor 1");
   });
 
   it("round-trips needs, drinks, a seated phase, an order in progress and the clock's shift", () => {
@@ -90,6 +100,26 @@ describe("the needs and the clock on the wire", () => {
     const view = WALK.view(local, me, blended, blended);
     expect(view.players.get(99)?.needs).toEqual(p.needs);
     expect(view.players.get(99)?.order).toEqual({ item: 1, ticks: 40 });
+  });
+
+  it("carries the key through snapshot, correct and view", () => {
+    const forest = createForest(20261121);
+    const host = createWalkWorld(forest, true);
+    const p = addPlayer(host, WALK_RULES);
+    expect(p.key).toBe(false);
+    p.key = true;
+    const shot = WALK.snapshot(host, 0);
+    expect((shot.players[0] as WalkMover).key).toBe(true);
+    const local = createWalkWorld(forest, false);
+    addPlayer(local, WALK_RULES);
+    const mine = local.state.players.get(p.id)!;
+    WALK.correct(local, mine, shot.players[0] as WalkMover, shot);
+    expect(mine.key).toBe(true);
+    const other = { ...(shot.players[0] as WalkMover), id: 99 };
+    const blended = WALK.blend(shot, { ...shot, players: [other] }, 0.5);
+    expect(WALK.view(local, p.id, blended, blended).players.get(99)?.key).toBe(true);
+    const keyless = { ...shot, players: [{ ...other, key: false }] };
+    expect(WALK.view(local, p.id, keyless, keyless).players.get(99)?.key).toBe(false);
   });
 
   it("counts every other player not asleep over the whole game, whatever room they are in", () => {

@@ -322,7 +322,7 @@ describe("what a car knocks down and is held by", () => {
 });
 
 describe("the versions and the level id", () => {
-  it("move the level id (the furniture's tunables are the place's) and no version of the town's ground: TOWN_GEN 44, TOWN_GROUND 20, VERGE_GEN 5, WALK_PROTOCOL 8", () => {
+  it("move the level id (the furniture's tunables are the place's) and no version of the town's ground: TOWN_GEN 44, TOWN_GROUND 20, VERGE_GEN 5, WALK_PROTOCOL 9", () => {
     for (const key of Object.keys(ROADSIDE_FURNITURE_TUNABLES)) {
       expect(key.startsWith("ROADSIDE_FURNITURE_"), key).toBe(true);
       expect(PORTASHTON_PLACE.tunables?.[key], key).toBe(ROADSIDE_FURNITURE_TUNABLES[key]);
@@ -330,7 +330,7 @@ describe("the versions and the level id", () => {
     expect(TOWN_GEN).toBe(44);
     expect(GROUND_TUNABLES.TOWN_GROUND).toBe(20);
     expect(VERGE_TUNABLES.VERGE_GEN).toBe(5);
-    expect(WALK_PROTOCOL).toBe(8);
+    expect(WALK_PROTOCOL).toBe(9);
   });
 });
 

@@ -50,15 +50,15 @@ export function toward(room: InsideRoom, b: Body, s: number, d: number, sprint =
 
 export const IDLE: InputCommand = { seq: 0, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 };
 
-/** Walks the body for `ticks` ticks toward a place of the room's frame; returns where it ended. */
-export function walkTo(room: InsideRoom, b: Body, s: number, d: number, ticks: number): { s: number; d: number; feet: number } {
-  for (let i = 0; i < ticks; i++) walkInRoom(room, b, toward(room, b, s, d));
+/** Walks the body for `ticks` ticks toward a place of the room's frame, with the key to the room's lock or without; returns where it ended. */
+export function walkTo(room: InsideRoom, b: Body, s: number, d: number, ticks: number, keyed = true): { s: number; d: number; feet: number } {
+  for (let i = 0; i < ticks; i++) walkInRoom(room, b, toward(room, b, s, d), keyed);
   return whereIs(room, b);
 }
 
 /** Ticks of nothing, for a body to settle or fall. */
-export function rest(room: InsideRoom, b: Body, ticks: number): void {
-  for (let i = 0; i < ticks; i++) walkInRoom(room, b, IDLE);
+export function rest(room: InsideRoom, b: Body, ticks: number, keyed = true): void {
+  for (let i = 0; i < ticks; i++) walkInRoom(room, b, IDLE, keyed);
 }
 
 // ---- the test-only design: a hall with a gallery over its back, a flight up to it with a handrail each side, and a room under the gallery

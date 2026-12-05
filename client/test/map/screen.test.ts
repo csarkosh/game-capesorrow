@@ -8,7 +8,7 @@ import type { MapFrame } from "../../src/game/map/mapFeed.js";
 import { CSS } from "../../src/game/map/mapCss.js";
 import { LARGE_BYTES, SIZE, SIZE_NARROW, canvasScale, cornerRect, createMinimap, type Minimap, type MinimapEnv } from "../../src/game/map/minimap.js";
 import { mapAsk } from "../../src/game/map/mapCommand.js";
-import { chooseDestination, nav, resetNav } from "../../src/game/map/mapNav.js";
+import { chooseDestination, clearDestination, nav, resetNav, routeSeen } from "../../src/game/map/mapNav.js";
 import { paletteFor } from "../../src/game/map/mapStyle.js";
 import { largeView, worldToScreen } from "../../src/game/map/mapView.js";
 import { WATCH_SEEN, resetWatch } from "../../src/game/hand/watchSeen.js";
@@ -545,6 +545,38 @@ describe("how present the small map is", () => {
     expect(paletteFor(0, 0, true).water).not.toBe(paletteFor(0, 0, false).water);
   });
 
+});
+
+describe("the route as the map leaves it", () => {
+  it("leaves the route's length and mode for the scene, and none with no destination", () => {
+    const p = page(1440, 900);
+    const made = (): number | null => (globalThis as unknown as { __capeMap: { nav(): { routeMetres: number | null } } }).__capeMap.nav().routeMetres;
+    p.settle();
+    expect(routeSeen.metres).toBeNull();
+    const lodging = mapDataFor(SEED).places.find((q) => q.kind === "lodging")!;
+    chooseDestination("place", lodging.id);
+    p.tick(1);
+    p.map.frame(p.frame());
+    const driven = routeSeen.metres;
+    expect(driven).toBe(made());
+    expect(driven).toBeGreaterThan(0);
+    expect(routeSeen.profile).toBe("drive");
+    p.tick(1);
+    p.map.frame(p.frame({ driving: false }));
+    expect(routeSeen.profile).toBe("foot");
+    expect(routeSeen.metres).toBe(made());
+    expect(routeSeen.metres).toBeGreaterThan(0);
+    clearDestination();
+    p.tick(1);
+    p.map.frame(p.frame());
+    expect(routeSeen.metres).toBeNull();
+    chooseDestination("place", lodging.id);
+    p.tick(1);
+    p.map.frame(p.frame());
+    expect(routeSeen.metres).not.toBeNull();
+    resetNav();
+    expect([routeSeen.metres, routeSeen.profile]).toEqual([null, "foot"]);
+  });
 });
 
 describe("the watch's screen on foot, and the unit in a car", () => {

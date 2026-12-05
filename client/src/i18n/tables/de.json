@@ -566,7 +566,16 @@
   "The opening is not playing.": "Die Eröffnung läuft gerade nicht.",
   "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip gehört in die Adresse der Titelseite (?cmd=debug;coldskip), wo es die Eröffnung beim Start überspringt.",
   "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D zum Fahren, Space für die Handbremse, Shift für Sport",
-  "The stick drives. Double-tap the screen for the handbrake.": "Der Stick steuert. Doppeltippen auf den Bildschirm für die Handbremse."
+  "The stick drives. Double-tap the screen for the handbrake.": "Der Stick steuert. Doppeltippen auf den Bildschirm für die Handbremse.",
+  "Check in": "Einchecken",
+  "Locked: the key is at the front desk.": "Verschlossen: Der Schlüssel liegt an der Rezeption.",
+  "Hi there! Checking in?": "Hallo! Wollen Sie einchecken?",
+  "Yeah, should be a reservation.": "Ja, da sollte eine Reservierung sein.",
+  "Got it. Room {n}, up the stairs. Here's your key.": "Alles klar. Zimmer {n}, die Treppe hoch. Hier ist Ihr Schlüssel.",
+  "Got it. Room {n}, down the corridor. Here's your key.": "Alles klar. Zimmer {n}, den Flur entlang. Hier ist Ihr Schlüssel.",
+  "Enjoy your stay!": "Genießen Sie Ihren Aufenthalt!",
+  "Alright. First thing, get checked in and drop my bag.": "Gut. Zuerst einchecken und die Tasche loswerden.",
+  "Eh, the check-in can wait till later.": "Na, das Einchecken kann bis später warten."
  },
  "signPatterns": [
   [

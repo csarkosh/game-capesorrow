@@ -23,6 +23,7 @@ import yard from "../levels/yard.json" with { type: "json" };
 import { CAR_COMMANDS, createCapeSide } from "./game/car/side.js";
 import { CARAT_COMMANDS } from "./game/car/carPlaces.js";
 import { createNeedsSide } from "./game/needs/needsSide.js";
+import { createCheckInSide } from "./game/checkIn/checkInSide.js";
 import { INSIDE_COMMANDS } from "./game/doors.js";
 import { CLOCK_ASK, clockAt, startClock, stepClock } from "./game/dayClock.js";
 import { createSaveSide } from "./game/save/saveSide.js";
@@ -184,7 +185,8 @@ export const EMPTY_GAME: EmptyGame = {
   audio: () => playSound.session(),
   hud: createWalkHud,
   // The saved game is kept and put back by the outermost half (`game/save/saveSide.ts`): the host's own player only.
-  side: (host) => createSaveSide(host, createNeedsSide(host, createCapeSide(host, walkSide(host)))),
+  // The front desk's talk is played over the needs' half (`game/checkIn/checkInSide.ts`): its detective's line stands over a thought's.
+  side: (host) => createSaveSide(host, createCheckInSide(host, createNeedsSide(host, createCapeSide(host, walkSide(host))))),
   host: (_level, _seed, clock, o) => createHostSession(WALK, (holdStops(o.forest, savedStarts(o.forest.seed)), createWalkWorld(o.forest, true)), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
   join: (_level, _seed, transport, clock, o) => createClientSession(WALK, (holdStops(o.forest), createWalkWorld(o.forest, false)), transport, clock, { expectedLevelId: o.expectedLevelId }),
 };

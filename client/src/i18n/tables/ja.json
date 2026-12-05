@@ -566,7 +566,16 @@
   "The opening is not playing.": "オープニングは再生中ではありません。",
   "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskipはタイトルページのアドレス(?cmd=debug;coldskip)に付けるもので、プレイ時にオープニングをスキップします。",
   "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D で運転、Space でハンドブレーキ、Shift でスポーツ",
-  "The stick drives. Double-tap the screen for the handbrake.": "スティックで運転します。ハンドブレーキは画面をダブルタップします。"
+  "The stick drives. Double-tap the screen for the handbrake.": "スティックで運転します。ハンドブレーキは画面をダブルタップします。",
+  "Check in": "チェックイン",
+  "Locked: the key is at the front desk.": "施錠中: 鍵はフロントにあります。",
+  "Hi there! Checking in?": "いらっしゃいませ！チェックインですか？",
+  "Yeah, should be a reservation.": "ああ、予約があるはず。",
+  "Got it. Room {n}, up the stairs. Here's your key.": "かしこまりました。{n}号室は階段を上がったところです。こちらが鍵です。",
+  "Got it. Room {n}, down the corridor. Here's your key.": "かしこまりました。{n}号室は廊下の先です。こちらが鍵です。",
+  "Enjoy your stay!": "ごゆっくりどうぞ！",
+  "Alright. First thing, get checked in and drop my bag.": "よし。まずチェックインして、荷物を置こう。",
+  "Eh, the check-in can wait till later.": "まあ、チェックインは後でいいか。"
  },
  "signPatterns": [
   [

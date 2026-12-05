@@ -28,12 +28,20 @@ export type Nav = {
 
 export const nav: Nav = { seed: -1, waypoints: [], dest: null, next: 1 };
 
+/**
+ * The route to the destination as the map last made it: its length (null with no destination or no route yet) and its mode. Written by
+ * the minimap each frame after it brings the route up to date; read by the drive in's watch over the way to the lodging.
+ */
+export const routeSeen: { metres: number | null; profile: Profile } = { metres: null, profile: "foot" };
+
 /** Forgets everything, for a world of this seed (a different world's flags are no use). */
 export function resetNav(seed = -1): void {
   nav.seed = seed;
   nav.waypoints = [];
   nav.dest = null;
   nav.next = 1;
+  routeSeen.metres = null;
+  routeSeen.profile = "foot";
 }
 
 /** Makes the nav the world `seed`'s own, clearing it if it was another's. */

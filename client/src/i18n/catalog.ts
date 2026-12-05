@@ -43,7 +43,19 @@ const KEPT = new Set(["TITLE_LEAD", "TITLE_NAME", "TITLE"]);
 /** Which words of `words.ts` a screen reader alone reads. */
 const ARIA = new Set(["PAUSE_LABEL", "MAP_BUTTON_LABEL", "SPORT_LABEL", "HORN_LABEL", "MAP_ZOOM_IN", "MAP_ZOOM_OUT", "MAP_CENTRE", "MAP_OPEN"]);
 
+/** Which words of `words.ts` are lines a person says, shown as captions over a head. */
+const CAPTION_WORDS = new Set(["CLERK_HELLO", "DETECTIVE_RESERVATION", "CLERK_ROOM_UPSTAIRS", "CLERK_ROOM_CORRIDOR", "CLERK_ENJOY", "ARRIVAL_SAID", "WAIT_SAID"]);
+
 const WORD_CONTEXT: Record<string, string> = {
+  CHECK_IN: "Shown at a hotel's front desk; clicking checks the player in and gets the room's key. Short.",
+  ROOM_LOCKED: "Shown at a hotel room's shut door: the key has to be fetched from the front desk first.",
+  CLERK_HELLO: "A hotel clerk (friendly) greeting the detective who walks up to the front desk. A caption.",
+  DETECTIVE_RESERVATION: "The detective (a relaxed, plain-spoken man in his mid thirties) answering the clerk at the front desk. Masculine first-person forms are right here. A caption.",
+  CLERK_ROOM_UPSTAIRS: "A hotel clerk (friendly) giving the detective his key. {n} is a three-digit room number: keep the slot. The room is up the stairs. A caption.",
+  CLERK_ROOM_CORRIDOR: "A hotel clerk (friendly) giving the detective his key. {n} is a three-digit room number: keep the slot. The room is down the corridor. A caption.",
+  CLERK_ENJOY: "A hotel clerk (friendly) wishing the detective a good stay as he leaves the desk. A caption.",
+  ARRIVAL_SAID: "The detective (a relaxed, plain-spoken man in his mid thirties) saying to himself, in his car, first person, on arriving in a small port town. Masculine first-person forms are right here. A caption.",
+  WAIT_SAID: "The detective (a relaxed, plain-spoken man in his mid thirties) saying to himself, first person, that the hotel check-in can wait. Masculine first-person forms are right here. A caption.",
   NEW_GAME: "The title page's main button that starts a new game (a fresh start in the town).",
   RESUME: "The title page's first button, shown when the browser has a saved game: continues that game where the player left it.",
   LOADING: "The Play button's label while the world is being built (disabled).",
@@ -260,7 +272,7 @@ function wordEntries(): Entry[] {
   const out: Entry[] = [];
   for (const [name, value] of Object.entries(WORDS)) {
     if (typeof value !== "string" || KEPT.has(name)) continue;
-    out.push({ text: value, kind: ARIA.has(name) ? "aria" : "ui", context: WORD_CONTEXT[name] ?? name });
+    out.push({ text: value, kind: ARIA.has(name) ? "aria" : CAPTION_WORDS.has(name) ? "caption" : "ui", context: WORD_CONTEXT[name] ?? name });
   }
   out.push({ text: OPENING_WORDS.downloadLabel, kind: "ui", context: "A step of the loading screen: the town's files are downloading (beside a size and a percentage)." });
   out.push({ text: OPENING_WORDS.waiting, kind: "ui", context: "A loading step that has not started yet (beside the step's name). One word." });

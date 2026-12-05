@@ -17,6 +17,17 @@
  *   sentence stands until the next one's first word.
  * - **The hand-over**, at `seconds` on that clock: the wheel, the view and the HUD are the player's, with a hint for `DRIVE_HINT_MS` or until
  *   the first driving input. The car keeps itself going a little (`selfDrive.ts`); a pause is an ordinary one from here.
+ * - **The HUD's fade** (`reveal.ts`): the HUD is given back at nought and comes in over `REVEAL_MS` by the clock of the frames, the car's map
+ *   first and the hint last, by opacity alone, so the same with reduced motion. A pause, a party, or any other way out finishes it at once. The
+ *   map button and the Pause button stand through the drive and are no part of it.
+ * - **The way to the lodging**: the hand-over makes the lodging the map's destination (`mapAsk.to`, as the console's `map to lodging` does; the
+ *   large map is not opened) and puts the watch on (`WATCH_SEEN.on`), whose unit the car's map is; on foot the watch is the map, so it stays on
+ *   until the player puts it away (G, the map button or the console's `watch`).
+ * - **The detective's lines after it** (`arrival.ts`, `arrivalLines.ts`): the hand-over makes the watch over the way to the lodging and fetches the
+ *   two lines' voices. Stepped in `afterSync`, after the detective's side has set its caption, it says the arrival at the town's edge and the wait on
+ *   heading away, each once, each cutting what speech is under way, its caption set each frame until its last word ends by the time of play; a
+ *   line due in a pause waits for play, a wait for the arrival's caption to go, and a party cuts a line under way. Captions alone where no file is
+ *   committed.
  * - **A party**, or a second player in the world, ends it at once, with the hint. The car is let go only to a player at the controls: until
  *   then it stays held, and where a second player is in the world it is brought to rest where it stands.
  * - **The view's keys** (V, C) do nothing until the hand-over, with reduced motion too, where the script is the ordinary view's alone (`ORDINARY_VIEW`).
@@ -31,8 +42,8 @@
  *   then: the player does not drive, so the wheel is theirs in Drive.
  * - **Every way out** gives back the HUD, the view, the car and the sound, and stops the voice. What `inner` is, the side then is.
  *
- * An ordinary frame from the cut on allocates nothing. Before it the music's slices allocate what they work in, and a pause's two ends stop and make
- * the music's nodes.
+ * An ordinary frame from the cut on allocates nothing. Before it the music's slices allocate what they work in, a pause's two ends stop and make
+ * the music's nodes, and the HUD's fade allocates its levels in the frames it runs.
  */
 import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import type { WALK_SIDE, WalkSessionHost } from "../../game.js";
@@ -41,17 +52,24 @@ import { SEATED, type Car } from "../../sim/car/types.js";
 import type { WalkWorld, Walker } from "../../sim.js";
 import { CAR_HELD } from "../car/carHeld.js";
 import { setDriving } from "../car/sportMode.js";
+import { WATCH_SEEN } from "../hand/watchSeen.js";
+import { mapAsk } from "../map/mapCommand.js";
+import { mapDataFor } from "../map/mapData.js";
+import { nav, routeSeen } from "../map/mapNav.js";
 import type { ViewScript } from "../car/viewKeys.js";
 import { playSound, type PlaySound } from "../playSound.js";
 import { AWAY, resetAway } from "../town/away.js";
 import { modelsAhead } from "../town/modelsAhead.js";
 import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../words.js";
 import { tr } from "../../i18n/tr.js";
+import { newArrival, stepArrival, type Arrival, type ArrivalSeen } from "./arrival.js";
+import { ARRIVE, SAID_LINES, saidUrl, WAIT } from "./arrivalLines.js";
 import { createCues } from "./cues.js";
 import { driveBed, MUSIC_AFTER_S, MUSIC_OUT_S, MUSIC_STOP_S, type DriveBed, type DriveMusic } from "./driveMusic.js";
 import { driveShots, ORDINARY_VIEW } from "./driveShots.js";
 import { endStart, holdCar, restCar } from "./driveWorld.js";
 import { DRIVE_LINES, lineUrl, loadLines, type Line } from "./lines.js";
+import { REVEAL_MS, revealAt } from "./reveal.js";
 import { CARRY_S, createSelfDrive } from "./selfDrive.js";
 
 /** How long the controls' hint stands, ms. */
@@ -87,6 +105,8 @@ export type ScenePage = Pick<Document, "hidden" | "addEventListener" | "removeEv
 export type DriveInDeps = {
   /** The lines' voices, a null for one that did not load; never a throw. */
   load(lines: readonly Line[], signal: AbortSignal): Promise<readonly (AudioBuffer | null)[]>;
+  /** The arrival's and the wait's voices (`SAID_LINES`), fetched at the hand-over; the same contract. */
+  loadSaid(lines: readonly Line[], signal: AbortSignal): Promise<readonly (AudioBuffer | null)[]>;
   /** The time, seconds. */
   now(): number;
   page: ScenePage | null;
@@ -99,13 +119,13 @@ export type DriveInDeps = {
 type Side = typeof WALK_SIDE;
 type HostSessionOf = Parameters<Side["hostStarted"]>[0];
 
-/** The lines fetched and decoded on a context that needs no person's action. */
-function fetchLines(lines: readonly Line[], signal: AbortSignal): Promise<readonly (AudioBuffer | null)[]> {
+/** The lines fetched (each file's address found by `urlOf`) and decoded on a context that needs no person's action. */
+function fetchLines(lines: readonly Line[], signal: AbortSignal, urlOf: (file: string) => string | null = lineUrl): Promise<readonly (AudioBuffer | null)[]> {
   let ctx: OfflineAudioContext | null = null;
   return loadLines(
     lines,
     async (file) => {
-      const url = lineUrl(file);
+      const url = urlOf(file);
       if (url === null) throw new Error(`${file} is not in the build`);
       const got = await fetch(url, { signal });
       if (!got.ok) throw new Error(`${file}: ${got.status}`);
@@ -151,6 +171,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
   let hintUp = false;
   /** The seconds since the scene was over, until the models are let go on. */
   let since = 0;
+  /** The HUD's fade since the hand-over, ms, or -1 while none is under way. */
+  let revealMs = -1;
 
   // The voice.
   let voices: readonly (AudioBuffer | null)[] = [];
@@ -171,6 +193,29 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     },
     () => undefined,
   );
+
+  // The detective's lines after the hand-over: the watch over the way to the lodging, made at the hand-over.
+  let arrival: Arrival | null = null;
+  let saidVoices: readonly (AudioBuffer | null)[] = [];
+  /**
+   * The line whose caption stands (-1 none) and the seconds of play it has stood; the lines due and not yet said, by index (held through a
+   * pause and behind a caption that stands); the time of the last `afterSync` and whether the player had the controls then.
+   */
+  let saying = -1;
+  let sayingFor = 0;
+  const owed = [false, false];
+  let syncAt = 0;
+  let syncPlayed = false;
+  let lodgingId = -1;
+  const route = { metres: 0, profile: "foot" as "foot" | "drive" };
+  const seen: ArrivalSeen = { z: 0, keyed: false, party: false, dest: null, route: null };
+  const say = (i: number): void => {
+    host.ambient.cutSpeech();
+    const voice = saidVoices[i] ?? null;
+    if (voice !== null && sound.running()) host.ambient.speak(voice, VOICE_LEVEL);
+    saying = i;
+    sayingFor = 0;
+  };
 
   let music: DriveMusic | null = null;
   /** The bus's context has run since the cut. */
@@ -197,6 +242,13 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     covered = false;
     Object.assign(hud, real);
     if (alive && line !== null) hud.setPrompt(line, press);
+  };
+
+  /** The HUD whole at once, where its fade is under way. */
+  const finishReveal = (): void => {
+    if (revealMs < 0) return;
+    revealMs = -1;
+    hud.setReveal(null);
   };
 
   const hidden = (): boolean => page?.hidden === true;
@@ -248,6 +300,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     cues.end();
     unscript();
     drive.end();
+    finishReveal();
     uncover(alive);
     view.lockKeys(false);
   };
@@ -285,6 +338,20 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     music?.end(MUSIC_AFTER_S, MUSIC_OUT_S);
     cues.end();
     unscript();
+    // The HUD comes back at nought and fades in from here; the car's map is on, with the way to the lodging, and the large map stays shut.
+    hud.setReveal(revealAt(0));
+    revealMs = 0;
+    WATCH_SEEN.on = true;
+    mapAsk.to = "lodging";
+    // The watch over the way there, for the detective's two lines, and their voices.
+    arrival = newArrival();
+    lodgingId = mapDataFor(host.seed).places.find((p) => p.kind === "lodging")?.id ?? -1;
+    void (own.loadSaid ?? ((lines, signal) => fetchLines(lines, signal, saidUrl)))(SAID_LINES, loading.signal).then(
+      (got) => {
+        saidVoices = got;
+      },
+      () => undefined,
+    );
     uncover(true);
     view.lockKeys(false);
     drive.handOver();
@@ -327,6 +394,62 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     return null;
   };
 
+  /**
+   * The detective's lines after the hand-over, after the detective's side has set its own caption for the frame: the watch is told where the
+   * local player is (the driven car's place while they drive it), the key, a party, the destination against the lodging (a waypoint is
+   * another place) and the map's route, and a line due is said, its caption set each frame until its last word ends by the time the player has
+   * had the controls. A line due in a pause (the large map, where another destination is chosen, is the pause screen) is said as play
+   * resumes, and a wait due while the arrival's caption stands once it has gone; a party or the key drops what is owed, and a party cuts a
+   * line under way.
+   */
+  const sayInTown = (on: WalkWorld | undefined, self: Walker | undefined): void => {
+    // The caption's time is the player's time: a frame counts only after one the player had too, and a gap no pause was seen for counts none.
+    const at = now();
+    const isPlayed = played();
+    const dt = isPlayed && syncPlayed && at - syncAt <= GAP_S ? Math.max(0, at - syncAt) : 0;
+    syncAt = at;
+    syncPlayed = isPlayed;
+    if (on !== undefined && self !== undefined && arrival !== null) {
+      const car = carOf(self, on);
+      seen.z = car === null ? self.pos.z : car.z;
+      seen.keyed = self.key;
+      seen.party = inParty(on);
+      const dest = nav.seed === host.seed ? nav.dest : null;
+      seen.dest = dest === null ? null : dest.kind === "place" && dest.id === lodgingId ? "lodging" : "other";
+      if (routeSeen.metres === null) seen.route = null;
+      else {
+        route.metres = routeSeen.metres;
+        route.profile = routeSeen.profile;
+        seen.route = route;
+      }
+      const due = stepArrival(arrival, seen, way.townZ);
+      if (due === "arrive") owed[ARRIVE] = true;
+      else if (due === "wait") owed[WAIT] = true;
+      if (seen.party || seen.keyed) owed[ARRIVE] = owed[WAIT] = false;
+      // Nothing is said in a party: a line under way is cut, and its caption is not set again (the detective's side has set its own this frame).
+      if (seen.party && saying >= 0) {
+        host.ambient.cutSpeech();
+        saying = -1;
+      }
+    }
+    // This caption is set over whatever the sides within set at the foot of the view this frame, until the line's last word ends.
+    if (saying >= 0) {
+      const line = SAID_LINES[saying]!;
+      sayingFor += dt;
+      if (sayingFor < line.seconds - line.tail) hud.setHeard(line.words);
+      else saying = -1;
+    }
+    // A line due is said only while the player has the controls (the large map is the pause screen) and no caption stands: the arrival first.
+    if (saying < 0 && isPlayed) {
+      const next = owed[ARRIVE] ? ARRIVE : owed[WAIT] ? WAIT : -1;
+      if (next >= 0) {
+        owed[next] = false;
+        say(next);
+        hud.setHeard(SAID_LINES[next]!.words);
+      }
+    }
+  };
+
   /** This side has gone: what it had of the page may be another's now. */
   let gone = false;
   /** Lets go of all the scene has of the page, once, and leaves the detective's side alone. */
@@ -336,6 +459,12 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       modelsAhead.stop();
     }
     gone = true;
+    // The way to the lodging, asked at the hand-over and not yet taken up by the map, goes with the session.
+    if (arrival !== null && mapAsk.to === "lodging") mapAsk.to = null;
+    arrival = null;
+    saying = -1;
+    owed[ARRIVE] = owed[WAIT] = false;
+    finishReveal();
     const was = stage;
     stage = "done";
     page?.removeEventListener("visibilitychange", onVisibility);
@@ -379,6 +508,12 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       if (music !== null && world !== null && (stage === "handed" || stage === "done")) {
         if (!music.live()) music = null;
         else if (inParty(world)) music.end(0, MUSIC_STOP_S);
+      }
+      // The HUD's fade: finished at once by a pause or a party, else on by the frame.
+      if (revealMs >= 0) {
+        if (!played() || (world !== null && inParty(world))) finishReveal();
+        else if ((revealMs += dt * 1000) >= REVEAL_MS) finishReveal();
+        else hud.setReveal(revealAt(revealMs));
       }
       if (stage === "done" || world === null) return;
       if (stage === "waiting" || stage === "riding" || stage === "handed") {
@@ -433,6 +568,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       inner.afterSync(...args);
       if (covered) setDriving(false);
       framed = true;
+      if (arrival !== null) sayInTown(args[0] as WalkWorld | undefined, args[3] as Walker | undefined);
     },
     dispose() {
       letGo();
