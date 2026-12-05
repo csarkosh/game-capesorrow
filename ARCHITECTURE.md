@@ -2013,14 +2013,18 @@ the same town. The code is `client/src/game/coldOpen/`.
 
   - **Rendering.** Every buffer the scene plays is rendered once at its context's rate while the scene loads, from one queue
     (`COLD_RENDERS`, `coldQueue.ts`), what is heard first first. The arithmetic runs in the scene's own render worker
-    (`coldRender.worker.ts`, `coldRenders.ts`, `coldRenderWorker.ts`), made at the bus's unlock and ended with the scene, asked for
-    the whole queue at once and handing each render back as it is done with its channels transferred; the page only makes each
+    (`coldRender.worker.ts`, `coldRenders.ts`, `coldRenderWorker.ts`), made with the scene after Play (so its module loads while the
+    world does, and a ready word it sends before it is asked is heard), asked for the whole queue at once at the bus's unlock, ended
+    with the scene, and handing each render back as it is done with its channels transferred; the page only makes each
     buffer and fills it, a slice a frame (`renderSlices.ts`: no slice goes past `SLICE_MS`, 4 ms, of the page's clock, and a
     large buffer, `LARGE` samples or more, is made or filled first in a slice of its own). The worker says it is ready and
     that it is busy (every `BUSY_MS`, 250 ms of its own clock); a render waited on `RENDER_DEADLINE_MS` (2 s) with no word that the
-    worker is on its way to it is rendered by the page and the worker goes on with the rest, and one that never says a word
-    (`WORKER_LOAD_MS`, `WORKER_SILENT_MS`), errors or sends a reply that cannot be read is ended and the page renders the rest,
-    a slice a frame. Every instrument is a generator of grains (`Work`, `GRAIN`, `dsp.ts`) that the page's slicer or the worker's
+    worker is on its way to it is rendered by the page and the worker goes on with the rest. One that has said no word within
+    `WORKER_LOAD_MS` (10 s) of the first ask is kept and listened to while the page renders each job awaited until its first word
+    comes (said once), and the jobs after it are the worker's again (it renders the page's too, as it was asked for them all, and
+    those replies are let go); one that never speaks is ended with the scene. One that errors or sends a reply that cannot be read,
+    at any time, or that has spoken and then says nothing for `WORKER_SILENT_MS`, is ended and the page renders the rest, a slice
+    a frame. A start that fails after the side is made ends the worker with the rest of what it made. Every instrument is a generator of grains (`Work`, `GRAIN`, `dsp.ts`) that the page's slicer or the worker's
     whole run drives alike, so the samples are the same either way. The order: at its head the joints' snaps (ready long before the
     first visit, at 20 s of play), then the walk's first sounds (the street's echo, the steps at the walk's and the sprint's weight,
     the settled breath, the gutter, the frightened breath and the first creak), the motif's phrases `a0` to `a3` in visit order, then
