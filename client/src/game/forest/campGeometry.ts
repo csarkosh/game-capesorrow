@@ -18,6 +18,7 @@ import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { FIRE_RADIUS, LINE_POLE, LOG_LENGTH, LOG_THICK, TARP_DEEP, TARP_POLE, TARP_WIDE, type CampPlan, type CampTent, type CampThing } from "../../sim/forest/camp.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../town/meshBuilder.js";
+import { GRAVEL_LIFT } from "../town/padGeometry.js";
 import type { Fx, UvFrame } from "../town/townSurface.js";
 import { shifted, surfaceOf, unit, type Look } from "./cabinGeometry.js";
 
@@ -46,9 +47,15 @@ const TOWEL: Rgb = [0.62, 0.58, 0.48];
 const SINK = 0.03;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
+/**
+ * Why fabric came out white: `stucco` is a paintable layer, so the material multiplies its picture by `PAINT_GAIN` (2, which assumes the picture's mean is 0.5) and by the tint, but the stucco picture's real mean is 0.734,
+ * so a tint equal to the colour lands 1.47 times too bright (and the sun and the sky lift it on). A tint of the colour times `CLOTH` (0.5 / 0.734, and 0.8 more for dirt and age) lands the fabric at 0.8 of the plan's colour.
+ */
+const CLOTH = (0.5 / 0.734) * 0.8;
+const clothTint = (rgb: Rgb): Rgb => [rgb[0] * CLOTH, rgb[1] * CLOTH, rgb[2] * CLOTH];
 const fabricLook = (rgb: Rgb, id: number, y0: number, h: number): Look => ({
   layer: "stucco",
-  tint: rgb,
+  tint: clothTint(rgb),
   colour: rgb,
   wear: (p: Vec3): number => 0.08 + 0.5 * clamp01(1 - (p[1] - y0) / h),
   kind: "grime",
@@ -56,13 +63,13 @@ const fabricLook = (rgb: Rgb, id: number, y0: number, h: number): Look => ({
   kind2: "moss",
   shift: 2 * hash01(id, 5),
 });
-const litterLook = (id: number): Look => ({ layer: "mud", tint: [1.2, 1.1, 1.0], colour: LITTER, wear: 0.2, kind: "leaf", shift: 2 * hash01(id, 6) });
+const litterLook = (id: number): Look => ({ layer: "mud", tint: [0.95, 0.85, 0.72], colour: LITTER, wear: 0.2, kind: "leaf", shift: 2 * hash01(id, 6) });
 const steelLook = (rgb: Rgb, id: number): Look => ({ layer: "metal_aged", tint: [rgb[0] * 5, rgb[1] * 5, rgb[2] * 5], colour: rgb, wear: 0.35, kind: "rust", shift: 2 * hash01(id, 8) });
 const stoneLook = (id: number): Look => {
   const v = 0.8 + 0.3 * hash01(id, 41);
   return { layer: "stone", tint: [3.4 * v, 3.4 * v, 3.3 * v], colour: [STONE[0] * v, STONE[1] * v, STONE[2] * v], wear: 0.3, kind: "moss", shift: 2 * hash01(id, 42) };
 };
-const ashLook = (id: number): Look => ({ layer: "gravel", tint: [1.6, 1.6, 1.6], colour: ASH, wear: 0.1, kind: "grime", shift: 2 * hash01(id, 9) });
+const ashLook = (id: number): Look => ({ layer: "gravel", tint: [0.9, 0.9, 0.9], colour: ASH, wear: 0.1, kind: "grime", shift: 2 * hash01(id, 9) });
 
 /** The camp's frame and what it draws into. */
 class Cx {
@@ -323,70 +330,179 @@ function ridgeTent(c: Cx, t: CampTent, id: number): void {
   }
 }
 
-/** The dome tent, collapsed: a low rumpled sheet over its footprint and two bent pole arcs lying across it. */
+/** The dome tent, collapsed: one sheet over a 7 x 7 grid on a round, irregular outline, rising to lumps where its two bent poles hold it up, with a couple of sharp folds; smooth-shaded so that the light shows the rumple. */
 function fallenTent(c: Cx, t: CampTent, id: number): void {
   const { m } = c;
-  const { l, w, pt } = tentBits(c, t);
+  const { l, pt } = tentBits(c, t);
   const rgb = FABRIC[t.colour] as Rgb;
-  const fab = fabricLook(rgb, id, c.g(...pt(0, 0)), 0.3);
-  const lit = litterLook(id);
-  const NS = 5;
+  const litter = clothTint(LITTER);
+  const NS = 7;
+  // Heights over the ground at (a, b) in -1..1: the rim at 4 cm, a low rumple, a lump along each of two bent poles (one along a at b = 0.2, one along b at a = -0.2), and two folds.
+  const pole1 = 0.25 + 0.2 * hash01(id, 31);
+  const pole2 = 0.25 + 0.2 * hash01(id, 32);
+  const fold1 = -0.6 + 1.2 * hash01(id, 33);
+  const fold2 = -0.6 + 1.2 * hash01(id, 34);
   const hgt = (a: number, b: number): number => {
-    const ia = Math.round((a + 1) * 2);
-    const ib = Math.round((b + 1) * 2);
-    return 0.03 + (0.05 + 0.22 * hash01(id, 10 + ia * 8 + ib)) * (1 - 0.6 * Math.max(Math.abs(a), Math.abs(b)));
+    const r = Math.min(1, Math.hypot(a, b));
+    const env = Math.max(0, 1 - r * r);
+    const lump = (d: number, top: number): number => top * Math.pow(Math.max(0, 1 - d / 0.45), 1.5);
+    const ia = Math.round((a + 1) * 3);
+    const ib = Math.round((b + 1) * 3);
+    let h = 0.04 + 0.1 * hash01(id, 10 + ia * 8 + ib) * env + env * (lump(Math.abs(b - 0.2), pole1) + lump(Math.abs(a + 0.2), pole2));
+    // A fold: a crease across the sheet, a sharp dip.
+    h -= 0.07 * Math.max(0, 1 - Math.abs(a - fold1) / 0.09) * env;
+    h -= 0.06 * Math.max(0, 1 - Math.abs(b - fold2) / 0.09) * env;
+    // Over the bag that lies out from the door end, the cloth is drawn over it: 9 cm, 4 cm over the bag's top.
+    const over = Math.min(1, Math.max(0, (a - 0.05) / 0.2)) * Math.min(1, Math.max(0, (0.6 - Math.abs(b)) / 0.15));
+    return Math.min(0.46, Math.max(0.04, h, 0.09 * over));
   };
+  // The outline: the square mapped toward a disc (which pulls each corner in by about 0.55 m), the rim's radius varied by hash.
   const at = (ia: number, ib: number): Vec3 => {
-    const a = -1 + ia * 0.5;
-    const b = -1 + ib * 0.5;
-    const q = pt(a * l, b * w);
+    const a = -1 + (2 * ia) / (NS - 1);
+    const b = -1 + (2 * ib) / (NS - 1);
+    const dx = a * Math.sqrt(1 - (b * b) / 2);
+    const dz = b * Math.sqrt(1 - (a * a) / 2);
+    let x = 0.65 * dx + 0.35 * a;
+    let z = 0.65 * dz + 0.35 * b;
+    const rim = Math.max(Math.abs(a), Math.abs(b)) > 0.99 ? 1 : 0;
+    const k = 1 + rim * 0.18 * (hash01(id, 40 + ia * 8 + ib) * 2 - 1);
+    x *= k;
+    z *= k;
+    const q = pt(x * l, z * l);
     return [q[0], c.g(q[0], q[1]) + hgt(a, b), q[1]];
   };
-  for (let ia = 0; ia + 1 < NS; ia++) {
-    for (let ib = 0; ib + 1 < NS; ib++) {
-      const edge = ia === 0 || ib === 0 || ia === NS - 2 || ib === NS - 2;
-      c.face([at(ia, ib), at(ia + 1, ib), at(ia + 1, ib + 1), at(ia, ib + 1)], [0, 1, 0], edge && hash01(id, 90 + ia * 4 + ib) < 0.5 ? lit : fab, { back: true });
-    }
+  const rows: Vec3[][] = [];
+  for (let ia = 0; ia < NS; ia++) {
+    const row: Vec3[] = [];
+    for (let ib = 0; ib < NS; ib++) row.push(at(ia, ib));
+    rows.push(row);
   }
-  // Two bent pole arcs lying on the sheet along a row and a column of stations.
+  const rimAt = (i: number, j: number): boolean => i === 0 || j === 0 || i === NS - 1 || j === NS - 1;
+  const mid = pt(0, 0);
+  m.grid(rows, [mid[0], c.g(mid[0], mid[1]) - 1, mid[1]], {
+    colour: (i, j) => (rimAt(i, j) ? ([LITTER[0] * 1.2 + rgb[0] * 0.5, LITTER[1] * 1.2 + rgb[1] * 0.5, LITTER[2] * 1.2 + rgb[2] * 0.5] as Rgb) : rgb),
+    tint: (i, j) => (rimAt(i, j) ? ([litter[0] * 0.5 + clothTint(rgb)[0] * 0.5, litter[1] * 0.5 + clothTint(rgb)[1] * 0.5, litter[2] * 0.5 + clothTint(rgb)[2] * 0.5] as Rgb) : clothTint(rgb)),
+    layer: "stucco",
+    uv: (i, j) => [((rows[i] as Vec3[])[j] as Vec3)[0], ((rows[i] as Vec3[])[j] as Vec3)[2]],
+    wear: (i, j) => [rimAt(i, j) ? 0.5 : 0.25, "grime"],
+    wear2: () => [0.15, "leaf"],
+  });
+  // Two bent pole arcs, half out of the fabric: under it across the middle, out on it at both ends.
   const pole: Rgb = [0.2, 0.2, 0.18];
-  for (let k = 0; k + 1 < NS; k++) {
-    const a = at(k, 3);
-    const b = at(k + 1, 3);
-    m.prism([a[0], a[1] + 0.025, a[2]], [b[0], b[1] + 0.025, b[2]], 0.013, 4, pole, null);
-    const a2 = at(1, k);
-    const b2 = at(1, k + 1);
-    m.prism([a2[0], a2[1] + 0.025, a2[2]], [b2[0], b2[1] + 0.025, b2[2]], 0.013, 4, pole, null);
-  }
+  const arc = (f: (u: number) => readonly [number, number]): void => {
+    const us = [-1.15, -0.8, -0.4, 0, 0.4, 0.8, 1.15];
+    const pts = us.map((u): Vec3 => {
+      const [a, b] = f(u);
+      const q = pt(a * l, b * l);
+      const inside = Math.hypot(a, b) < 0.75;
+      return [q[0], c.g(q[0], q[1]) + hgt(Math.max(-1, Math.min(1, a)), Math.max(-1, Math.min(1, b))) + (inside ? -0.02 : 0.035), q[1]];
+    });
+    for (let k = 0; k + 1 < pts.length; k++) m.prism(pts[k] as Vec3, pts[k + 1] as Vec3, 0.014, 4, pole, null);
+  };
+  arc((u) => [u, 0.2 + 0.05 * u]);
+  arc((u) => [-0.2 - 0.05 * u, u]);
 }
 
-/** A flat, empty sleeping bag, 1.9 x 0.7 and 6 cm thick, quilted in three, following the ground; `cu` metres along the tent's axis from its centre. */
+/**
+ * A flat, empty sleeping bag lying half out of the door end: 1.9 m long, 0.7 wide, at most 5 cm thick over the ground with rounded long edges (a three-step profile), four shallow grooves across it, its top end folded open
+ * (a 25 cm flap of lining laid back over it), and lying a little crooked (the triple (20, 99, 101), about 11 degrees, a side by hash). Follows the ground at every vertex.
+ */
 function sleepingBag(c: Cx, t: CampTent, cu: number, id: number): void {
-  const { ux, uz, vx, vz, pt } = tentBits(c, t);
+  const { m } = c;
+  const { ux, uz, vx, vz, cx, cz } = tentBits(c, t);
   const pick = hash01(c.p.hash, 90) < 0.5 ? ([0.36, 0.1, 0.1] as Rgb) : ([0.1, 0.14, 0.3] as Rgb);
-  const shade = (k: number): Rgb => {
-    const s = 0.92 + 0.08 * (k % 2);
-    return [pick[0] * s, pick[1] * s, pick[2] * s];
-  };
-  const HL = 0.95;
+  const sg = hash01(c.p.hash, 91) < 0.5 ? -1 : 1;
+  // The bag's axes: the tent's axis turned by the triple.
+  const cs = 99 / 101;
+  const sn = (sg * 20) / 101;
+  const bx = ux * cs + vx * sn;
+  const bz = uz * cs + vz * sn;
+  const wx = -bz;
+  const wz = bx;
+  const ox = cx + ux * cu;
+  const oz = cz + uz * cu;
   const HW = 0.35;
-  const TH = 0.06;
-  const at = (a: number, b: number): [number, number] => pt(cu + a, b);
-  const top = (a: number, b: number): Vec3 => {
-    const q = at(a, b);
-    return [q[0], c.g(q[0], q[1]) + TH, q[1]];
-  };
-  const foot = (a: number, b: number): Vec3 => {
-    const q = at(a, b);
-    return [q[0], c.g(q[0], q[1]) - SINK, q[1]];
-  };
-  const seg = [-HL, -HL / 3, HL / 3, HL];
-  for (let k = 0; k < 3; k++) c.face([top(seg[k] as number, -HW), top(seg[k + 1] as number, -HW), top(seg[k + 1] as number, HW), top(seg[k] as number, HW)], [0, 1, 0], shade(k));
-  for (const sv of [-1, 1] as const) {
-    for (let k = 0; k < 3; k++) c.face([foot(seg[k] as number, sv * HW), foot(seg[k + 1] as number, sv * HW), top(seg[k + 1] as number, sv * HW), top(seg[k] as number, sv * HW)], [vx * sv, 0, vz * sv], shade(k + 1));
-  }
-  for (const sg of [-1, 1] as const) c.face([foot(sg * HL, -HW), foot(sg * HL, HW), top(sg * HL, HW), top(sg * HL, -HW)], [ux * sg, 0, uz * sg], shade(1));
+  // Rows along the bag (position, share of the thickness): a rounded foot end, four grooves, a rounded head end where the flap folds back.
+  const seams = [1, 2, 3, 4].map((k) => -0.95 + (1.65 * k) / 5);
+  const R: [number, number][] = [[-0.95, 0], [-0.93, 0.6], [-0.89, 1]];
+  for (const s of seams) R.push([s - 0.04, 1], [s, 0.72], [s + 0.04, 1]);
+  R.push([0.66, 1], [0.69, 0.6], [0.7, 0.2]);
+  const COLS: [number, number][] = [[-HW, 0], [-HW + 0.02, 0.035], [-HW + 0.06, 0.05], [0, 0.05], [HW - 0.06, 0.05], [HW - 0.02, 0.035], [HW, 0]];
+  const pos = (a: number, b: number): [number, number] => [ox + bx * a + wx * b, oz + bz * a + wz * b];
+  const rows: Vec3[][] = R.map(([a, f]) => COLS.map(([b, h]): Vec3 => {
+    const q = pos(a, b);
+    return [q[0], c.g(q[0], q[1]) + h * f, q[1]];
+  }));
+  const mid = pos(0, 0);
+  const tint = clothTint(pick);
+  const segOf = (i: number): number => seams.filter((s) => (R[i] as [number, number])[0] > s + 0.01).length;
+  m.grid(rows, [mid[0], c.g(mid[0], mid[1]) - 1, mid[1]], {
+    colour: (i) => scaled3(pick, segOf(i) % 2 === 0 ? 1 : 0.88),
+    tint: (i) => scaled3(tint, segOf(i) % 2 === 0 ? 1 : 0.88),
+    layer: "stucco",
+    uv: (i, j) => [(R[i] as [number, number])[0], (COLS[j] as [number, number])[0]],
+    wear: () => [0.3, "grime"],
+    wear2: () => [0.12, "leaf"],
+  });
+  // The folded-back flap: lining, 2.5 cm over the bag's top, from the head end back 25 cm.
+  const FR: [number, number][] = [[0.72, 0.045], [0.69, 0.07], [0.62, 0.075], [0.47, 0.075]];
+  const FC = [-0.3, 0, 0.3];
+  const frows: Vec3[][] = FR.map(([a, h]) => FC.map((b): Vec3 => {
+    const q = pos(a, b);
+    return [q[0], c.g(q[0], q[1]) + h, q[1]];
+  }));
+  const lining: Rgb = [0.5, 0.5, 0.46];
+  m.grid(frows, [mid[0], c.g(mid[0], mid[1]) - 1, mid[1]], { colour: lining, tint: clothTint(lining), layer: "stucco", uv: (i, j) => [(FR[i] as [number, number])[0], (FC[j] as number)], wear: () => [0.3, "grime"] });
   void id;
+}
+
+const scaled3 = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
+
+// ---------------------------------------------------------------------------------------------------------------- the trodden ground
+
+/**
+ * A patch of trodden earth in the flat layer, as the foot paths' strips are laid (`pathGeometry.ts`: the mud layer, the path's lift, each vertex at the ground's own height): an irregular blob of 16 rim stations whose radius
+ * runs from `rMin` to `rMax` by hash, with a middle ring and a centre fan, darker toward the middle. `step` raises it a few millimetres over a patch laid before it, so that two that meet are not one depth.
+ */
+function patch(c: Cx, b: MeshBuilder, x: number, z: number, rMin: number, rMax: number, id: number, step: number): void {
+  const N = 16;
+  const R = Array.from({ length: N }, (_, k) => rMin + (rMax - rMin) * hash01(id, k));
+  const shade = [0.7, 0.88, 1];
+  const rows: Vec3[][] = [0, 1, 2].map((ring) => Array.from({ length: N + 1 }, (_, j): Vec3 => {
+    const a = ((j % N) / N) * Math.PI * 2;
+    const r = ring === 0 ? 0 : (ring === 1 ? 0.55 : 1) * (R[j % N] as number);
+    const px = x + Math.cos(a) * r;
+    const pz = z + Math.sin(a) * r;
+    return [px, c.g(px, pz) + GRAVEL_LIFT + step, pz];
+  }));
+  b.grid(rows, [x, c.g(x, z) - 20, z], {
+    colour: (i, j) => {
+      const v = (shade[i] as number) * (0.92 + 0.16 * hash01(id, 40 + (j % N)));
+      return [0.62 * 0.67 * v, 0.55 * 0.67 * v, 0.42 * 0.67 * v];
+    },
+    layer: "mud",
+    uv: (i, j) => [(rows[i] as Vec3[])[j]?.[0] ?? 0, (rows[i] as Vec3[])[j]?.[2] ?? 0],
+  });
+}
+
+/** The camp's trodden ground: round the fire ring (2.2 to 3.2 m), at each standing tent's door and under the tarp (1.0 to 1.4 m). */
+function ground(c: Cx): MeshArrays | null {
+  const p = c.p;
+  const b = new MeshBuilder();
+  const f = c.w(p.fire.s, p.fire.f, 0);
+  patch(c, b, f[0], f[2], 2.2, 3.2, p.hash + 7001, 0);
+  let k = 1;
+  for (const t of p.tents) {
+    if (t.state === 2) continue;
+    const { cx, cz, ux, uz, l } = tentBits(c, t);
+    patch(c, b, cx + ux * (l + 0.6), cz + uz * (l + 0.6), 1.0, 1.4, p.hash + 7010 + k, 0.004 * k);
+    k++;
+  }
+  if (p.tarp !== null) {
+    const q = c.w(p.tarp.s, p.tarp.f, 0);
+    patch(c, b, q[0], q[2], 1.0, 1.4, p.hash + 7020, 0.004 * k);
+  }
+  return b.vertices > 0 ? b.take() : null;
 }
 
 // ---------------------------------------------------------------------------------------------------------------- things
@@ -465,11 +581,12 @@ function cooler(c: Cx, t: CampThing): void {
   const uz = t.az;
   const hu = 0.19;
   const hv = 0.3;
-  const body: Look = { layer: "metal_painted", tint: [COOLER[0] * 3, COOLER[1] * 3, COOLER[2] * 3], colour: COOLER, wear: 0.35, kind: "grime" };
+  const body: Look = { layer: "stucco", tint: clothTint(COOLER), colour: COOLER, wear: 0.35, kind: "grime" };
+  const lid: Look = { layer: "stucco", tint: clothTint(LID), colour: LID, wear: 0.25, kind: "grime" };
   c.box(cc[0], cc[2], ux, uz, hu, hv, 0, 0.4, true, body, t.tipped ? [0.05, 0.05, 0.05] : body);
   const g0 = c.g(cc[0], cc[2]);
   if (!t.tipped) {
-    c.box(cc[0], cc[2], ux, uz, hu + 0.015, hv + 0.015, 0.4, 0.45, false, LID);
+    c.box(cc[0], cc[2], ux, uz, hu + 0.015, hv + 0.015, 0.4, 0.45, false, lid);
     return;
   }
   // The lid hinged back past upright (100 degrees), on the rear edge: a sheet, blue outside and grey within.
@@ -480,7 +597,7 @@ function cooler(c: Cx, t: CampThing): void {
   const ly = 0.98 * 0.38;
   const vx = -uz;
   const vz = ux;
-  c.face([[hx + vx * -hv, y, hz + vz * -hv], [hx + vx * hv, y, hz + vz * hv], [hx + vx * hv + ux * lx, y + ly, hz + vz * hv + uz * lx], [hx + vx * -hv + ux * lx, y + ly, hz + vz * -hv + uz * lx]], [-ux, 0.2, -uz], LID, { back: { colour: [0.5, 0.5, 0.48] } });
+  c.face([[hx + vx * -hv, y, hz + vz * -hv], [hx + vx * hv, y, hz + vz * hv], [hx + vx * hv + ux * lx, y + ly, hz + vz * hv + uz * lx], [hx + vx * -hv + ux * lx, y + ly, hz + vz * -hv + uz * lx]], [-ux, 0.2, -uz], lid, { back: { colour: [0.5, 0.5, 0.48] } });
 }
 
 function backpack(c: Cx, t: CampThing): void {
@@ -647,7 +764,7 @@ function line(c: Cx): void {
   const dl = Math.hypot(dx, dz);
   const tx = dx / dl;
   const tz = dz / dl;
-  c.face([[mid[0] - tx * 0.3, mid[1] - 0.01, mid[2] - tz * 0.3], [mid[0] + tx * 0.3, mid[1] - 0.01, mid[2] + tz * 0.3], [mid[0] + tx * 0.3, mid[1] - 0.42, mid[2] + tz * 0.3], [mid[0] - tx * 0.3, mid[1] - 0.42, mid[2] - tz * 0.3]], [-tz, 0, tx], TOWEL, { back: { colour: [0.5, 0.47, 0.38] } });
+  c.face([[mid[0] - tx * 0.3, mid[1] - 0.01, mid[2] - tz * 0.3], [mid[0] + tx * 0.3, mid[1] - 0.01, mid[2] + tz * 0.3], [mid[0] + tx * 0.3, mid[1] - 0.42, mid[2] + tz * 0.3], [mid[0] - tx * 0.3, mid[1] - 0.42, mid[2] - tz * 0.3]], [-tz, 0, tx], { layer: "stucco", tint: clothTint(TOWEL), colour: TOWEL, wear: 0.3, kind: "grime" }, { back: { colour: [0.5, 0.47, 0.38] } });
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the far form
@@ -737,12 +854,12 @@ function sheet(c: Cx, x: number, z: number, tx: number, tz: number, hw: number, 
 // ---------------------------------------------------------------------------------------------------------------- entry points
 
 /** One camp's arrays at a level of detail, in slices (the scheduler's discipline: a slice of the work, then a yield). */
-export function* campSlices(plan: CampPlan, lod: CampLod): Slices<{ solid: MeshArrays | null }> {
+export function* campSlices(plan: CampPlan, lod: CampLod): Slices<{ solid: MeshArrays | null; flat: MeshArrays | null }> {
   const m = new MeshBuilder();
   const c = new Cx(m, plan);
   if (lod === 1) {
     far(c);
-    return { solid: m.vertices > 0 ? m.take() : null };
+    return { solid: m.vertices > 0 ? m.take() : null, flat: null };
   }
   fire(c);
   if (sliceDue()) yield;
@@ -757,11 +874,11 @@ export function* campSlices(plan: CampPlan, lod: CampLod): Slices<{ solid: MeshA
   tarp(c);
   line(c);
   things(c);
-  return { solid: m.vertices > 0 ? m.take() : null };
+  return { solid: m.vertices > 0 ? m.take() : null, flat: ground(c) };
 }
 
 /** One camp's arrays, built at once. */
-export function campArrays(plan: CampPlan, lod: CampLod): { solid: MeshArrays | null } {
+export function campArrays(plan: CampPlan, lod: CampLod): { solid: MeshArrays | null; flat: MeshArrays | null } {
   const it = campSlices(plan, lod);
   for (;;) {
     const r = it.next();

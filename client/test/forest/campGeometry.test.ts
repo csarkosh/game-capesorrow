@@ -7,6 +7,7 @@ import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
 import { campArrays, type MeshArrays } from "../../src/game/forest/campGeometry.js";
 import { campPlan, type CampPlan } from "../../src/sim/forest/camp.js";
+import { GRAVEL_LIFT } from "../../src/game/town/padGeometry.js";
 import { deviation } from "../roadside/deviation.js";
 import { unsafePatches } from "../townWorld/townFaces.js";
 import { trianglesOf, type Tri } from "../townWorld/nearPlanes.js";
@@ -56,7 +57,7 @@ const key = (a: MeshArrays): string => {
 };
 
 describe("a camp's mesh", () => {
-  it("is well formed at both levels, within the vertex budgets (near 500 to 4,000, far under 120)", () => {
+  it("is well formed at both levels, within the vertex budgets (near 500 to 5,000, far under 120)", () => {
     let lo = Infinity;
     let hi = 0;
     let fhi = 0;
@@ -69,7 +70,7 @@ describe("a camp's mesh", () => {
       const nv = n.positions.length / 3;
       const fv = f.positions.length / 3;
       expect(nv, `variant ${p.variant}`).toBeGreaterThanOrEqual(500);
-      expect(nv).toBeLessThanOrEqual(4000);
+      expect(nv).toBeLessThanOrEqual(5000);
       expect(fv).toBeLessThan(120);
       lo = Math.min(lo, nv);
       hi = Math.max(hi, nv);
@@ -172,7 +173,7 @@ describe("a camp's mesh", () => {
     }
   }, 120_000);
 
-  it("keeps a fallen tent's fabric under 0.4 m over the ground, and a sleeping bag under 8 cm thick", () => {
+  it("keeps a fallen tent's fabric under 0.5 m over the ground, and a sleeping bag under 8 cm thick", () => {
     for (const p of camps.filter((c) => c.variant === 1)) {
       const t = p.tents[0] as CampPlan["tents"][number];
       const c = world(p, t.s, t.f);
@@ -183,7 +184,9 @@ describe("a camp's mesh", () => {
         const z = a.positions[i + 2] as number;
         if (Math.hypot(x - c[0], z - c[1]) < 1.6) top = Math.max(top, (a.positions[i + 1] as number) - elevationSampleAt(SEED, x, z).h);
       }
-      expect(top).toBeLessThanOrEqual(0.4);
+      expect(top).toBeLessThanOrEqual(0.5);
+      // A rumpled heap: lumps where the poles hold it, not a flat sheet.
+      expect(top).toBeGreaterThanOrEqual(0.25);
     }
     // A bag: every vertex of the bag lies within 6 cm of the ground over its footprint; here the rule is read as the whole near mesh's lowest slab near the door end of a fallen tent.
     for (const p of camps.filter((c) => c.variant === 1)) {
@@ -195,9 +198,31 @@ describe("a camp's mesh", () => {
         const z = a.positions[i + 2] as number;
         const d = (x - c[0]) * t.ax + (z - c[1]) * t.az;
         const across = Math.abs(-(x - c[0]) * t.az + (z - c[1]) * t.ax);
-        // Beyond the tent's edge (past 1.3 m along the axis) and within the bag's width: only the bag lies there.
-        if (d > 1.3 && d < 2.9 && across < 0.4) expect((a.positions[i + 1] as number) - elevationSampleAt(SEED, x, z).h).toBeLessThanOrEqual(0.081);
+        // Beyond the tent's edge (past 1.5 m along the axis (beyond the heap's rim and its pole arcs' ends)) and within the bag's width: only the bag lies there.
+        if (d > 1.5 && d < 2.9 && across < 0.4) expect((a.positions[i + 1] as number) - elevationSampleAt(SEED, x, z).h).toBeLessThanOrEqual(0.081);
       }
+    }
+  }, 120_000);
+
+  it("lays the trodden earth in the flat layer at the near level only: well formed, each vertex at the ground's height plus the path's lift (to 2 cm), within 8 m, round the fire out to 2.2 m", () => {
+    for (const p of camps) {
+      expect(campArrays(p, 1).flat).toBeNull();
+      const f = campArrays(p, 0).flat as MeshArrays;
+      expect(f).not.toBeNull();
+      wellFormed(f);
+      const fc = world(p, p.fire.s, p.fire.f);
+      let reach = 0;
+      for (let i = 0; i < f.positions.length; i += 3) {
+        const x = f.positions[i] as number;
+        const y = f.positions[i + 1] as number;
+        const z = f.positions[i + 2] as number;
+        expect(Math.hypot(x - p.x, z - p.z)).toBeLessThan(8);
+        const d = y - elevationSampleAt(SEED, x, z).h - GRAVEL_LIFT;
+        expect(d, `v${p.variant}`).toBeGreaterThanOrEqual(-0.001);
+        expect(d).toBeLessThanOrEqual(0.02);
+        reach = Math.max(reach, Math.hypot(x - fc[0], z - fc[1]));
+      }
+      expect(reach).toBeGreaterThanOrEqual(2.2);
     }
   }, 120_000);
 });
