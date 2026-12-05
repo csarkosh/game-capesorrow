@@ -101,6 +101,9 @@ const DEAD_FACE: Rgb = [0.34, 0.33, 0.3];
 
 /** The metres from the pad's ground to the canopy's underside and the sign's box, and the sign's size. */
 const CANOPY_UNDER = 4.4;
+/** How far under the canopy's underside its lamps hang (over the ground at its middle: its panels are 3 cm under the slab), and the height of a lamp post's lens over the ground, metres. */
+export const CANOPY_LAMP_DROP = CANOPY_UNDER - 0.2;
+export const LAMP_LENS_HEIGHT = 6.9;
 const CANOPY_THICK = 0.55;
 const SIGN_BOX = { low: 6.4, high: 3.5, half: 1.5, thick: 0.15 } as const;
 const PANEL_HALF_ALONG = 0.9;
@@ -306,7 +309,7 @@ function posts(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, gr
       m.box(x, p.z, y + 7.0, tan[0], tan[1], 0.45, 0.16, 0.18, STEEL_DARK, STEEL);
     });
     if (lod === 1 || dead) return;
-    const lens: Vec3[] = [[x - tan[0] * 0.38, y + 6.99, p.z - tan[1] * 0.38], [x + tan[0] * 0.38, y + 6.99, p.z + tan[1] * 0.38], [x + tan[0] * 0.38 + tan[1] * 0.1, y + 6.99, p.z + tan[1] * 0.38 - tan[0] * 0.1], [x - tan[0] * 0.38 + tan[1] * 0.1, y + 6.99, p.z - tan[1] * 0.38 - tan[0] * 0.1]];
+    const lens: Vec3[] = [[x - tan[0] * 0.38, y + LAMP_LENS_HEIGHT + 0.09, p.z - tan[1] * 0.38], [x + tan[0] * 0.38, y + 6.99, p.z + tan[1] * 0.38], [x + tan[0] * 0.38 + tan[1] * 0.1, y + 6.99, p.z + tan[1] * 0.38 - tan[0] * 0.1], [x - tan[0] * 0.38 + tan[1] * 0.1, y + 6.99, p.z - tan[1] * 0.38 - tan[0] * 0.1]];
     if (lit) m.withHours(hoursNightCode("always", hash, 60 + k), () => m.withGlow(LENS_GLOW, () => m.poly(lens, [0, -1, 0], LAMP_COLOUR.sodium)));
   });
   if (lod === 1) return;

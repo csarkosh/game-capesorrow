@@ -13,6 +13,7 @@ import { STRUCT, channelCode, channelLens, fillStands, lampStands, lensOf, pylon
 import { pylonBoxes } from "../../sim/town/bridgeDeck.js";
 import { frameAt } from "./railGeometry.js";
 import { railWorld } from "./railWorld.js";
+import { stationLampsNear } from "./padLamps.js";
 import { swingLights } from "./swingGeometry.js";
 
 /** At most this many of the bridge's lamps enter the list at a time, the nearest to the eye. */
@@ -86,7 +87,7 @@ export function bridgeLamps(seed: number): readonly Lamp[] {
 const NEAREST: Lamp[] = [];
 
 /**
- * The bridge's lamps nearest the eye at (`ex`, `ey`, `ez`), at most `BRIDGE_LAMPS_MAX`, nearest first; the empty list at once for an eye beyond `LAMP_REACH` of every lamp's box (the whole of the day's and the town's frames
+ * The bridge's lamps, and the gas stations', nearest the eye at (`ex`, `ey`, `ez`), at most `BRIDGE_LAMPS_MAX`, nearest first; the empty list at once for an eye beyond `LAMP_REACH` of every lamp's box (the whole of the day's and the town's frames
  * pay the one pass over the lamps' bounding box). The array is the module's own and is read before the next call.
  */
 export function nearestBridgeLamps(seed: number, ex: number, ey: number, ez: number): readonly Lamp[] {
@@ -100,6 +101,9 @@ export function nearestBridgeLamps(seed: number, ex: number, ey: number, ez: num
     const b = near[i] as Bridge;
     if (b !== town) insertNearest(bridgeLampsOf(b), ex, ey, ez);
   }
+  // The gas stations' lamps (`padLamps.ts`): those open round the clock whose z is within the lamps' reach of the eye, none for the common eye.
+  const stations = stationLampsNear(seed, ez);
+  if (stations.length > 0) insertNearest(stations, ex, ey, ez);
   return NEAREST;
 }
 
