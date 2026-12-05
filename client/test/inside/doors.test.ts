@@ -20,7 +20,7 @@ const SEED = 20261121;
 const room = (id: number): InsideRoom => roomOf(SEED, id) as InsideRoom;
 
 const walker = (pos: { x: number; y: number; z: number }, inside: Inside = newInside()): Walker => ({
-  id: 1, pos, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside, order: { item: -1, ticks: 0 },
+  id: 1, pos, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside, order: { item: -1, ticks: 0 }, key: false,
 });
 const atStreet = (id: number, inside: Inside = newInside()): Walker => {
   const at = arriveOut(room(id));

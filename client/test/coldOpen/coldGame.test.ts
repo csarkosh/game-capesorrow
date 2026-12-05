@@ -401,7 +401,7 @@ function scripted(at: Record<number, SceneBeat[]> = {}) {
 }
 
 const state = (tick: number, players: Map<number, Walker> = new Map()): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [], clockShift: 0 });
-const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } });
+const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 }, key: false });
 
 describe("the named looks for looking", () => {
   const differing = (look: typeof COLD_LOOK): string[] => (Object.keys(COLD_LOOK) as (keyof typeof COLD_LOOK)[]).filter((k) => look[k] !== COLD_LOOK[k]).sort();

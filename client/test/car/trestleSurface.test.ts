@@ -67,9 +67,9 @@ describe("the surface on a jetty's cap", () => {
 });
 
 describe("the version", () => {
-  it("is a tunable of the place (the level id), and the wire's protocol stands at 8", () => {
+  it("is a tunable of the place (the level id), and the wire's protocol stands at 9", () => {
     expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(3);
     expect(PORTASHTON_PLACE.tunables?.CAR_SURFACE_RULE).toBe(3);
-    expect(WALK_PROTOCOL).toBe(8);
+    expect(WALK_PROTOCOL).toBe(9);
   });
 });

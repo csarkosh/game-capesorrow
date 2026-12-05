@@ -30,7 +30,7 @@ const { anchor } = siteFor(SEED);
 
 const ride = (car: number, seat: number, phase: Ride["phase"], ticks = 0): Ride => ({ car, seat, phase, ticks });
 const mover = (id: number, r: Ride, x = 0): WalkMover => ({
-  id, pos: { x, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, yaw: 1, pitch: 0, grounded: true, ride: r, inside: newInside(), needs: newNeeds(), order: { item: -1, ticks: 0 },
+  id, pos: { x, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, yaw: 1, pitch: 0, grounded: true, ride: r, inside: newInside(), needs: newNeeds(), order: { item: -1, ticks: 0 }, key: false,
 });
 const aCar = (id: number, more: Partial<Car> = {}): Car => ({
   id, x: 100.25, y: 2.5, z: -300.5, hx: 0.6, hz: 0.8, speed: 27.3, slip: -1.5, steer: 0.31, yaw: 0, gear: 1, rpm: IDLE_RPM, shift: 0,
@@ -76,8 +76,8 @@ describe("the car on the wire", () => {
     expect([b.id, b.controls.handbrake, b.lights]).toEqual([3, true, false]);
   }, timeLimit(60_000));
 
-  it("is laid out as designed: the mover is 57 bytes and the car 39, the car's fields at their offsets", () => {
-    expect([MOVER_BYTES, CAR_BYTES, WALK_PROTOCOL]).toEqual([58, 39, 8]);
+  it("is laid out as designed: the mover is 59 bytes and the car 39, the car's fields at their offsets", () => {
+    expect([MOVER_BYTES, CAR_BYTES, WALK_PROTOCOL]).toEqual([59, 39, 9]);
     const bytes = encodeWalkSnapshot(snap);
     const v = new DataView(bytes);
     const mover1 = 14 + MOVER_BYTES;

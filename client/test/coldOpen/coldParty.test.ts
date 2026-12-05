@@ -14,7 +14,7 @@ import { COLD_LOOK } from "../../src/game/coldOpen/coldGame.js";
  * handed to the detective's session, and the page's street opening, which was made at Play, is ended with it.
  */
 
-const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } });
+const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 }, key: false });
 const state = (tick: number): WalkState => ({ tick, players: new Map([[1, walker()]]), nextEntityId: 1, rngSeed: 1, cars: [], clockShift: 0 });
 
 function fakeHost() {

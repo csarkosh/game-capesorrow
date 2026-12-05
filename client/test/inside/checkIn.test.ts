@@ -1,11 +1,26 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
+import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
+import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
+import { addPlayer } from "@csarkosh/engine/sim/tick";
+import { parseSave, saveOf, type SaveFrame } from "../../src/game/save/saveData.js";
+import { restoreSave } from "../../src/game/save/saveSide.js";
+import { WALK, type WalkMover } from "../../src/net.js";
+import { createWalkWorld, WALK_RULES, type Walker, type WalkWorld } from "../../src/sim.js";
+import { newRide } from "../../src/sim/car/rules.js";
+import { newCar } from "../../src/sim/car/start.js";
+import { INTERACT_BIT } from "../../src/sim/car/tuning.js";
+import { FOOT } from "../../src/sim/car/types.js";
+import { checkInPressed, checkInStep, deskAt, inLockedRoom, lockLineAt } from "../../src/sim/inside/checkIn.js";
 import type { Design, RoomLock, Wall } from "../../src/sim/inside/design.js";
 import { fitsDesign } from "../../src/sim/inside/designWalk.js";
 import { lodgingDesign } from "../../src/sim/inside/designs/lodging.js";
-import { fitsInRoom, fromRoom, insideRooms, spotOf, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { arriveIn, fitsInRoom, fromRoom, GOING_OUT, INSIDE, insideRooms, roomOf, SITTING, spotOf, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { insideMove } from "../../src/sim/inside/rules.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
-import { rest, roomOfDesign, standAt, walkTo, whereIs } from "./designHelpers.js";
+import { worldFor } from "../townWorld/world.js";
+import { IDLE, rest, roomOfDesign, standAt, toward, walkTo, whereIs } from "./designHelpers.js";
 import { GAME_SEEDS } from "./seeds.js";
 
 /** The game's seeds, and seeds 8 and 11 (the narrowest hotel). */
@@ -116,6 +131,19 @@ describe("walking against the lock", () => {
     }
   });
 
+  it("never pushes a walker without the key back through the doorway from just inside it", () => {
+    for (const { label, room } of LODGINGS) {
+      const lock = lockOf(room.design);
+      const b = standAt(room, lock.block.s, lock.room.d0 + 0.01, lock.room.y);
+      for (let t = 0; t < 60; t++) {
+        rest(room, b, 1, false);
+        expect(whereIs(room, b).d, `${label}: on the room's side at tick ${t}`).toBeGreaterThanOrEqual(lock.room.d0);
+      }
+      const now = whereIs(room, b);
+      expect(inside(lock, now.s, now.d), `${label}: in the room`).toBe(true);
+    }
+  });
+
   it("is no room for a hull in the doorway without the key, and room with it", () => {
     for (const { label, room } of LODGINGS) {
       const lock = lockOf(room.design);
@@ -124,4 +152,165 @@ describe("walking against the lock", () => {
       expect(fitsInRoom(room, p, lock.block.y0, true), `${label}: keyed`).toBe(true);
     }
   });
+});
+
+/** The world the game is played on, its lodging (room 3), and its players as the door tests make them. */
+const SEED = 20261121;
+const LODGING = 3;
+const lodging = (): InsideRoom => roomOf(SEED, LODGING) as InsideRoom;
+const IN_LODGING: Inside = { place: LODGING, phase: INSIDE, ticks: 0, spot: 0 };
+const walker = (id: number, pos: { x: number; y: number; z: number }, inside: Inside = IN_LODGING): Walker => ({
+  id, pos, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: { ...inside }, order: { item: -1, ticks: 0 }, key: false,
+});
+/** Where a hull's centre stands at a place of the room's design, its feet at `y` over the floor. */
+const place = (room: InsideRoom, s: number, d: number, y: number): { x: number; y: number; z: number } => {
+  const p = fromRoom(room, room.s0 + s, d);
+  return { x: p.x, y: room.floorY + y + PLAYER_HALF.y, z: p.z };
+};
+const deskCentre = (room: InsideRoom, ds = 0): { x: number; y: number; z: number } => {
+  const z = room.design.desk!;
+  return place(room, (z.s0 + z.s1) / 2, (z.d0 + z.d1) / 2 + ds, z.y);
+};
+const named = (room: InsideRoom, name: string): { x: number; y: number; z: number } => {
+  const at = spotOf(room, name)!;
+  return place(room, at.s, at.d, at.y);
+};
+/** The host's world on the game's seed, with no players and its one car. */
+function hostWorld(): WalkWorld {
+  const w = worldFor(SEED);
+  w.state = { tick: 0, players: new Map(), nextEntityId: 1, clockShift: 0, rngSeed: SEED | 0, cars: [newCar(SEED, 1)] };
+  return w;
+}
+/** A player of `world`, put in the lodging at `pos`, without the key. */
+function joined(world: WalkWorld, pos: { x: number; y: number; z: number }): Walker {
+  const p = addPlayer(world, WALK_RULES);
+  p.pos = { ...pos };
+  p.vel = { x: 0, y: 0, z: 0 };
+  p.grounded = true;
+  p.inside = { ...IN_LODGING };
+  return p;
+}
+
+describe("checking in", () => {
+  it("gives a keyless player the key on a press at the desk, and the desk has every press there", () => {
+    const w = hostWorld();
+    const room = lodging();
+    const p = walker(1, deskCentre(room));
+    expect(deskAt(room, p.pos)).toBe(true);
+    expect(checkInPressed(w, p, 0)).toBe(false);
+    expect(p.key).toBe(false);
+    expect(checkInPressed(w, p, INTERACT_BIT)).toBe(true);
+    expect(p.key).toBe(true);
+    expect(checkInPressed(w, p, INTERACT_BIT)).toBe(true);
+    expect(p.key).toBe(true);
+    const z = room.design.desk!;
+    const away = walker(2, place(room, z.s1 + 1, (z.d0 + z.d1) / 2, z.y));
+    expect(deskAt(room, away.pos)).toBe(false);
+    expect(checkInPressed(w, away, INTERACT_BIT)).toBe(false);
+    expect(away.key).toBe(false);
+    const over = deskCentre(room);
+    over.y += 1;
+    expect(deskAt(room, over)).toBe(false);
+    for (const inside of [{ place: LODGING, phase: SITTING, ticks: 0, spot: 1 }, { place: LODGING, phase: GOING_OUT, ticks: 9, spot: 0 }] as Inside[]) {
+      const held = walker(3, deskCentre(room), inside);
+      expect(checkInPressed(w, held, INTERACT_BIT), `phase ${inside.phase}`).toBe(false);
+      expect(held.key).toBe(false);
+    }
+  }, timeLimit(60_000));
+
+  it("gives the key to a keyless player found in their room, and to nobody in the corridor or the lobby", () => {
+    const w = hostWorld();
+    const room = lodging();
+    const lock = room.design.lock!;
+    const guest = walker(1, named(room, "room"));
+    expect(inLockedRoom(room, guest.pos)).toBe(true);
+    checkInStep(w, guest);
+    expect(guest.key).toBe(true);
+    const corridor = walker(2, named(room, "corridor"));
+    const door = walker(3, place(room, lock.at.s, lock.at.d, lock.at.y));
+    const lobby = walker(4, deskCentre(room));
+    for (const p of [corridor, door, lobby]) {
+      expect(inLockedRoom(room, p.pos), `player ${p.id}`).toBe(false);
+      checkInStep(w, p);
+      expect(p.key, `player ${p.id}`).toBe(false);
+    }
+    expect(lockLineAt(room, door.pos)).toBe(true);
+    expect(lockLineAt(room, guest.pos)).toBe(false);
+    expect(lockLineAt(room, lobby.pos)).toBe(false);
+  }, timeLimit(60_000));
+
+  it("lets two players at one desk each check themselves in", () => {
+    const w = hostWorld();
+    const room = lodging();
+    const p1 = walker(1, deskCentre(room, -0.2));
+    const p2 = walker(2, deskCentre(room, 0.2));
+    expect([deskAt(room, p1.pos), deskAt(room, p2.pos)]).toEqual([true, true]);
+    expect(checkInPressed(w, p1, INTERACT_BIT)).toBe(true);
+    expect([p1.key, p2.key]).toEqual([true, false]);
+    expect(checkInPressed(w, p2, INTERACT_BIT)).toBe(true);
+    expect([p1.key, p2.key]).toEqual([true, true]);
+  }, timeLimit(60_000));
+
+  it("sends the host's press in the lodging to the desk before a seat or the door", () => {
+    const w = hostWorld();
+    const room = lodging();
+    const p = joined(w, deskCentre(room));
+    expect(WALK.pressed(w, p, INTERACT_BIT)).toBeNull();
+    expect(p.key).toBe(true);
+    expect(p.inside.phase).toBe(INSIDE);
+    // Away from the desk, at the room's door, the press is the door's still.
+    const q = joined(w, arriveIn(room));
+    expect(deskAt(room, q.pos)).toBe(false);
+    WALK.pressed(w, q, INTERACT_BIT);
+    expect(q.key).toBe(false);
+    expect(q.inside.phase).toBe(GOING_OUT);
+  }, timeLimit(60_000));
+
+  it("gives the key to a player put in their room by an old save, and never moves them out of it", () => {
+    const w = hostWorld();
+    const room = lodging();
+    const p = joined(w, named(room, "room"));
+    const car = w.state.cars[0];
+    const frame: SaveFrame = {
+      tick: 0, hour: 12, car, torch: false, watch: false, sport: false, map: { waypoints: [], dest: null, next: 1 },
+      player: { pos: named(room, "room"), yaw: 0, pitch: 0, inside: { ...IN_LODGING }, ride: { phase: FOOT, seat: 0, car: 0 }, needs: newNeeds(), key: true },
+    };
+    const written = JSON.parse(JSON.stringify(saveOf(frame, { stamp: "s", levelId: "l", token: "t", seed: SEED }, 0))) as Record<string, unknown>;
+    delete written.key;
+    const s = parseSave(JSON.stringify(written));
+    expect(s).not.toBeNull();
+    p.key = true;
+    restoreSave(w, p, p.id, s!);
+    expect(p.key).toBe(false);
+    expect(p.inside.phase).toBe(INSIDE);
+    expect(inLockedRoom(room, p.pos)).toBe(true);
+    WALK_RULES.hostStep?.(w, new Map());
+    expect(p.key).toBe(true);
+    for (let t = 0; t < 30; t++) insideMove(w, p, IDLE);
+    expect(inLockedRoom(room, p.pos)).toBe(true);
+  }, timeLimit(60_000));
+
+  it("holds a keyless walker at the shut door alike on the host and in a joined player's prediction", () => {
+    const host = hostWorld();
+    const room = lodging();
+    const lock = room.design.lock!;
+    const to = spotOf(room, "room")!;
+    const p = joined(host, named(room, "corridor"));
+    const client = createWalkWorld(host.forest, false);
+    const mine = joined(client, p.pos);
+    expect(mine.id).toBe(p.id);
+    // The host's word is what the prediction walks by: a key the client thought it had is withdrawn.
+    mine.key = true;
+    const shot = WALK.snapshot(host, 0);
+    WALK.correct(client, mine, shot.players[0] as WalkMover, shot);
+    expect(mine.key).toBe(false);
+    for (let t = 0; t < 300; t++) {
+      const cmd = toward(room, p, to.s, to.d);
+      insideMove(host, p, cmd);
+      insideMove(client, mine, cmd);
+      for (const axis of ["x", "y", "z"] as const) expect(Math.abs(mine.pos[axis] - p.pos[axis]), `tick ${t}, ${axis}`).toBeLessThanOrEqual(1e-9);
+    }
+    expect(whereIs(room, p).d).toBeLessThan(lock.room.d0);
+    expect(whereIs(room, mine).d).toBeLessThan(lock.room.d0);
+  }, timeLimit(60_000));
 });

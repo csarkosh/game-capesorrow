@@ -11,11 +11,11 @@ import { VERGE_TUNABLES } from "../../src/sim/town/verge.js";
 import { ROADSIDE_GEN, ROADSIDE_TUNABLES } from "../../src/sim/roadside/tunables.js";
 
 describe("the versions and the level id", () => {
-  it("leave the town's versions where they stand: TOWN_GEN 44, TOWN_GROUND 20, VERGE_GEN 5, WALK_PROTOCOL 8", () => {
+  it("leave the town's versions where they stand: TOWN_GEN 44, TOWN_GROUND 20, VERGE_GEN 5, WALK_PROTOCOL 9", () => {
     expect(TOWN_GEN).toBe(44);
     expect(GROUND_TUNABLES.TOWN_GROUND).toBe(20);
     expect(VERGE_TUNABLES.VERGE_GEN).toBe(5);
-    expect(WALK_PROTOCOL).toBe(8);
+    expect(WALK_PROTOCOL).toBe(9);
     expect(ROADSIDE_GEN).toBe(4);
   });
 

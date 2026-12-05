@@ -922,7 +922,7 @@ to stand, they stay seated.
 
 ### The wire
 
-`net.ts` is the game's `NetGame`, at wire version `WALK_PROTOCOL` 8. A snapshot is a header (the message type, the tick,
+`net.ts` is the game's `NetGame`, at wire version `WALK_PROTOCOL` 9 (raised from 8 by the room key, "The room key" under "Walking into a building"). A snapshot is a header (the message type, the tick,
 the last input taken and the count of players, 10 bytes), the players (31 bytes each: the engine's id, place, velocity,
 look and grounded flag, then the ride: a car's id, a seat, a phase and its ticks, then the room: its id, a phase and its ticks, see "Walking into a building"), a count of cars and the cars (39
 bytes each, at these offsets: the id 0, the place 1 to 12, the heading as two 16-bit integers 13 to 16, the speed and the
@@ -1294,13 +1294,28 @@ in `GOING_IN` and `GOING_OUT`, never the click, so the screen is black before th
 
 ### On the wire
 
-Three bytes more for each player after the ride: the room's id, the phase and its ticks (`MOVER_BYTES` is 58, `WALK_PROTOCOL`
-8). A read refuses a phase outside the seven and a room's id that is 0 unless the phase is `OUTSIDE`. The host's word
+Three bytes more for each player after the ride: the room's id, the phase and its ticks; the player's record ends with the room key, one byte at offset 58
+(`MOVER_BYTES` is 59, `WALK_PROTOCOL` 9). A read refuses a phase outside the seven, a room's id that is 0 unless the phase is `OUTSIDE`, and a key byte
+other than 0 or 1. The host's word
 corrects the local player's `inside` as it does the ride. `view` leaves out of the frame every other player who is not where
 the local player is (the room's id for `INSIDE` and `GOING_OUT`, else the street), since a player in a room is 60 m up and
 must not be drawn to someone in the street, nor the reverse. The console's `goin bar`, `goin cafe`, `goin lodging` and
 `goin out` put the host's player in a room, with no hold, for looking at one; from an address it waits for the world and
 the player.
+
+### The room key
+
+Each player holds the key to their room at the lodging or not: `Walker.key` (`Insider.key` in `sim/inside/rules.ts`), false for a new player. Without it,
+`insideMove` walks the player with the lock's block (`Design.lock`) as one more wall, so the room's doorway holds them in the corridor; with it the doorway is
+open. The key is given on the host alone, by two rules in `sim/inside/checkIn.ts`. The press: the interact bit from a player standing (`INSIDE`, on foot) at the
+lodging's front desk (`deskAt`: the hull's centre in `Design.desk`, the feet within `DESK_FEET`, 0.3 m, of its floor) gives the key, and the desk answers every
+such press whatever the key, so `pressed` hands a press in a room to the desk first (`checkInPressed`), then to a seat, the bed or the shower (`needsPressed`),
+then to the door (`insidePressed`); two players at one desk each check themselves in. The step: in the host's step, beside the door's (`checkInStep` after
+`insideStep`), a player standing in the locked room without the key (`inLockedRoom`: the hull's centre in `lock.room`, the feet within 0.3 m of its floor) is
+given it, so the lock only keeps a player out and never in: one put there by an old save, a resume or as a joined player keeps the room. `lockLineAt` (within
+`LOCK_LINE_REACH`, 1.2 m, of the lock's `at`, on the corridor's side of the doorway) is where the shut door's line is offered. The key is in each player's record on
+the wire ("On the wire"), and the host's word corrects the local player's key as it does the room, so a joined player's prediction holds a keyless walker at the
+shut door exactly where the host does. It is kept in the save (`SavedGame.key`); a save written before it has none and is read as without it.
 
 ### A room as a design
 
@@ -1428,7 +1443,7 @@ A player with a drink in them is never let into the driver's seat of any car (`m
 
 ### The night
 
-When there is a player and every player is asleep (`nightStep`), the world's clock jumps to 07:00: `clockShift`, a count of ticks on the state that goes in each snapshot's header (the wire is `WALK_PROTOCOL` 8), grows by the ticks to the next 07:00, and each player's needs take the night (`night`: sleep met, the drinks gone, and thirst, hunger and smell moved back by the skip, so they have aged as the hours would have aged them) and they are put beside the bed. The shown clock is the sim's: both read the hour through `hoursAt`, the console's hour and the tick it was set at (the clock's base, kept on the world as `clockBase` with the shift then) plus the ticks since, so the sky jumps with the sim. A player who gets up early has met sleep and no more. A player asleep sees "Waiting for players" while the others are not.
+When there is a player and every player is asleep (`nightStep`), the world's clock jumps to 07:00: `clockShift`, a count of ticks on the state that goes in each snapshot's header (the wire is `WALK_PROTOCOL` 9), grows by the ticks to the next 07:00, and each player's needs take the night (`night`: sleep met, the drinks gone, and thirst, hunger and smell moved back by the skip, so they have aged as the hours would have aged them) and they are put beside the bed. The shown clock is the sim's: both read the hour through `hoursAt`, the console's hour and the tick it was set at (the clock's base, kept on the world as `clockBase` with the shift then) plus the ticks since, so the sky jumps with the sim. A player who gets up early has met sleep and no more. A player asleep sees "Waiting for players" while the others are not.
 
 ### The drunk walk
 

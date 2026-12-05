@@ -24,6 +24,7 @@ function frame(over: Partial<SaveFrame["player"]> = {}): SaveFrame {
       inside: { place: 0, phase: OUTSIDE, ticks: 0, spot: 0 },
       ride: { phase: FOOT, seat: 0, car: 0 },
       needs: { drankAt: 49_000, ateAt: 30_000, sleptAt: -1, washedAt: 0, drinks: 3, drinksAt: 48_000 },
+      key: false,
       ...over,
     },
     car,
@@ -79,6 +80,19 @@ describe("the saved game", () => {
     expect(parseSave(JSON.stringify({ ...JSON.parse(good), format: 2 }))).toBeNull();
     expect(parseSave(JSON.stringify({ ...JSON.parse(good), player: { x: 1 } }))).toBeNull();
     expect(parseSave(JSON.stringify({ ...JSON.parse(good), hour: "noon" }))).toBeNull();
+  });
+
+  it("keeps the key, reads a save written before it as none, and refuses a key that is not true or false", () => {
+    const keyed = saveOf(frame({ key: true }), WORLD, 0);
+    expect(keyed.key).toBe(true);
+    expect(saveOf(frame(), WORLD, 0).key).toBe(false);
+    expect(parseSave(JSON.stringify(keyed))?.key).toBe(true);
+    const old = JSON.parse(JSON.stringify(keyed)) as Record<string, unknown>;
+    delete old.key;
+    const before = parseSave(JSON.stringify(old));
+    expect(before).not.toBeNull();
+    expect(before?.key).toBeUndefined();
+    for (const bad of ["yes", 1, 0, null]) expect(parseSave(JSON.stringify({ ...keyed, key: bad })), `${String(bad)}`).toBeNull();
   });
 
   it("is resumed only into this build's town: another stamp is stale", () => {

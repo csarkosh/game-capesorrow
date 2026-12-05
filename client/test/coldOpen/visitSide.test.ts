@@ -70,7 +70,7 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
   /** The input's own look, as the engine's sampler keeps it: what a sample reads, and what the mouse moves. */
   const sampler = { yaw: opts.start?.yaw ?? 0, pitch: 0 };
   const start = opts.start ?? { x: 0, z: 0, yaw: 0 };
-  const me: Walker = { id: 1, pos: { x: start.x, y: 0.9, z: start.z }, vel: { x: 0, y: 0, z: 0 }, yaw: start.yaw, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } };
+  const me: Walker = { id: 1, pos: { x: start.x, y: 0.9, z: start.z }, vel: { x: 0, y: 0, z: 0 }, yaw: start.yaw, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 }, key: false };
   const eye = (): { x: number; y: number; z: number } => ({ x: me.pos.x, y: EYE, z: me.pos.z });
   const looks: LookTarget[] = [];
   const no = (): void => undefined;

@@ -4,7 +4,7 @@
  *
  * What is kept is the host's own player and what the screen holds of them: where they stand and face, the room they are in, whether
  * they drive, where the car is and whether its lights are on, the hour of the day, the needs (as how long ago each was met, since a new
- * world counts its ticks from 0), the torch, the watch and the map's flags and destination. A joined player keeps nothing: the world is
+ * world counts its ticks from 0), the key to their room at the lodging, the torch, the watch and the map's flags and destination. A joined player keeps nothing: the world is
  * the host's (`saveSide.ts`).
  *
  * A save names its world three ways: the session's token (the address's `/game/<token>`, which is all the seed is made from), the
@@ -53,6 +53,8 @@ export type SavedGame = {
   watch: boolean;
   sport: boolean;
   map: { waypoints: Waypoint[]; dest: Destination | null; next: number };
+  /** Whether the player holds the key to their room at the lodging. A save written before the key was kept has none, and is read as without it. */
+  key?: boolean;
 };
 
 /** What the title page does with a save: none, one to resume, or one from another town (New Game only, with the line that says why). */
@@ -102,6 +104,7 @@ export function parseSave(raw: string | null): SavedGame | null {
   if (n === undefined || !isAge(n.drank) || !isAge(n.ate) || !isAge(n.slept) || !isAge(n.washed) || !isNum(n.drinks) || !isAge(n.drinksAge)) return null;
   if (m === undefined || !Array.isArray(m.waypoints) || !isNum(m.next)) return null;
   if (!isNum(g.hour) || typeof g.driving !== "boolean" || typeof g.torch !== "boolean" || typeof g.watch !== "boolean" || typeof g.sport !== "boolean") return null;
+  if (g.key !== undefined && typeof g.key !== "boolean") return null;
   return g as SavedGame;
 }
 
@@ -156,7 +159,7 @@ export function needsFrom(a: NeedAges, tick: number): Needs {
 export type SaveFrame = {
   tick: number;
   hour: number;
-  player: { pos: { x: number; y: number; z: number }; yaw: number; pitch: number; inside: Inside; ride: { phase: number; seat: number; car: number }; needs: Needs };
+  player: { pos: { x: number; y: number; z: number }; yaw: number; pitch: number; inside: Inside; ride: { phase: number; seat: number; car: number }; needs: Needs; key: boolean };
   car: Car | undefined;
   torch: boolean;
   watch: boolean;
@@ -193,5 +196,6 @@ export function saveOf(f: SaveFrame, world: { stamp: string; levelId: string; to
     watch: f.watch,
     sport: f.sport,
     map: { waypoints: f.map.waypoints.map((w) => ({ ...w })), dest: f.map.dest, next: f.map.next },
+    key: p.key,
   };
 }

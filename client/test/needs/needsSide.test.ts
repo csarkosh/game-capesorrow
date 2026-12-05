@@ -29,7 +29,7 @@ function setup(): { host: never; log: Log; time: { now: number } } {
 }
 
 function walker(id: number, needs: Needs, phase: number = OUTSIDE): Walker {
-  return { id, pos: { x: 0, y: 0, z: 0 }, ride: newRide(), needs, inside: { place: 0, phase, ticks: 0, spot: 0 }, order: { item: -1, ticks: 0 } } as unknown as Walker;
+  return { id, pos: { x: 0, y: 0, z: 0 }, ride: newRide(), needs, inside: { place: 0, phase, ticks: 0, spot: 0 }, order: { item: -1, ticks: 0 }, key: false } as unknown as Walker;
 }
 const stateOf = (tick: number, ...ps: Walker[]): WalkState => ({ tick, players: new Map(ps.map((p) => [p.id, p])), cars: [], clockShift: 0, rngSeed: 1, nextEntityId: 9 }) as unknown as WalkState;
 const needsAt = (over: Partial<Needs>): Needs => ({ ...newNeeds(), drankAt: 0, ateAt: 0, sleptAt: 0, washedAt: 0, drinksAt: 0, ...over });

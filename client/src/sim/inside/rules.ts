@@ -25,8 +25,8 @@ import {
   type InsideRoom, type Spot3,
 } from "./rooms.js";
 
-/** A player who may be in a room as well as in a car. */
-export type Insider = Rider & { inside: Inside };
+/** A player who may be in a room as well as in a car, and whether they hold the key to their room at the lodging (`checkIn.ts`). */
+export type Insider = Rider & { inside: Inside; key: boolean };
 /** A world of such players, with the forest the rooms are made from and the cars that stand in the street. */
 export type InsideWorld = SimWorld<Insider> & { forest: Forest; state: SimState<Insider> & CarState };
 
@@ -92,7 +92,8 @@ export function walkInRoom(room: InsideRoom, p: { pos: { x: number; y: number; z
 }
 
 /**
- * The engine's move, for a player in a room: `walkInRoom` on the room the player is in. Answers false for a player not in a room, so the engine walks them.
+ * The engine's move, for a player in a room: `walkInRoom` on the room the player is in, held out of a locked room's doorway without its key. Answers false for a player
+ * not in a room, so the engine walks them.
  */
 export function insideMove(world: InsideWorld, p: Insider, cmd: InputCommand): boolean {
   if (p.inside.phase !== INSIDE) return false;
@@ -101,7 +102,7 @@ export function insideMove(world: InsideWorld, p: Insider, cmd: InputCommand): b
     p.inside = newInside();
     return false;
   }
-  walkInRoom(room, p, cmd);
+  walkInRoom(room, p, cmd, p.key);
   return true;
 }
 
