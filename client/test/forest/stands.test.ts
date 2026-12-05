@@ -21,9 +21,10 @@ describe("the versions and the level id", () => {
   });
 
   it("spreads the forest's tunables into the place's, each with its own value", () => {
-    expect(FOREST_GEN).toBe(2);
+    expect(FOREST_GEN).toBe(3);
     const placed = PORTASHTON_PLACE.tunables ?? {};
     for (const [key, v] of Object.entries(FOREST_TUNABLES)) expect(placed[key], `${key} is in the place's tunables`).toBe(v);
-    expect(Object.keys(FOREST_TUNABLES)).toHaveLength(11);
+    for (const key of ["PATH_STEP", "PATH_WOBBLE", "PATH_WAVE", "PATH_END", "PATH_EASE", "PATH_SALT", "PATH_BAND_COVER", "PATH_BAND_COVER_RAMP", "PATH_BAND_TREE", "PATH_BAND_TREE_RAMP"]) expect(Object.keys(placed), key).toContain(key);
+    expect(Object.keys(FOREST_TUNABLES)).toHaveLength(21);
   });
 });

@@ -4,7 +4,7 @@
  * (a) a source test over `gladeFeatureMask`: no `new`, arrow function, `function`, array literal, spread or collection call, and no object literal in its body (a hit returns one module-level object) (the hit's return, which is a reused module-level object, so none);
  * (b) a heap test: 300,000 asks at integer places prepared beforehand, all outside every glade's reach, grow the heap by under 0.5 MB and make no minor collection; a mutant that returns `{ ...mask }`
  *     on a miss fails it;
- * (c) the same over places all inside glades: the hit returns one reused object, so it too makes no minor collection (see the function's note for why that is safe).
+ * (c) the same over places all inside glades, and again over places in a foot path's band and places in a glade and a band at once: the hit returns one reused object, so it too makes no minor collection (see the function's note for why that is safe).
  */
 import { readFileSync } from "node:fs";
 import v8 from "node:v8";
@@ -13,6 +13,8 @@ import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
 import { GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
+import { LINK_EAST, LINK_NORTH, PATH_R, linkIn, linkStationInto, linkStations } from "../../src/sim/forest/path.js";
+import { pathNear } from "../../src/sim/forest/pathMask.js";
 import { gladeFeatureMask } from "../../src/sim/forest/gladeMask.js";
 import { beyondTown } from "../../src/sim/town/clearing.js";
 
@@ -88,7 +90,9 @@ function places(): { ix: Int32Array; iz: Int32Array; ox: Int32Array; oz: Int32Ar
       oz.push(512 * j + 256);
     }
   }
-  return { ix: Int32Array.from(ix), iz: Int32Array.from(iz), ox: Int32Array.from(ox), oz: Int32Array.from(oz) };
+  // A miss is a miss of the band too: a place that happens to lie on a foot path is left out.
+  const keep = ox.map((_, q) => !pathNear(SEED, ox[q] as number, oz[q] as number));
+  return { ix: Int32Array.from(ix), iz: Int32Array.from(iz), ox: Int32Array.from(ox.filter((_, q) => keep[q])), oz: Int32Array.from(oz.filter((_, q) => keep[q])) };
 }
 
 function ask(xs: Int32Array, zs: Int32Array, mutant: boolean): (n: number) => number {
@@ -103,6 +107,37 @@ function ask(xs: Int32Array, zs: Int32Array, mutant: boolean): (n: number) => nu
     }
     return sink;
   };
+}
+
+/** Integer places on and beside paths: `band` away from any glade's disc, `both` at the glades' ends of paths (inside a disc and a band). */
+function pathPlaces(): { bx: Int32Array; bz: Int32Array; gx: Int32Array; gz: Int32Array } {
+  const bx: number[] = [];
+  const bz: number[] = [];
+  const gx: number[] = [];
+  const gz: number[] = [];
+  for (let i = 0; i < 25; i++) for (let j = -12; j < 12; j++) for (const kind of [LINK_EAST, LINK_NORTH]) {
+    if (!linkIn(SEED, i, j, kind)) continue;
+    const n = linkStations(SEED, i, j, kind);
+    for (let k = 0; k < n; k += 9) {
+      linkStationInto(SEED, i, j, kind, k);
+      const x = Math.round(PATH_R[0] as number);
+      const z = Math.round(PATH_R[1] as number);
+      if (!beyondTown(SEED, x, z)) continue;
+      const both = k < 4 || k > n - 5;
+      for (const [dx, dz] of [[0, 0], [1, 0], [0, -1]] as const) {
+        (both ? gx : bx).push(x + dx);
+        (both ? gz : bz).push(z + dz);
+      }
+    }
+    linkStationInto(SEED, i, j, kind, 2);
+    const x = Math.round(PATH_R[0] as number);
+    const z = Math.round(PATH_R[1] as number);
+    if (beyondTown(SEED, x, z)) for (const [dx, dz] of [[0, 0], [1, 1], [-1, 0]] as const) {
+      gx.push(x + dx);
+      gz.push(z + dz);
+    }
+  }
+  return { bx: Int32Array.from(bx), bz: Int32Array.from(bz), gx: Int32Array.from(gx), gz: Int32Array.from(gz) };
 }
 
 describe("the glade mask's heap", () => {
@@ -140,6 +175,30 @@ describe("the glade mask's heap", () => {
     for (let r = 0; r < 6; r++) await cost(hit, 100_000);
     const o = await cost(hit, 300_000);
     process.stderr.write(`hit: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors` + "\n");
+    expect(o.minors, `grew ${(o.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(o.grew).toBeLessThan(0.5e6);
+  }, 120_000);
+
+  it("makes no minor collection in 300,000 hits in a path's band", async () => {
+    const p = pathPlaces();
+    expect(p.bx.length).toBeGreaterThan(500);
+    for (let i = 0; i < p.bx.length; i += 3) expect(gladeFeatureMask(SEED, p.bx[i] as number, p.bz[i] as number, INPUT)).not.toBe(INPUT);
+    const hit = ask(p.bx, p.bz, false);
+    for (let r = 0; r < 6; r++) await cost(hit, 100_000);
+    const o = await cost(hit, 300_000);
+    process.stderr.write(`band hit: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors\n`);
+    expect(o.minors, `grew ${(o.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(o.grew).toBeLessThan(0.5e6);
+  }, 120_000);
+
+  it("makes no minor collection in 300,000 hits in a glade's disc and a band at once", async () => {
+    const p = pathPlaces();
+    expect(p.gx.length).toBeGreaterThan(100);
+    for (let i = 0; i < p.gx.length; i++) expect(gladeFeatureMask(SEED, p.gx[i] as number, p.gz[i] as number, INPUT).tree).toBe(0);
+    const hit = ask(p.gx, p.gz, false);
+    for (let r = 0; r < 6; r++) await cost(hit, 100_000);
+    const o = await cost(hit, 300_000);
+    process.stderr.write(`both hit: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors\n`);
     expect(o.minors, `grew ${(o.grew / 1e6).toFixed(3)} MB`).toBe(0);
     expect(o.grew).toBeLessThan(0.5e6);
   }, 120_000);
