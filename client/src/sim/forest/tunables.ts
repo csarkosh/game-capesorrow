@@ -14,3 +14,9 @@ export const GLADE_RAMP = 4;
 export const GLADE_ODDS = 614;
 /** The forest's own constant, hashed with the world's seed for the stage's second stream. Never renumbered: a new draw takes a new constant. */
 export const FOREST_SALT = 0x46524553;
+/** What is left of ground cover (grass, meadow carpet, flowers, bushes) at a glade's centre. */
+export const GLADE_COVER = 0.35;
+/** Ground cover is thinned to `GLADE_COVER` out to this distance from a glade's centre, and is back to full at `GLADE_RADIUS`. */
+export const GLADE_COVER_RADIUS = 9;
+/** What is left of loose rock (scattered stones, driftwood) at a glade's centre; back to full where the trees are. */
+export const GLADE_LOOSE = 0.2;
