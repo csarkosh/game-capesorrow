@@ -10,7 +10,7 @@
  * - **A bench** (a box a car knocks down: the town's `bench`), **a bin** (a round thing: the town's `trash can`) and, on those pads whose hash has the bit (`TABLE_BIT`), **a picnic table** (a wall, as the rail).
  * - **A sign ahead**, before the mouth in each direction at `SIGN_AHEAD` m, on the right of the traffic that reads it (`SIGN_U` from the centre line): a post a car knocks down (the town's `sign post`), and a plate
  *   with a pictogram, no word. Left out where it would stand in the town's reach or on a bridge (`sim/furniture/slots.ts` keeps its own furniture out of both).
- * Every id is `PAD_ID_BASE` (after the highway furniture's, `FURNITURE_ID_BASE`) and 16 for each stop in the table's order.
+ * Every id is `PAD_ID_BASE` (after the highway furniture's, `FURNITURE_ID_BASE`) and 16 for each stop's number in the world (the home window's are the table's order: `windows.ts`).
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only. The car's lookups make nothing: the pool is typed arrays, the world asked for is held in a register, and the one record a callback is handed is the same each time.
  */
@@ -24,7 +24,7 @@ import { mouthFor } from "./mouth.js";
 import { layoutStation, type StationBox, type StationLayout } from "./station.js";
 import { railBoxes, railBoxesOf, waysOfWindow } from "./wayStops.js";
 import { PAD_U_HI, PAD_U_LO, PAD_HALF, PAD_Z, PAD_KIND, PAD_SIDE, loadPad, padAtU } from "./lookup.js";
-import { ASK, homeWindow, stopNumber, windowFor, type StopWindow } from "./windows.js";
+import { ASK, homeWindow, windowFor, type StopWindow } from "./windows.js";
 import type { StopTable } from "./stops.js";
 import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, CURB_HALF, GAS, LAMP_HALF, LOT_INSET, LOT_KIND_MASK, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_U, SIGN_AHEAD, SIGN_POST_HALF, SIGN_U, STATION } from "./tunables.js";
 
