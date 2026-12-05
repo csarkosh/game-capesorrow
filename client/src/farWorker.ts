@@ -99,14 +99,16 @@ export function createFarHolder(hold: (seed: number, lo: number, hi: number) => 
         const i = KINDS.indexOf(kind as (typeof KINDS)[number]);
         latest[i < 0 || i > 2 ? 2 : i] = span;
       }
-      // A window the request needs is no longer one to let go.
-      for (let i = pending.length - 1; i >= 0; i--) if (needsWindow([span], (pending[i] as { w: number }).w)) pending.splice(i, 1);
       flush();
     },
     /** The page says to let a window go: now, unless a request in hand reads it, and then when none does. */
     drop(seed: number, w: number): void {
       if (!pending.some((p) => p.seed === seed && p.w === w)) pending.push({ seed, w });
       flush();
+    },
+    /** The window is wanted again (the page made it or relayed it anew): a drop that waited for it is off. */
+    keep(seed: number, w: number): void {
+      for (let i = pending.length - 1; i >= 0; i--) if ((pending[i] as { seed: number; w: number }).seed === seed && (pending[i] as { w: number }).w === w) pending.splice(i, 1);
     },
     held(): number {
       return pending.length;
@@ -131,6 +133,7 @@ export function serveFar(startZ: (seed: number) => number | null): void {
     },
   );
   const serve = (m: FarToWorker): void => {
+    if (m.op !== "drop") holder.keep(m.seed, m.w);
     if (m.op === "make") {
       const t0 = performance.now();
       const win = holdFarWindow(m.seed, m.w);

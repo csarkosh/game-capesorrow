@@ -7,7 +7,7 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { DROP_REACH, ENSURE_REACH, PREFETCH_REACH, createFarKeeper, AT, type FarKeeper, type FarTransport } from "../../src/farKeep.js";
-import { holdStops } from "../../src/worldStops.js";
+import { holdStops, withStops } from "../../src/worldStops.js";
 import { FAR_LENGTH, farKey, farWindowEmpty } from "../../src/sim/roadside/farLattice.js";
 import { farCounts, resetFarCounts } from "../../src/sim/roadside/farHold.js";
 import { dropFarWindow, farHeld, walkWindowLattice, type FarTable } from "../../src/sim/roadside/farWalk.js";
@@ -104,8 +104,7 @@ describe("the far windows over a drive from z 15 km to 60 km at 30 m/s", () => {
   it("with the prefetch answering at once: every sample finds its window held, none is walked on the page, windows behind are let go", () => {
     stopsFor(SEED);
     const log = { asked: [] as number[], dropped: [] as number[], relayed: [] as number[] };
-    let keeper!: FarKeeper;
-    keeper = createFarKeeper(instant(() => keeper, log), () => 0);
+    const keeper: FarKeeper = createFarKeeper(instant(() => keeper, log), () => 0);
     resetFarCounts();
     const missed0 = farMissed();
     let most = 0;
@@ -173,8 +172,7 @@ describe("the far windows over a drive from z 15 km to 60 km at 30 m/s", () => {
   it("drives south as it does north (z 15 km to -60 km)", () => {
     stopsFor(SEED);
     const log = { asked: [] as number[], dropped: [] as number[], relayed: [] as number[] };
-    let keeper!: FarKeeper;
-    keeper = createFarKeeper(instant(() => keeper, log), () => 0);
+    const keeper: FarKeeper = createFarKeeper(instant(() => keeper, log), () => 0);
     resetFarCounts();
     const missed0 = farMissed();
     const r = drive(keeper, -15000, -60000, 30);
@@ -190,8 +188,7 @@ describe("letting go", () => {
   it("makes and lets go of no window again and again at the edge of the reaches (hysteresis), and never lets go of the home window", () => {
     stopsFor(SEED);
     const log = { asked: [] as number[], dropped: [] as number[], relayed: [] as number[] };
-    let keeper!: FarKeeper;
-    keeper = createFarKeeper(instant(() => keeper, log), () => 0);
+    const keeper: FarKeeper = createFarKeeper(instant(() => keeper, log), () => 0);
     resetFarCounts();
     // Window 5 (40,960 to 49,152): a body at its prefetch edge, then hovering across the whole band between the reaches.
     const w5lo = 5 * FAR_LENGTH;
@@ -227,8 +224,7 @@ describe("letting go", () => {
   it("lets go of nothing while there is no body, and takes no table for a window no body is near", () => {
     stopsFor(SEED);
     const log = { asked: [] as number[], dropped: [] as number[], relayed: [] as number[] };
-    let keeper!: FarKeeper;
-    keeper = createFarKeeper(instant(() => keeper, log), () => 0);
+    const keeper: FarKeeper = createFarKeeper(instant(() => keeper, log), () => 0);
     resetFarCounts();
     keeper.begin();
     AT[0] = 30000;
@@ -256,8 +252,7 @@ describe("a party and a start far from the town", () => {
   it("keeps both neighbourhoods of two bodies 40 km apart, and nothing between them", () => {
     stopsFor(SEED);
     const log = { asked: [] as number[], dropped: [] as number[], relayed: [] as number[] };
-    let keeper!: FarKeeper;
-    keeper = createFarKeeper(instant(() => keeper, log), () => 0);
+    const keeper: FarKeeper = createFarKeeper(instant(() => keeper, log), () => 0);
     resetFarCounts();
     const missed0 = farMissed();
     // A session starts with its windows held (`holdStops`), as the page's does.
@@ -312,4 +307,41 @@ describe("a party and a start far from the town", () => {
     const keeper = createFarKeeper({ ask: () => false, relay: () => undefined, drop: () => undefined }, () => 0);
     reset(keeper);
   }, 300_000);
+
+  it("holds them in a world worker too: the start the worker serves (a far start, the first scene's and the first spawn's) is held before its first sample", () => {
+    for (const z of [60000, -60000]) {
+      const keeper = createFarKeeper({ ask: () => false, relay: () => undefined, drop: () => undefined }, () => 0);
+      reset(keeper);
+      const game = withStops({ startOf: () => ({ x: 0, z }), spawnCells: () => [] });
+      const missed0 = farMissed();
+      game.startOf(SEED);
+      expect(farHeld(SEED, Math.floor(z / FAR_LENGTH))).toBe(true);
+      for (const off of [0, 500, -500, ENSURE_REACH - 1, -(ENSURE_REACH - 1)]) padAtU(SEED, 14, z + off);
+      expect(farMissed() - missed0).toBe(0);
+      reset(keeper);
+      game.spawnCells(SEED, { x: 0.3, y: 0.9, z: 0.3 });
+      expect(farHeld(SEED, Math.floor(z / FAR_LENGTH))).toBe(true);
+      reset(keeper);
+    }
+  }, 300_000);
+});
+
+describe("the count of samples that find a far window not held", () => {
+  it("counts a sample in a far window this thread does not hold, and not one in the stretch no window holds (it meets the home stretch)", () => {
+    stopsFor(SEED);
+    const keeper = createFarKeeper({ ask: () => false, relay: () => undefined, drop: () => undefined }, () => 0);
+    reset(keeper);
+    const missed0 = farMissed();
+    padAtU(SEED, 14, 22000);
+    padAtU(SEED, 14, 17000);
+    expect(farMissed() - missed0, "the home window and the stretch beside it are no miss").toBe(0);
+    padAtU(SEED, 14, 40000);
+    padAtU(SEED, 14, -40000);
+    expect(farMissed() - missed0).toBe(2);
+    keeper.release(SEED);
+    holdStops({ seed: SEED }, [40000]);
+    padAtU(SEED, 14, 40000);
+    expect(farMissed() - missed0).toBe(2);
+    reset(keeper);
+  });
 });
