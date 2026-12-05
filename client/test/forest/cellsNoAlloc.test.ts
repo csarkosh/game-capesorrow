@@ -152,7 +152,7 @@ describe("the cells' heap", () => {
     }
     const bare = await cost(loopOnly, 300_000);
     const real = await cost(stage, 300_000);
-    console.log(`gladeNear: grew ${(real.grew / 1e6).toFixed(3)} MB, ${real.minors} minors (the loop alone: ${(bare.grew / 1e6).toFixed(3)} MB, ${bare.minors} minors)`);
+    process.stderr.write(`gladeNear: grew ${(real.grew / 1e6).toFixed(3)} MB, ${real.minors} minors (the loop alone: ${(bare.grew / 1e6).toFixed(3)} MB, ${bare.minors} minors)` + "\n");
     expect(bare.minors, `the loop alone: grew ${(bare.grew / 1e6).toFixed(3)} MB`).toBe(0);
     expect(real.minors, `gladeNear: grew ${(real.grew / 1e6).toFixed(3)} MB`).toBe(0);
     expect(real.grew, `gladeNear (the loop alone grew ${(bare.grew / 1e6).toFixed(3)} MB)`).toBeLessThan(0.5e6);
@@ -173,7 +173,7 @@ describe("the cells' heap", () => {
     };
     for (let r = 0; r < 4; r++) await cost(made, 100_000);
     const o = await cost(made, 300_000);
-    console.log(`gladeNearBoxed: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors`);
+    process.stderr.write(`gladeNearBoxed: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors`+"\n");
     expect(o.grew >= 0.5e6 || o.minors > 0, `a record: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors`).toBe(true);
   }, 120_000);
 });
