@@ -61,7 +61,7 @@ function steerTo(car: Car, tx: number, tz: number): number {
 }
 
 describe("the layout of the lots", () => {
-  it("has a rail, a bench, a bin and the table where the hash has it, and a sign each way where it can stand, at every pull-off of 41 worlds; a shed, a bench, a bin and the signs and no rail at every beach access; and nothing at a gas station", () => {
+  it("has a rail, a bench, a bin and the table where the hash has it, and a sign each way where it can stand, at every pull-off of 41 worlds; a shed, a bench, a bin and the signs and no rail at every beach access; and a gas station's mouth and no layout", () => {
     let withTable = 0;
     let pull = 0;
     let beach = 0;
@@ -115,8 +115,9 @@ describe("the layout of the lots", () => {
           expect(spanAt(seed, s.z)).toBeNull();
         }
       }
-      // No gas station has an id or a wall.
-      for (let i = 0; i < t.n; i++) if (t.kind[i] === GAS) expect(Number.isNaN(p.mouth[i] as number)).toBe(true);
+      // A gas station is not a layout (its things are its own, `stationCar.test.ts`), and has its mouth.
+      for (let i = 0; i < t.n; i++) if (t.kind[i] === GAS) expect(Number.isNaN(p.mouth[i] as number)).toBe(false);
+      expect(p.stations.length).toBe(t.kind.reduce((n, k) => n + (k === GAS ? 1 : 0), 0));
     }
     expect(pull).toBeGreaterThan(500);
     expect(beach).toBeGreaterThan(100);

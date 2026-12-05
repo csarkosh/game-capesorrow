@@ -19,9 +19,10 @@ import { flightSteps, type Bar, type Stand, type Steps } from "../town/steps/fie
 import type { PublicStair, Tread } from "../town/steps/entries.js";
 import { padX, tangentOf } from "./frame.js";
 import { heldTable } from "./lookup.js";
+import { layoutStation, STATE_LONG_DEAD } from "./station.js";
 import type { StopTable } from "./stops.js";
 import { WAY_NONE, WAY_STAIR, WAY_STRIDE, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HY, W_HZ, W_LEN, W_UX, W_UZ } from "./stair.js";
-import { BEACH, CROSS_HALF, CROSS_RAMP, CROSS_TOP, CROSS_WIDE, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_U, WAY_HALF } from "./tunables.js";
+import { BEACH, GAS, LAMP_HALF, SIGN_POST_HALF, CROSS_HALF, CROSS_RAMP, CROSS_TOP, CROSS_WIDE, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_U, WAY_HALF } from "./tunables.js";
 
 const { max, min } = Math;
 
@@ -29,7 +30,7 @@ const { max, min } = Math;
 const ROOM = 4;
 
 /** One source: the box of the world it lies in, and its steps. */
-export type WaySource = { readonly stop: number; readonly kind: "way" | "shed"; readonly steps: Steps };
+export type WaySource = { readonly stop: number; readonly kind: "way" | "shed" | "station"; readonly steps: Steps };
 
 /** A world's beach accesses as the walked ground has them. */
 export class Ways {
@@ -78,6 +79,30 @@ function shedBar(t: StopTable, i: number): Bar {
   return { cx: padX(t, SHED_U, zc), cz: zc, ux: tan[0], uz: tan[1], hu: SHED_HALF_ALONG, hv: SHED_HALF_ACROSS, radius: HULL_RADIUS };
 }
 
+/** The half width of a pump's box across and along, and a canopy column's half side, metres (`game/town/padStation.ts` draws the same). */
+const PUMP_BAR = { along: 0.4, across: 0.28 } as const;
+const COLUMN_HALF = 0.2;
+
+/**
+ * What a gas station is to a walker: the bars he is held out of (the store, each pump, a canopy column at each end of each island, the pole sign's post and each lamp post). An island is a step of 20 cm, which he walks
+ * over; the curb is 20 cm too. Every bar is `HULL_RADIUS` wide.
+ */
+function stationBars(seed: number, t: StopTable, i: number): Bar[] {
+  const st = layoutStation(seed, t, i);
+  const bars: Bar[] = [];
+  const bar = (u: number, z: number, hz: number, hu: number): void => {
+    const tan = tangentOf(t, z);
+    bars.push({ cx: padX(t, u, z), cz: z, ux: tan[0], uz: tan[1], hu: hz, hv: hu, radius: HULL_RADIUS });
+  };
+  bar(st.store.u, st.store.z, st.store.hz, st.store.hu);
+  // (A dead station has no pump: its islands are bare, and no bar stands where nothing is drawn.)
+  if (st.state !== STATE_LONG_DEAD) for (const p of st.pumps) bar(p.u, p.z, PUMP_BAR.along, PUMP_BAR.across);
+  for (const isle of st.islands) for (const sg of [-1, 1]) bar(isle.u, isle.z + sg * (isle.hz - 0.45), COLUMN_HALF, COLUMN_HALF);
+  if (st.sign !== null) bar(st.sign.u, st.sign.z, SIGN_POST_HALF, SIGN_POST_HALF);
+  for (const p of st.posts) bar(p.u, p.z, LAMP_HALF, LAMP_HALF);
+  return bars;
+}
+
 /** The ways of a held table. Makes ground samples (the aprons of the stair's ends): once, where the table is held. */
 export function layoutWays(seed: number, t: StopTable): Ways {
   const w = new Ways();
@@ -88,6 +113,23 @@ export function layoutWays(seed: number, t: StopTable): Ways {
   w.flights = [];
   for (let i = 0; i < t.n; i++) {
     w.flights.push(null);
+    if (t.kind[i] === GAS && (t.side[i] as number) > 0) {
+      const bars = stationBars(seed, t, i);
+      let x0 = Infinity;
+      let x1 = -Infinity;
+      let z0 = Infinity;
+      let z1 = -Infinity;
+      for (const b of bars) {
+        const r = max(b.hu, b.hv) + ROOM;
+        x0 = min(x0, b.cx - r);
+        x1 = max(x1, b.cx + r);
+        z0 = min(z0, b.cz - r);
+        z1 = max(z1, b.cz + r);
+      }
+      boxes.push(x0, x1, z0, z1);
+      sources.push({ stop: i, kind: "station", steps: { stands: [], bars } });
+      continue;
+    }
     if (t.kind[i] !== BEACH || (t.side[i] as number) < 0) continue;
     const bar = shedBar(t, i);
     const r = max(bar.hu, bar.hv) + ROOM;

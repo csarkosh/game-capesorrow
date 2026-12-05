@@ -20,7 +20,7 @@ import { deckTopAt } from "../town/decks.js";
 import { worldJetties } from "../town/jettyDeck.js";
 import { trestleTopAt } from "../town/railDeck.js";
 import { pavedGround } from "../town/pavedGround.js";
-import { padSurfaceAtU } from "../roadside/pad.js";
+import { padSurfaceAtU, stationSurfaceAtU } from "../roadside/pad.js";
 import { orient } from "../town/geom.js";
 import { drivePieces } from "../town/port/estuary/drives.js";
 import { planFor } from "../town/planFor.js";
@@ -195,6 +195,8 @@ export function surfaceAt(worldSeed: number, x: number, z: number): Surface {
   if (abs(across) <= ROAD_BED_HALF) return PAVED;
   // A pull-off's lot and the apron of its drive (`roadside/pad.ts`), gravel: asked where the table is held, never making it.
   if (padSurfaceAtU(worldSeed, across, z)) return GRAVEL;
+  // A gas station's lot and the aprons of its mouths are asphalt, and drive as paved (`CAR_SURFACE_RULE` 3).
+  if (stationSurfaceAtU(worldSeed, across, z)) return PAVED;
   // The road inland's bed, in the town and out (the engine's road, which the game paves: `inlandRoadCells.ts`). That is the town's valley's (valley 0): the roads inland of the coast's other valleys are the
   // engine's ground and nothing draws them, so they are not paved to the car.
   const inland = inlandRoadFrameAt(worldSeed, x, z);

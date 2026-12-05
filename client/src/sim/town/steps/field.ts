@@ -463,7 +463,7 @@ export function withSteps(base: GroundField, seed: number): GroundField {
  * The steps' version, part of the place's tunables and so of the level id: two machines that walk on different steps must not meet. Raise it when a
  * flight's, a porch's, a dock's or a stair's place or size changes with the plan and the ground as they were, or the way it is walked.
  */
-export const STEP_TUNABLES: Readonly<Record<string, number>> = { STEPS: 2, STEP_SIDE: LOW, STEP_SKIRT: SKIRT, STEP_PUSH: PUSH };
+export const STEP_TUNABLES: Readonly<Record<string, number>> = { STEPS: 3, STEP_SIDE: LOW, STEP_SKIRT: SKIRT, STEP_PUSH: PUSH };
 
 type Point = { x: number; y: number; z: number };
 

@@ -45,6 +45,32 @@ export function resetSeam(): void {
   spotCells = new Map();
 }
 
+/** Runs `fn` with no house seen and no spot taken, and puts the town's own record back after it (`padScratch.ts`). */
+export function seamAside<T>(fn: () => T): T {
+  const keptSeen = seen;
+  const keptCells = spotCells;
+  seen = [];
+  spotCells = new Map();
+  try {
+    return fn();
+  } finally {
+    seen = keptSeen;
+    spotCells = keptCells;
+  }
+}
+
+/** The record as a string (the houses seen, and every spot of every cell, in the order they were taken), for a test that the town's own was not touched. */
+export function seamDigest(): string {
+  let out = `${seen.length}|`;
+  for (const h of seen) out += `${h.spots.length},`;
+  out += `|${spotCells.size}|`;
+  for (const [k, cell] of spotCells) {
+    out += `${k}:`;
+    for (const q of cell) out += `${q.x},${q.z};`;
+  }
+  return out;
+}
+
 /** Takes the ground of a thing at a wall: of the house's, and of the town's grid. */
 export function takeSpots(h: HouseSeam, pts: readonly { x: number; z: number }[]): void {
   for (const q of pts) {

@@ -21,10 +21,11 @@ import { KNOCK_BOX, KNOCK_LOSS, KNOCK_RADIUS, type Knockable } from "../town/kno
 import { pushOut, STRIDE, type TownSolids } from "../town/solid.js";
 import { reachOf } from "../furniture/slots.js";
 import { mouthFor } from "./mouth.js";
+import { layoutStation, type StationBox, type StationLayout } from "./station.js";
 import { railBoxes } from "./wayStops.js";
 import { PAD_U_HI, PAD_U_LO, PAD_HALF, PAD_Z, PAD_KIND, PAD_SIDE, heldTable, loadPad, padAtU } from "./lookup.js";
 import type { StopTable } from "./stops.js";
-import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, LOT_INSET, LOT_KIND_MASK, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_U, SIGN_AHEAD, SIGN_U, STATION } from "./tunables.js";
+import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, CURB_HALF, GAS, LAMP_HALF, LOT_INSET, LOT_KIND_MASK, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_U, SIGN_AHEAD, SIGN_POST_HALF, SIGN_U, STATION } from "./tunables.js";
 
 const floor = Math.floor;
 const abs = Math.abs;
@@ -37,6 +38,8 @@ export const CODE_BENCH = 0;
 export const CODE_BIN = 1;
 export const CODE_SIGN_NORTH = 2;
 export const CODE_SIGN_SOUTH = 3;
+/** A gas station's cans (two, at the store's ends): the ids 4 and 5 of its 16. */
+export const CODE_CAN = 4;
 
 /** The panels the rail is cut into along z, metres at most; its wall's half depth, a rail's post spacing. */
 export const RAIL_PANEL = 4;
@@ -74,13 +77,20 @@ export type PadLayout = {
   readonly shed: { readonly u: number; readonly z: number; readonly x: number; readonly ux: number; readonly uz: number } | null;
 };
 
+/** A gas station as the car and the drawing have it: its layout (`station.ts`) and the signs ahead of it. */
+export type PadStation = StationLayout & { readonly signs: readonly PadSign[] };
+
 /** A world's pull-offs laid out: the records, and the typed arrays the car asks. */
 export class Pads {
   seed = NaN;
   n = 0;
   /** The drive's mouth (z) by stop index: NaN where the stop is not a pull-off. */
   mouth = new Float64Array(0);
+  /** A gas station's second mouth (z) by stop index: NaN where it has one or the stop is no gas station. */
+  mouth2 = new Float64Array(0);
   layouts: PadLayout[] = [];
+  /** The gas stations, in the table's order: not in `layouts` (a pull-off's and a beach access's things are not theirs). */
+  stations: PadStation[] = [];
   /** The things a car knocks down, by z: id, kind (0 bench, 1 bin, 2 sign), centre, along-axis, half extents. */
   kn = 0;
   kId = new Float64Array(0);
@@ -106,17 +116,71 @@ const EMPTY = new Pads();
 import { centreOf, padX, tangentOf } from "./frame.js";
 export { centreOf, padX, tangentOf };
 
+type Wall = { x: number; z: number; ux: number; uz: number; hu: number; hv: number };
+type Knock = { id: number; kind: number; x: number; z: number; ux: number; uz: number; hu: number; hv: number };
+
+/** The longest a wall panel of a station is along z, metres (as the rail's panels: a car's reach in `constrainPad` is by a panel's centre). */
+const STATION_PANEL = 4;
+
+/** An upright box of a station as walls: panels along z of at most `STATION_PANEL`, each oriented along the road at its own z. */
+function stationWalls(t: StopTable, b: StationBox, walls: Wall[]): void {
+  const n = max(1, -floor(-(2 * b.hz) / STATION_PANEL));
+  for (let k = 0; k < n; k++) {
+    const za = b.z - b.hz + ((2 * b.hz) * k) / n;
+    const zb = b.z - b.hz + ((2 * b.hz) * (k + 1)) / n;
+    const z = (za + zb) / 2;
+    const tan = tangentOf(t, z);
+    walls.push({ x: padX(t, b.u, z), z, ux: tan[0], uz: tan[1], hu: (zb - za) / 2 + 0.05, hv: b.hu });
+  }
+}
+
+/**
+ * What a gas station is to the car: the walls (the store, each island, the pole sign's post, the lamp posts, the curb's runs), the things it knocks down (two cans, the signs ahead), and its mouths and signs, into the
+ * pads' lists. A gas station is a record of the table (`station.ts`): nothing here is made from anything else.
+ */
+function stationThings(seed: number, t: StopTable, i: number, p: Pads, reach: Float64Array, kn: Knock[], walls: Wall[]): void {
+  const st = layoutStation(seed, t, i);
+  p.mouth[i] = st.mouths[0] as number;
+  if (st.mouths.length > 1) p.mouth2[i] = st.mouths[1] as number;
+  stationWalls(t, st.store, walls);
+  for (const isle of st.islands) stationWalls(t, isle, walls);
+  if (st.sign !== null) stationWalls(t, { u: st.sign.u, z: st.sign.z, hz: SIGN_POST_HALF, hu: SIGN_POST_HALF }, walls);
+  for (const post of st.posts) stationWalls(t, { u: post.u, z: post.z, hz: LAMP_HALF, hu: LAMP_HALF }, walls);
+  for (const run of st.curb) stationWalls(t, { u: run.u, z: (run.z0 + run.z1) / 2, hz: (run.z1 - run.z0) / 2, hu: CURB_HALF }, walls);
+  const idBase = PAD_ID_BASE + 16 * i;
+  for (let k = 0; k < st.cans.length; k++) {
+    const c = st.cans[k] as { u: number; z: number };
+    kn.push({ id: idBase + CODE_CAN + k, kind: 1, x: padX(t, c.u, c.z), z: c.z, ux: 1, uz: 0, hu: KNOCK_RADIUS["trash can"], hv: KNOCK_RADIUS["trash can"] });
+  }
+  const signs: PadSign[] = [];
+  const first = st.mouths[0] as number;
+  const last = st.mouths[st.mouths.length - 1] as number;
+  for (const [reads, z, u, code] of [[1, first - SIGN_AHEAD, SIGN_U, CODE_SIGN_NORTH], [-1, last + SIGN_AHEAD, -SIGN_U, CODE_SIGN_SOUTH]] as const) {
+    if (z >= (reach[1] as number) - 4 && z <= (reach[2] as number) + 4) continue;
+    if (spanAt(seed, z) !== null) continue;
+    if (z < t.cxFirst * STATION + STATION || z > (t.cxFirst + t.cx.length - 2) * STATION) continue;
+    signs.push({ u, z, reads, id: idBase + code });
+    kn.push({ id: idBase + code, kind: 2, x: padX(t, u, z), z, ux: 1, uz: 0, hu: KNOCK_RADIUS["sign post"], hv: KNOCK_RADIUS["sign post"] });
+  }
+  p.stations.push({ ...st, signs });
+}
+
 /** The layout of the world's pull-offs from a table held by this thread. */
 export function layoutPads(seed: number, t: StopTable): Pads {
   const p = new Pads();
   p.seed = seed;
   p.n = t.n;
   p.mouth = new Float64Array(t.n).fill(NaN);
+  p.mouth2 = new Float64Array(t.n).fill(NaN);
   const reach = reachOf(seed);
-  const kn: { id: number; kind: number; x: number; z: number; ux: number; uz: number; hu: number; hv: number }[] = [];
-  const walls: { x: number; z: number; ux: number; uz: number; hu: number; hv: number }[] = [];
+  const kn: Knock[] = [];
+  const walls: Wall[] = [];
   for (let i = 0; i < t.n; i++) {
     const kind = t.kind[i] as number;
+    if (kind === GAS && (t.side[i] as number) > 0) {
+      stationThings(seed, t, i, p, reach, kn, walls);
+      continue;
+    }
     if (((LOT_KIND_MASK >> kind) & 1) === 0 || (t.side[i] as number) < 0) continue;
     const zc = t.z[i] as number;
     const mouth = mouthFor(seed, zc);
@@ -235,7 +299,7 @@ export function padSurfaceAtU(seed: number, u: number, z: number): boolean {
   const i = padAtU(seed, u, z);
   if (i < 0) return false;
   loadPad(i, PAD);
-  if (((LOT_KIND_MASK >> (PAD[PAD_KIND] as number)) & 1) === 0 || (PAD[PAD_SIDE] as number) < 0) return false;
+  if (((LOT_KIND_MASK >> (PAD[PAD_KIND] as number)) & 1) === 0 || (PAD[PAD_SIDE] as number) < 0 || PAD[PAD_KIND] === GAS) return false;
   const lotLo = (PAD[PAD_U_LO] as number) + LOT_INSET;
   const dz = z - (PAD[PAD_Z] as number);
   if (u >= lotLo && u <= (PAD[PAD_U_HI] as number) - LOT_INSET && abs(dz) <= (PAD[PAD_HALF] as number) - LOT_INSET) return true;
@@ -243,6 +307,24 @@ export function padSurfaceAtU(seed: number, u: number, z: number): boolean {
   const mouth = padsOf(seed).mouth[i] as number;
   const half = APRON_ROAD_HALF + ((APRON_LOT_HALF - APRON_ROAD_HALF) * (u - APRON_ROAD_U)) / (lotLo - APRON_ROAD_U);
   return abs(z - mouth) <= half;
+}
+
+/**
+ * Whether (u, z) is on a gas station's asphalt: its lot (the pad less `LOT_INSET` all round) or the apron of either of its mouths, as a pull-off's gravel is (`padSurfaceAtU`). `u` is the engine's offset from the highway's
+ * centre line. Makes nothing, and makes no table.
+ */
+export function stationSurfaceAtU(seed: number, u: number, z: number): boolean {
+  const i = padAtU(seed, u, z);
+  if (i < 0) return false;
+  loadPad(i, PAD);
+  if (PAD[PAD_KIND] !== GAS || (PAD[PAD_SIDE] as number) < 0) return false;
+  const lotLo = (PAD[PAD_U_LO] as number) + LOT_INSET;
+  const dz = z - (PAD[PAD_Z] as number);
+  if (u >= lotLo && u <= (PAD[PAD_U_HI] as number) - LOT_INSET && abs(dz) <= (PAD[PAD_HALF] as number) - LOT_INSET) return true;
+  if (u < APRON_ROAD_U || u > lotLo) return false;
+  const p = padsOf(seed);
+  const half = APRON_ROAD_HALF + ((APRON_LOT_HALF - APRON_ROAD_HALF) * (u - APRON_ROAD_U)) / (lotLo - APRON_ROAD_U);
+  return abs(z - (p.mouth[i] as number)) <= half || abs(z - (p.mouth2[i] as number)) <= half;
 }
 
 // ---- What a car meets.

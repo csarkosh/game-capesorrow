@@ -11,12 +11,12 @@ import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { CAR_RADIUS } from "../../src/sim/car/body.js";
 import type { Car } from "../../src/sim/car/types.js";
-import { constrainPad, padKnock, padSurfaceAtU, padsOf } from "../../src/sim/roadside/pad.js";
+import { constrainPad, padKnock, padSurfaceAtU, padsOf, stationSurfaceAtU } from "../../src/sim/roadside/pad.js";
 import { stopsFor } from "../../src/sim/roadside/lookup.js";
 import { LOT_KIND_MASK } from "../../src/sim/roadside/tunables.js";
 
 const SOURCE = readFileSync(new URL("../../src/sim/roadside/pad.ts", import.meta.url), "utf8");
-const HOT = ["padSurfaceAtU", "padKnock", "padTouching", "constrainPad", "padsOf", "lowerBound", "touchesThing"];
+const HOT = ["padSurfaceAtU", "stationSurfaceAtU", "padKnock", "padTouching", "constrainPad", "padsOf", "lowerBound", "touchesThing"];
 const CALLABLE = new Set(["padAtU", "loadPad", "padsOf", "padsSwitch", "lowerBound", "touchesThing", "pushOut", "each", "floor", "abs", "max", "sqrt"]);
 const OFFENDERS: readonly RegExp[] = [/(=|return|\(|,|:|\?)\s*\{/, /(=|return|\(|,|:|\?)\s*\[/, /\bnew\b/, /=>/, /\bfunction\b/, /\.\.\./, /`/, /\.(get|set|has|add|map|filter|slice|concat|push|keys|values|entries|forEach|assign)\(|\b(Map|Set|Object|Array|JSON)\b/];
 
@@ -102,7 +102,7 @@ describe("the car's lookups' heap", () => {
       let sink = 0;
       for (let i = 0; i < n; i++) {
         const j = i % m;
-        if (padSurfaceAtU(SEED, us[j] as number, zs[j] as number)) sink++;
+        if (padSurfaceAtU(SEED, us[j] as number, zs[j] as number) || stationSurfaceAtU(SEED, us[j] as number, zs[j] as number)) sink++;
       }
       return sink;
     };
@@ -129,7 +129,7 @@ describe("the car's lookups' heap", () => {
         const j = i % m;
         const o = { a: (us[j] as number) * 1.5, b: zs[j] as number };
         KEEP[i & 63] = o;
-        sink += padSurfaceAtU(SEED, us[j] as number, zs[j] as number) ? 1 : 0;
+        sink += padSurfaceAtU(SEED, us[j] as number, zs[j] as number) || stationSurfaceAtU(SEED, us[j] as number, zs[j] as number) ? 1 : 0;
       }
       return sink;
     };

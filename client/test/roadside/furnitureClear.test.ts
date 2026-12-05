@@ -57,20 +57,24 @@ describe("the furniture and a pull-off's mouth", () => {
       for (const i of stops) for (const s of slotsAround(t.z[i] as number, 40)) if (!before.has(s)) before.set(s, slotTable(seed, s));
       installStops(seed, t);
       for (const i of stops) {
-        const m = padMouth(seed, i);
+        // A pull-off or a beach access has one mouth; a gas station has one or two.
+        const station = padsOf(seed).stations.find((q) => q.stop === i);
+        const mouths = station === undefined ? [padMouth(seed, i)] : station.mouths;
         spans++;
-        for (const s of slotsAround(m)) {
-          const after = slotTable(seed, s);
-          const a = landItems(after, s, m - HALF, m + HALF);
-          expect(a.posts, `furniture in the mouth of stop ${i} of world ${seed}`).toEqual([]);
-          expect(a.panels, `a guardrail across the mouth of stop ${i} of world ${seed}`).toBe(0);
-          const b = landItems(before.get(s) as SlotTable, s, m - HALF, m + HALF);
-          removedAll += b.posts.length;
-          if (seed === 20261121) removedPlayed += b.posts.length;
-          // Beyond the span the slot is as it was.
-          for (let e = 0; e < FURNITURE_SLOT_STATIONS; e++) {
-            const z = (s * FURNITURE_SLOT_STATIONS + e) * FURNITURE_STATION;
-            if (Math.abs(z - m) > HALF) expect(after.land[e], `z ${z}`).toBe((before.get(s) as SlotTable).land[e]);
+        for (const m of mouths) {
+          for (const s of slotsAround(m)) {
+            const after = slotTable(seed, s);
+            const a = landItems(after, s, m - HALF, m + HALF);
+            expect(a.posts, `furniture in the mouth of stop ${i} of world ${seed}`).toEqual([]);
+            expect(a.panels, `a guardrail across the mouth of stop ${i} of world ${seed}`).toBe(0);
+            const b = landItems(before.get(s) as SlotTable, s, m - HALF, m + HALF);
+            removedAll += b.posts.length;
+            if (seed === 20261121) removedPlayed += b.posts.length;
+            // Beyond every mouth's span the slot is as it was.
+            for (let e = 0; e < FURNITURE_SLOT_STATIONS; e++) {
+              const z = (s * FURNITURE_SLOT_STATIONS + e) * FURNITURE_STATION;
+              if (mouths.every((q) => Math.abs(z - q) > HALF)) expect(after.land[e], `z ${z}`).toBe((before.get(s) as SlotTable).land[e]);
+            }
           }
         }
       }

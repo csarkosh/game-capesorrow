@@ -137,7 +137,15 @@ export const PORTASHTON_PLACE: CoastOverlay = {
   // Valleys: a river comes down to the sea at the cove, with a mouth the coast highway crosses on a bridge and an estuary inside it (the engine's `valleys`; valley 0 is the cove's, with a harbour).
   valleys: {},
   blend: { end: townBlendEnd, windowD: townBlendWindowD },
-  cliffKeepD: townKeepD,
+  // The town's keep, and the cliff bands kept off a gas station's far side (`roadside/groundStop.ts`, `stopKeepD`): the stops stand outside the town's reach, where the town's keep is all kept.
+  cliffKeepD: (u: number, uDz: number, z: number, seed: number) => {
+    const stops = roadsideHooks();
+    if (stops !== null) {
+      const keep = stops.keep(seed, u, uDz, z);
+      if (keep !== null) return keep;
+    }
+    return townKeepD(u, uDz, z, seed);
+  },
   // The town's made ground, with the streets cut into it, then the railroad's bed laid over it, under the highway's own corridor (`shapeD` above).
   shapeD,
   // The town's mask, with the railroad's corridor shut in it (`railClearing.ts`).

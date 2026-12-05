@@ -12,6 +12,8 @@ export type RoadsideHooks = {
   /** A pull-off's pad laid over the staged ground (`groundStop.ts`, `padGroundInto`): answers whether it changed it, and leaves the answer in `groundR` (height, then the partials in x and z). */
   readonly ground: (seed: number, z: number, u: number, uDz: number, sh: number, sdx: number, sdz: number) => boolean;
   readonly groundR: Float64Array;
+  /** The engine's cliff bands' keep over a gas station's far side (`groundStop.ts`, `stopKeepD`): a record read at once, or null where the town's keep stands. */
+  readonly keep: (seed: number, u: number, uDz: number, z: number) => { readonly v: number; readonly dx: number; readonly dz: number } | null;
   /** The feature mask with the pad and drive shut in it. */
   readonly mask: (seed: number, x: number, z: number, mask: FeatureMask) => FeatureMask;
   /** Metres to a pull-off's flat, nothing or less on it, `Infinity` where none is near. */
