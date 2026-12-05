@@ -114,7 +114,7 @@ describe("the map's data", () => {
         }
       });
 
-      it("is made in under 30 ms from a plan already made", () => {
+      it("is made in under 30 ms from a plan already made", { tags: ["wall-clock"] }, () => {
         expect(data.buildMs).toBeLessThan(timeLimit(30));
       });
     });
