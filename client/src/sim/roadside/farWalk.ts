@@ -7,7 +7,7 @@
  * `MAX_CUT`, the face rule, the way down, the side of the road, bridges and the sea, `candidatesOf`), and in a range the stop is the candidate of its kind with the shallowest cut (ties to the lower slot, then a large lot to
  * a small), standing in the range and at least `FAR_PACE_FLOOR` (the home walk's floor between two stops, signs ahead included: a sign stands 402 m from its mouth) from every stop already chosen in the window. The ranges are
  * taken in this order: the gas station, the beach accesses, the pull-offs from the low edge up; so where two ranges touch the one taken first keeps its place and the other gives way to a candidate that clears it, or to none.
- * A range may also be left out by a hash of `(seed, w, q)` (`FAR_SHARE_*`; the gas range is never left out), so that not every range is filled.
+ * A gas station that finds no lot that passes in its own range may take the best candidate in `[2560, 5632)` instead (`FAR_GAS_WIDE_*`: the pull-off ranges beside it give way, and across a window's edge two gas stations are then still at least 5,121 m apart). A range may also be left out by a hash of `(seed, w, q)` (`FAR_SHARE_*`; the gas range is never left out), so that not every range is filled.
  *
  * The stop's record hash, which its state, its name and its picnic table are drawn from, is `farHash(seed, w, q)`.
  *
@@ -22,7 +22,7 @@ import { wholeTable } from "./wholeTable.js";
 import { allocate, candidatesOf, tableFromPicks, type StopTable } from "./stops.js";
 import { walkSlots } from "./walk.js";
 import { waysOfWindow } from "./wayStops.js";
-import { FAR_PACE_FLOOR, FAR_SALT_FILL, FAR_SALT_STOP, FAR_SHARE_BEACH, FAR_SHARE_GAS, FAR_SHARE_PULL, GAS, MAX_CUT, SEA_STOPS } from "./tunables.js";
+import { FAR_GAS_WIDE_HI, FAR_GAS_WIDE_LO, FAR_PACE_FLOOR, FAR_SALT_FILL, FAR_SALT_STOP, FAR_SHARE_BEACH, FAR_SHARE_GAS, FAR_SHARE_PULL, GAS, MAX_CUT, SEA_STOPS } from "./tunables.js";
 
 /**
  * The share of the pull-off ranges and of the beach ranges that are filled where a candidate passes (the rest are left out by the hash): measured so that a far window averages about four stops (`test/roadside/farWalk.test.ts`
@@ -85,27 +85,33 @@ export function walkWindowLattice(seed: number, w: number): FarTable {
     const q = ORDER[o] as number;
     if (!filled(seed, w, q)) continue;
     let pick = -1;
-    for (let i = 0; i < cands.n; i++) {
-      if ((cands.kind[i] as number) !== (LATTICE_KIND[q] as number)) continue;
-      const z = cands.z[i] as number;
-      const off = z - low;
-      if (off < (LATTICE_LO[q] as number) || off >= (LATTICE_HI[q] as number)) continue;
-      let clear = true;
-      for (const c of chosenZ) if (Math.abs(z - c) < FAR_PACE_FLOOR) clear = false;
-      if (!clear) continue;
-      if (pick >= 0) {
-        const cut = cands.cut[i] as number;
-        const best = cands.cut[pick] as number;
-        if (cut > best) continue;
-        if (cut === best) {
-          const slot = cands.slot[i] as number;
-          const bestSlot = cands.slot[pick] as number;
-          if (slot > bestSlot) continue;
-          // The same cut in the same slot: a large lot before a small (the variant is the larger).
-          if (slot === bestSlot && (cands.variant[i] as number) < (cands.variant[pick] as number)) continue;
+    // The range's own offsets first; a gas station that finds no lot there may stand anywhere in the wider range (the pull-off ranges beside it give way).
+    const passes = (LATTICE_KIND[q] as number) === GAS ? 2 : 1;
+    for (let pass = 0; pass < passes && pick < 0; pass++) {
+      const lo = pass === 0 ? (LATTICE_LO[q] as number) : FAR_GAS_WIDE_LO;
+      const hi = pass === 0 ? (LATTICE_HI[q] as number) : FAR_GAS_WIDE_HI;
+      for (let i = 0; i < cands.n; i++) {
+        if ((cands.kind[i] as number) !== (LATTICE_KIND[q] as number)) continue;
+        const z = cands.z[i] as number;
+        const off = z - low;
+        if (off < lo || off >= hi) continue;
+        let clear = true;
+        for (const c of chosenZ) if (Math.abs(z - c) < FAR_PACE_FLOOR) clear = false;
+        if (!clear) continue;
+        if (pick >= 0) {
+          const cut = cands.cut[i] as number;
+          const best = cands.cut[pick] as number;
+          if (cut > best) continue;
+          if (cut === best) {
+            const slot = cands.slot[i] as number;
+            const bestSlot = cands.slot[pick] as number;
+            if (slot > bestSlot) continue;
+            // The same cut in the same slot: a large lot before a small (the variant is the larger).
+            if (slot === bestSlot && (cands.variant[i] as number) < (cands.variant[pick] as number)) continue;
+          }
         }
+        pick = i;
       }
-      pick = i;
     }
     if (pick < 0) continue;
     chosenQ.push(q);

@@ -13,6 +13,7 @@ import { FURNITURE_ID_BASE, furnitureId } from "../../src/sim/furniture/lookup.j
 import {
   FAR_BIAS, FAR_EDGE, FAR_ID_BASE, FAR_LENGTH, FAR_NUMBER_BASE, FAR_Q, FAR_SLOTS, LATTICE_HI, LATTICE_KIND, LATTICE_LO, farFirstNumber, farIdBase, farKey, farOfKey, latticeOf,
 } from "../../src/sim/roadside/farLattice.js";
+import { FAR_GAS_WIDE_HI, FAR_GAS_WIDE_LO } from "../../src/sim/roadside/tunables.js";
 import { SHARE_BEACH, SHARE_PULL, farHash, farIsEmpty, holdFarWindow, walkWindow, walkWindowLattice, type FarTable } from "../../src/sim/roadside/farWalk.js";
 import { stopsFor } from "../../src/sim/roadside/lookup.js";
 import { PAD_ID_BASE, padsOfWindow } from "../../src/sim/roadside/pad.js";
@@ -81,7 +82,9 @@ describe("the far windows' tables", () => {
           const where = `seed ${seed} window ${w} stop ${i}`;
           const z = t.z[i] as number;
           const q = lattice[i] as number;
-          expect(latticeOf(z - low), where).toBe(q);
+          // A gas station that found no lot in its own range stands in the wider one (the pull-off ranges beside it give way).
+          if (q === 3) expect([z - low >= FAR_GAS_WIDE_LO, z - low < FAR_GAS_WIDE_HI], where).toEqual([true, true]);
+          else expect(latticeOf(z - low), where).toBe(q);
           expect(t.kind[i], where).toBe(LATTICE_KIND[q]);
           if (i > 0) expect(q, `${where}: ascending`).toBeGreaterThan(lattice[i - 1] as number);
           expect(z - low, where).toBeGreaterThanOrEqual(FAR_EDGE);
@@ -95,9 +98,10 @@ describe("the far windows' tables", () => {
     expect(stops).toBeGreaterThan(41 * 3);
   }, 240_000);
 
-  it("gives, across the edge between two windows, gas stations at least 6,144 m apart and beach accesses at least 3,072 m apart, whatever the windows hold (and so the relaxed 5,120 and 2,560)", () => {
+  it("gives, across the edge between two windows, gas stations at least 5,120 m apart (6,144 where each is in its own range) and beach accesses at least 3,072 m apart, whatever the windows hold", () => {
     // By construction from the ranges alone.
     expect(FAR_LENGTH + 3072 - 5119).toBeGreaterThanOrEqual(6144);
+    expect(FAR_LENGTH + FAR_GAS_WIDE_LO - (FAR_GAS_WIDE_HI - 1)).toBeGreaterThanOrEqual(5120);
     expect(FAR_LENGTH + 1536 - 6655).toBeGreaterThanOrEqual(3072);
     let pairs = 0;
     let gasGaps = 0;
@@ -110,7 +114,7 @@ describe("the far windows' tables", () => {
         for (let i = 0; i < t.n; i++) if (t.kind[i] === GAS || t.kind[i] === BEACH) (zs[t.kind[i] as number] as number[]).push(t.z[i] as number);
       }
       pairs++;
-      for (const [kind, least] of [[GAS, 6144], [BEACH, 3072]] as const) {
+      for (const [kind, least] of [[GAS, 5120], [BEACH, 3072]] as const) {
         const list = zs[kind] as number[];
         for (let i = 1; i < list.length; i++) {
           expect((list[i] as number) - (list[i - 1] as number), `seed ${seed}: kind ${kind}`).toBeGreaterThanOrEqual(least);
@@ -190,7 +194,12 @@ describe("the far windows' tables", () => {
         for (let c = 0; c < cands.n; c++) {
           if (cands.kind[c] !== t.kind[i]) continue;
           const off = (cands.z[c] as number) - low;
-          if (off < (LATTICE_LO[q] as number) || off >= (LATTICE_HI[q] as number)) continue;
+          // The stop's own range; a gas station outside its own range is the best of the wider one.
+          const ownOff = (t.z[i] as number) - low;
+          const wide = q === 3 && (ownOff < (LATTICE_LO[q] as number) || ownOff >= (LATTICE_HI[q] as number));
+          const lo = wide ? FAR_GAS_WIDE_LO : (LATTICE_LO[q] as number);
+          const hi = wide ? FAR_GAS_WIDE_HI : (LATTICE_HI[q] as number);
+          if (off < lo || off >= hi) continue;
           if ((cands.cut[c] as number) >= (t.cut[i] as number)) continue;
           let clear = true;
           for (let j = 0; j < t.n; j++) if (j !== i && Math.abs((cands.z[c] as number) - (t.z[j] as number)) < PACE_FLOOR) clear = false;

@@ -258,6 +258,9 @@ export const FAR_LENGTH = 8192;
 export const FAR_EDGE = 512;
 export const FAR_LO: readonly number[] = [512, 1536, 2560, 3072, 5120, 5632, 6656];
 export const FAR_HI: readonly number[] = [1536, 2560, 3072, 5120, 5632, 6656, 7680];
+/** Where the gas station may stand when its own range holds no lot that passes: the best candidate from `FAR_GAS_WIDE_LO` to `FAR_GAS_WIDE_HI` (the two pull-off ranges beside its range give way). Across a window's edge two gas stations are then still at least `8192 - (FAR_GAS_WIDE_HI - 1) + FAR_GAS_WIDE_LO` (5,121) m apart. */
+export const FAR_GAS_WIDE_LO = 2560;
+export const FAR_GAS_WIDE_HI = 5632;
 export const FAR_PACE_FLOOR = 600;
 export const FAR_SHARE_PULL = 1;
 export const FAR_SHARE_BEACH = 1;
@@ -421,6 +424,8 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   FAR_HI_4: FAR_HI[4] as number,
   FAR_HI_5: FAR_HI[5] as number,
   FAR_HI_6: FAR_HI[6] as number,
+  FAR_GAS_WIDE_LO,
+  FAR_GAS_WIDE_HI,
   FAR_PACE_FLOOR,
   FAR_SHARE_PULL,
   FAR_SHARE_BEACH,
