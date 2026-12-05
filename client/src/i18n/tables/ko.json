@@ -566,7 +566,16 @@
   "The opening is not playing.": "오프닝이 재생 중이 아닙니다.",
   "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip은 타이틀 페이지의 주소(?cmd=debug;coldskip)에 붙이며, 플레이할 때 오프닝을 건너뜁니다.",
   "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D로 운전, Space로 핸드브레이크, Shift로 스포츠",
-  "The stick drives. Double-tap the screen for the handbrake.": "스틱으로 운전합니다. 핸드브레이크는 화면을 두 번 탭하세요."
+  "The stick drives. Double-tap the screen for the handbrake.": "스틱으로 운전합니다. 핸드브레이크는 화면을 두 번 탭하세요.",
+  "Check in": "체크인",
+  "Locked: the key is at the front desk.": "잠김: 열쇠는 프런트에 있습니다.",
+  "Hi there! Checking in?": "안녕하세요! 체크인하시나요?",
+  "Yeah, should be a reservation.": "네, 예약이 되어 있을 겁니다.",
+  "Got it. Room {n}, up the stairs. Here's your key.": "알겠습니다. {n}호는 계단 위입니다. 열쇠 여기 있습니다.",
+  "Got it. Room {n}, down the corridor. Here's your key.": "알겠습니다. {n}호는 복도 쪽입니다. 열쇠 여기 있습니다.",
+  "Enjoy your stay!": "편안히 머무세요!",
+  "Alright. First thing, get checked in and drop my bag.": "좋아. 일단 체크인하고 가방부터 내려놓자.",
+  "Eh, the check-in can wait till later.": "체크인은 나중에 해도 되겠지."
  },
  "signPatterns": [
   [

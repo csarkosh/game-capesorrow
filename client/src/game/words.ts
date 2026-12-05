@@ -185,3 +185,23 @@ export const DRIVE_IN_SENTENCES: readonly string[] = [
   "Almost at Port Ashford now.",
   "Let's go find out who this tall guy is.",
 ];
+
+/** The line at the front desk of a lodging, shown where a click checks the detective in. */
+export const CHECK_IN = "Check in";
+/** The line at a lodging room's shut door while the key is still at the front desk. */
+export const ROOM_LOCKED = "Locked: the key is at the front desk.";
+
+/** The clerk's greeting, as the detective walks up to the desk. */
+export const CLERK_HELLO = "Hi there! Checking in?";
+/** The detective's answer at the desk. */
+export const DETECTIVE_RESERVATION = "Yeah, should be a reservation.";
+/** The clerk hands over a key to a room up the stairs; `{n}` is the room's number. */
+export const CLERK_ROOM_UPSTAIRS = "Got it. Room {n}, up the stairs. Here's your key.";
+/** The clerk hands over a key to a room down the corridor; `{n}` is the room's number. */
+export const CLERK_ROOM_CORRIDOR = "Got it. Room {n}, down the corridor. Here's your key.";
+/** The clerk's parting line. */
+export const CLERK_ENJOY = "Enjoy your stay!";
+/** What the detective says to himself on arriving in town. */
+export const ARRIVAL_SAID = "Alright. First thing, get checked in and drop my bag.";
+/** What the detective says to himself when he passes the check-in by. */
+export const WAIT_SAID = "Eh, the check-in can wait till later.";
