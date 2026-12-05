@@ -52,13 +52,10 @@ export const TERMINAL_BEYOND = 0.5;
 const FOUND = new Float64Array(4 * 24);
 let found = 0;
 
-function put(id: number, diamond: number, x: number, z: number): void {
-  if (found >= 24) return;
-  FOUND[found * 4] = id;
-  FOUND[found * 4 + 1] = diamond;
-  FOUND[found * 4 + 2] = x;
-  FOUND[found * 4 + 3] = z;
-  found++;
+/** The index of the next free place in `FOUND` (and takes it), or -1 where it is full: the caller writes the thing's id, kind and place there. A fraction is not handed to a call (it is a number on the heap wherever the call is not folded into its caller). */
+function reserve(): number {
+  if (found >= 24) return -1;
+  return found++;
 }
 
 /** Leaves in `FOUND` the things of the roadside whose z is within the body's reach of `z`: the posts and signs of the stations near, and the terminal posts of the panels near. Makes no object. */
@@ -76,7 +73,12 @@ function gather(seed: number, z: number): void {
     for (let s = 0; s < 2; s++) {
       const w = (s === 0 ? t.land : t.sea)[e] as number;
       if (w === NOTHING || w === ON_RAIL) continue;
-      put(furnitureId(k * 4, s), w === CURVE_SIGN || w === GRADE_SIGN ? 1 : 0, cx + (s === 0 ? FURNITURE_POST_OFF : -FURNITURE_POST_OFF), k * FURNITURE_STATION);
+      const at = reserve();
+      if (at < 0) continue;
+      FOUND[at * 4] = furnitureId(k * 4, s);
+      FOUND[at * 4 + 1] = w === CURVE_SIGN || w === GRADE_SIGN ? 1 : 0;
+      FOUND[at * 4 + 2] = cx + (s === 0 ? FURNITURE_POST_OFF : -FURNITURE_POST_OFF);
+      FOUND[at * 4 + 3] = k * FURNITURE_STATION;
     }
   }
   const pLo = floor((z - REACH_Z) / FURNITURE_PANEL) - 1;
@@ -97,16 +99,38 @@ function gather(seed: number, z: number): void {
       const len = sqrt(dx * dx + dz * dz);
       const ux = dx / len;
       const uz = dz / len;
-      if (terminalLow(t, side, i, fl)) put(furnitureId(j, side === SEA ? 2 : 4), 0, xa - ux * TERMINAL_BEYOND, za - uz * TERMINAL_BEYOND);
-      if (terminalHigh(t, side, i, fl)) put(furnitureId(j, side === SEA ? 3 : 5), 0, xb + ux * TERMINAL_BEYOND, zb + uz * TERMINAL_BEYOND);
+      if (terminalLow(t, side, i, fl)) {
+        const at = reserve();
+        if (at >= 0) {
+          FOUND[at * 4] = furnitureId(j, side === SEA ? 2 : 4);
+          FOUND[at * 4 + 1] = 0;
+          FOUND[at * 4 + 2] = xa - ux * TERMINAL_BEYOND;
+          FOUND[at * 4 + 3] = za - uz * TERMINAL_BEYOND;
+        }
+      }
+      if (terminalHigh(t, side, i, fl)) {
+        const at = reserve();
+        if (at >= 0) {
+          FOUND[at * 4] = furnitureId(j, side === SEA ? 3 : 5);
+          FOUND[at * 4 + 1] = 0;
+          FOUND[at * 4 + 2] = xb + ux * TERMINAL_BEYOND;
+          FOUND[at * 4 + 3] = zb + uz * TERMINAL_BEYOND;
+        }
+      }
     }
   }
 }
 
-/** Whether a round thing of radius `r` at (px, pz) touches a car's body at (x, z) heading (hx, hz): `knock.ts`'s own test of a round thing. */
-function touchesRound(px: number, pz: number, r: number, x: number, z: number, hx: number, hz: number): boolean {
-  const dx = px - x;
-  const dz = pz - z;
+/** The body `touchesFound` is asked about: its place (x, z) and heading (hx, hz), left here, not handed over in arguments (a fraction in an argument is a number on the heap wherever the call is not folded into its caller). */
+const BODY = new Float64Array(4);
+
+/** Whether the round thing at place `n` of `FOUND`, touches the body in `BODY`: `knock.ts`'s own test of a round thing. */
+function touchesFound(n: number, diamond: boolean): boolean {
+  const r = diamond ? R_DIAMOND : R_POST;
+  const dx = (FOUND[n * 4 + 2] as number) - (BODY[0] as number);
+  const dz = (FOUND[n * 4 + 3] as number) - (BODY[1] as number);
+  const hx = BODY[2] as number;
+  const hz = BODY[3] as number;
   return abs(dx * hx + dz * hz) < CAR_LENGTH / 2 + r && abs(dx * hz - dz * hx) < CAR_WIDTH / 2 + r;
 }
 
@@ -126,10 +150,16 @@ export function furnitureKnock(seed: number, car: Car, fromX: number, fromZ: num
   let hits = 0;
   for (let n = 0; n < found; n++) {
     const diamond = FOUND[n * 4 + 1] === 1;
-    const r = diamond ? R_DIAMOND : R_POST;
-    const px = FOUND[n * 4 + 2] as number;
-    const pz = FOUND[n * 4 + 3] as number;
-    if (!touchesRound(px, pz, r, car.x, car.z, car.hx, car.hz) || touchesRound(px, pz, r, fromX, fromZ, fromHx, fromHz)) continue;
+    BODY[0] = car.x;
+    BODY[1] = car.z;
+    BODY[2] = car.hx;
+    BODY[3] = car.hz;
+    if (!touchesFound(n, diamond)) continue;
+    BODY[0] = fromX;
+    BODY[1] = fromZ;
+    BODY[2] = fromHx;
+    BODY[3] = fromHz;
+    if (touchesFound(n, diamond)) continue;
     const over = sqrt(car.speed * car.speed + car.slip * car.slip);
     if (over <= 0) break;
     const loss = diamond ? LOSS_DIAMOND : LOSS_POST;
@@ -158,7 +188,11 @@ export function furnitureTouching(seed: number, x: number, z: number, hx: number
     const r = diamond ? R_DIAMOND : R_POST;
     const px = FOUND[i * 4 + 2] as number;
     const pz = FOUND[i * 4 + 3] as number;
-    if (!touchesRound(px, pz, r, x, z, hx, hz)) continue;
+    BODY[0] = x;
+    BODY[1] = z;
+    BODY[2] = hx;
+    BODY[3] = hz;
+    if (!touchesFound(i, diamond)) continue;
     SCRATCH.id = FOUND[i * 4] as number;
     SCRATCH.kind = diamond ? "pavement ends" : "sign post";
     SCRATCH.x = px;

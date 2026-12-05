@@ -329,7 +329,8 @@ export function tallySlot(t: SlotTable, into: SlotTally): SlotTally {
 export function terminalLow(t: SlotTable, side: number, i: number, fl: number): boolean {
   if ((fl & ATTACH_LOW) !== 0) return false;
   const prev = i > 0 ? ((t.flags[side] as Uint8Array)[i - 1] as number) : 0;
-  const z0 = gridZ(t.slot, i - P0);
+  // `gridZ`'s arithmetic, written in: a helper that hands back a fraction makes a number on the heap wherever the call is not folded into its caller.
+  const z0 = (t.slot * SLOT_PANELS + (i - P0)) * FURNITURE_PANEL;
   return prev === 0 || ((t.za[side] as Float64Array)[i] as number) > z0 + 1e-9;
 }
 
@@ -337,7 +338,7 @@ export function terminalLow(t: SlotTable, side: number, i: number, fl: number): 
 export function terminalHigh(t: SlotTable, side: number, i: number, fl: number): boolean {
   if ((fl & ATTACH_HIGH) !== 0) return false;
   const next = i < NP - 1 ? ((t.flags[side] as Uint8Array)[i + 1] as number) : 0;
-  const z1 = gridZ(t.slot, i - P0 + 1);
+  const z1 = (t.slot * SLOT_PANELS + (i - P0 + 1)) * FURNITURE_PANEL;
   return next === 0 || ((t.zb[side] as Float64Array)[i] as number) < z1 - 1e-9;
 }
 
