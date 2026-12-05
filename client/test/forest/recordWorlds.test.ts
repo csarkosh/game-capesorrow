@@ -49,16 +49,16 @@ describe("the forest's places over the 41 worlds", () => {
     let places = 0;
     const least: number[] = [];
     for (const seed of ALL_SEEDS) {
-      const kinds = [0, 0, 0, 0];
-      const whys = [0, 0, 0, 0, 0, 0, 0, 0];
+      const kinds = new Int32Array(4);
+      const whys = new Int32Array(8);
       for (let i = 0; i <= 11; i++) for (let j = -12; j <= 11; j++) {
         const s = forestPlace(seed, i, j);
         const want = expected(seed, i, j);
         const got = [PLACE_WHY[s], PLACE_KIND[s], PLACE_VARIANT[s], PLACE_FACING[s]];
         if (got.join() !== want.join()) throw new Error(`seed ${seed} cell ${i},${j}: got ${got.join()} want ${want.join()}`);
         cells++;
-        kinds[PLACE_KIND[s] as number]++;
-        whys[PLACE_WHY[s] as number]++;
+        kinds[PLACE_KIND[s] as number] = (kinds[PLACE_KIND[s] as number] as number) + 1;
+        whys[PLACE_WHY[s] as number] = (whys[PLACE_WHY[s] as number] as number) + 1;
         if (PLACE_WHY[s] !== WHY_PLACE) continue;
         places++;
         const x = PLACE_X[s] as number;
@@ -67,7 +67,7 @@ describe("the forest's places over the 41 worlds", () => {
         expect(beyondTown(seed, x, z) && beyondTown(seed, x + TOWN_MARGIN, z) && beyondTown(seed, x - TOWN_MARGIN, z) && beyondTown(seed, x, z + TOWN_MARGIN) && beyondTown(seed, x, z - TOWN_MARGIN)).toBe(true);
         expect(PLACE_H[s] as number).toBeGreaterThanOrEqual(SEA_MIN);
       }
-      least.push(kinds[1] + kinds[2] + kinds[3]);
+      least.push((kinds[1] as number) + (kinds[2] as number) + (kinds[3] as number));
       process.stderr.write(`seed ${seed}: cabin ${kinds[KIND_CABIN]} camp ${kinds[KIND_CAMP]} lookout ${kinds[KIND_LOOKOUT]} | place ${whys[WHY_PLACE]} no-glade ${whys[WHY_NO_GLADE]} steep ${whys[WHY_STEEP]} low ${whys[WHY_LOW]} road ${whys[WHY_ROAD]} valley ${whys[WHY_VALLEY]} town ${whys[WHY_TOWN]} far ${whys[WHY_FAR]}\n`);
     }
     process.stderr.write(`all: ${places} places in ${cells} cells (${((100 * places) / cells).toFixed(1)} percent), the fewest in a world ${Math.min(...least)}\n`);
