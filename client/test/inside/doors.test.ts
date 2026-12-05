@@ -205,7 +205,7 @@ describe("the console's goin", () => {
       touchModel: { interactDown: () => undefined, interactUp: () => undefined },
       ambient: { voice: () => ({ hz: 0, engine: 0, tyres: 0 }), car: () => undefined, thud: () => undefined, door: () => undefined, horn: () => undefined, indoor: () => undefined, indoorHeard: () => ({ level: 0, voices: 0 }) },
       input: { engaged: true },
-    hud: { setMap: () => undefined, setDrive: () => undefined, setHorn: () => undefined, setSport: () => undefined, setLampKind: () => undefined, setDark: (d: boolean) => dark.push(d), setSpeech: () => undefined, setMenu: () => undefined, setMenuRow: () => undefined, setHeard: () => undefined, setPrompt: () => undefined, flash: (l: string) => flash.push(l) },
+    hud: { setMap: () => undefined, setDrive: () => undefined, setHorn: () => undefined, setSport: () => undefined, setLampKind: () => undefined, setReveal: () => undefined, setDark: (d: boolean) => dark.push(d), setSpeech: () => undefined, setMenu: () => undefined, setMenuRow: () => undefined, setHeard: () => undefined, setPrompt: () => undefined, flash: (l: string) => flash.push(l) },
       get activeWorld() { return world.current; },
     };
     return { host: host as never, dark, flash, world };

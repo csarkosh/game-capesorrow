@@ -147,7 +147,7 @@ describe("the detective's session after the scene, with no pointer press in it",
     return {
       base: { hour: 18, weather: {} }, appliedHour: 18, appliedWeather: {}, debugOn: false, seed: 20261121, canvas: { clientWidth: 1280, clientHeight: 720 },
       renderer: { setView: rec(), project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
-      hud: { setPrompt: rec(), setMap: rec(), setLampKind: rec(), setSpeech: rec(), setHeard: rec(), setDark: rec(), flash: rec() },
+      hud: { setPrompt: rec(), setMap: rec(), setLampKind: rec(), setReveal: rec(), setSpeech: rec(), setHeard: rec(), setDark: rec(), flash: rec() },
       input: { engaged, suppressed: false, setSuppressed: rec() },
       ambient: { thud: rec(), car: rec(), indoor: rec(), setHush: rec(), prepareMotif: rec(), motif: rec(), cutMotif: rec() },
     };
@@ -235,7 +235,7 @@ describe("the footage's turn and the cold open", () => {
       const session = PORTASHTON_PAGE.game.side({
         base: { hour: 18, weather: {} }, appliedHour: 18, appliedWeather: {}, debugOn: false, seed: 20261121, canvas: { clientWidth: 1280, clientHeight: 720 },
         renderer: { setView: rec(), project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
-        hud: { setPrompt: rec(), setMap: rec(), setLampKind: rec(), setSpeech: rec(), setHeard: rec(), setDark: rec(), flash: rec() },
+        hud: { setPrompt: rec(), setMap: rec(), setLampKind: rec(), setReveal: rec(), setSpeech: rec(), setHeard: rec(), setDark: rec(), flash: rec() },
         input: { engaged: true, setSuppressed: rec() },
         ambient: { thud: rec(), car: rec(), indoor: rec(), setHush: rec(), prepareMotif: rec(), motif: rec(), cutMotif: rec() },
       } as never);

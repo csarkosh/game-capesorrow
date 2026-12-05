@@ -94,7 +94,7 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
       },
     },
     hud: {
-      setPrompt: no, setMap: no, setLampKind: no, setSpeech: no, setDark: no, flash: no,
+      setPrompt: no, setMap: no, setLampKind: no, setReveal: no, setSpeech: no, setDark: no, flash: no,
       setHeard: (w: string | null) => void log.push(`caption ${w === null ? "none" : w.slice(0, 12)}`),
       setHeardThey: (w: string | null) => void log.push(`theirs ${w === null ? "none" : w.slice(0, 12)}`),
     },

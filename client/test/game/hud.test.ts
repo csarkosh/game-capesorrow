@@ -6,6 +6,7 @@ import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { SPORT, setDriving } from "../../src/game/car/sportMode.js";
 import { WATCH_SEEN, resetWatch } from "../../src/game/hand/watchSeen.js";
 import type { MapFrame } from "../../src/game/map/mapFeed.js";
+import { CSS as MAP_CSS } from "../../src/game/map/mapCss.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -425,6 +426,64 @@ describe("the paper menu card", () => {
     hud.setMenu(null);
     expect(btn.classList.contains("shown")).toBe(false);
     expect(container.querySelector("div.menu")?.classList.contains("shown")).toBe(false);
+    hud.dispose();
+  });
+});
+
+describe("the HUD's fade at the drive-in's hand-over", () => {
+  /** The page's root as the HUD writes to it: its class and its style's custom properties. */
+  const page = (doc: ReturnType<typeof installStandInDom>) => {
+    const vars: Record<string, string> = {};
+    const html = doc.createElement("html");
+    Object.assign(doc, { documentElement: { classList: html.classList, style: { setProperty: (k: string, v: string) => void (vars[k] = v), removeProperty: (k: string) => void delete vars[k] } } });
+    return { vars, html };
+  };
+
+  it("sets each part's level on the page with the reveal class while a reveal is set, and null clears both", () => {
+    const doc = installStandInDom();
+    const { vars, html } = page(doc);
+    const container = doc.createElement("div");
+    doc.body.append(container);
+    const hud = createWalkHud(asHtml(container), { onPause: () => undefined });
+    expect([hud.reveal(), html.classList.contains("cape-reveal"), vars]).toEqual([null, false, {}]);
+    const r = { map: 1, gauges: 0.5, buttons: 0.125, hint: 0 };
+    hud.setReveal(r);
+    expect(hud.reveal()).toEqual(r);
+    expect(html.classList.contains("cape-reveal")).toBe(true);
+    expect(vars).toEqual({ "--cape-reveal-map": "1.000", "--cape-reveal-gauges": "0.500", "--cape-reveal-buttons": "0.125", "--cape-reveal-hint": "0.000" });
+    hud.setReveal({ map: 1, gauges: 1, buttons: 0.75, hint: 0.25 });
+    expect([vars["--cape-reveal-buttons"], vars["--cape-reveal-hint"]]).toEqual(["0.750", "0.250"]);
+    hud.setReveal(null);
+    expect([hud.reveal(), html.classList.contains("cape-reveal"), vars]).toEqual([null, false, {}]);
+    // The HUD's going clears a fade still under way.
+    hud.setReveal(r);
+    hud.dispose();
+    expect([html.classList.contains("cape-reveal"), vars]).toEqual([false, {}]);
+  });
+
+  it("fades the gauges, the buttons, the door's line and the hint by their levels, only under the reveal class", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const css = (container.children[0] as StandInElement).textContent ?? "";
+    const rules = (text: string): string[] => text.split("\n").filter((l) => l.includes("--cape-reveal-"));
+    const all = [...rules(css), ...rules(MAP_CSS)];
+    // Every fade is a filter under the page's reveal class alone: no element is a containing block outside a reveal.
+    for (const rule of all) {
+      expect(rule.split("{")[0]!.split(",").every((sel) => sel.trim().startsWith("html.cape-reveal ")), rule).toBe(true);
+      expect(rule, rule).toMatch(/filter: opacity\(var\(--cape-reveal-(map|gauges|buttons|hint), 1\)\)/);
+      expect(rule).not.toContain("transition");
+    }
+    const partOf = (selector: string): string | null => {
+      const rule = all.find((r) => r.split("{")[0]!.split(",").some((s) => s.trim() === `html.cape-reveal ${selector}`));
+      return rule === undefined ? null : (/--cape-reveal-(\w+)/.exec(rule)?.[1] ?? null);
+    };
+    expect([".capedash", ".capemap"].map(partOf)).toEqual(["map", "map"]);
+    expect([".walk-hud .gauges", ".walk-hud .gauge-plate"].map(partOf)).toEqual(["gauges", "gauges"]);
+    expect([".walk-hud .horn", ".walk-hud .sport", ".walk-hud .lamp", ".walk-hud .prompt", ".touch .lamp"].map(partOf)).toEqual(["buttons", "buttons", "buttons", "buttons", "buttons"]);
+    expect(partOf(".walk-hud .flash")).toBe("hint");
+    // The map button and the Pause button stand through the drive: no part of it.
+    expect([".walk-hud .mapbtn", ".walk-hud .pause"].map(partOf)).toEqual([null, null]);
+    // The car's map comes in by its fade alone, with no swing up from below: its swing is made instant, and is not begun again when the class goes, as a new animation's name would be.
+    expect(MAP_CSS).toContain("html.cape-reveal .capemap.corner:not(.leaving), html.cape-reveal .capedash:not(.leaving) { animation-duration: 0s; }");
     hud.dispose();
   });
 });

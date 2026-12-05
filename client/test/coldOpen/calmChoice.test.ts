@@ -77,7 +77,7 @@ function play(during: () => void = () => undefined) {
     base: { hour: 18, weather: COLD_LOOK.weather }, appliedHour: 18, appliedWeather: COLD_LOOK.weather, debugOn: false, seed: 20261121,
     canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
     renderer: { setView: no, project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
-    hud: { setPrompt: no, setMap: no, setLampKind: no, setSpeech: no, setHeard: no, setDark: no, flash: no },
+    hud: { setPrompt: no, setMap: no, setLampKind: no, setReveal: no, setSpeech: no, setHeard: no, setDark: no, flash: no },
     input: { engaged: true, suppressed: false, setSuppressed: no },
     ambient: {
       thud: no, car: no, indoor: no, setHush: no, prepareMotif: no, motif: no, cutMotif: no, unlock: no, fadeWorld: no,

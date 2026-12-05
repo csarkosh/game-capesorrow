@@ -376,7 +376,7 @@ function fakeHost(engaged = true) {
     seed: SEED,
     canvas: { clientWidth: 1280, clientHeight: 720 },
     renderer: { setView: rec("setView"), project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
-    hud: { setPrompt: rec("setPrompt"), setMap: rec("setMap"), setDrive: rec("setDrive"), setHorn: rec("setHorn"), setSport: rec("setSport"), setLampKind: rec("setLampKind"), setSpeech: rec("setSpeech"), setHeard: rec("setHeard"), setDark: rec("setDark"), setBlur: rec("setBlur"), setWet: rec("setWet"), flash: rec("flash") },
+    hud: { setPrompt: rec("setPrompt"), setMap: rec("setMap"), setDrive: rec("setDrive"), setHorn: rec("setHorn"), setSport: rec("setSport"), setLampKind: rec("setLampKind"), setReveal: rec("setReveal"), setSpeech: rec("setSpeech"), setHeard: rec("setHeard"), setDark: rec("setDark"), setBlur: rec("setBlur"), setWet: rec("setWet"), flash: rec("flash") },
     input: { engaged, setSuppressed: rec("setSuppressed"), setLook: rec("setLook") },
     ambient: { thud: rec("thud"), car: rec("car"), horn: rec("horn"), indoor: rec("indoor"), door: rec("door"), setHush: rec("setHush"), prepareMotif: rec("prepareMotif"), motif: rec("motif"), cutMotif: rec("cutMotif"), speak: rec("speak"), cutSpeech: rec("cutSpeech") },
   };

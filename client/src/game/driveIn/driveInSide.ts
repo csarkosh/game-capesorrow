@@ -17,6 +17,12 @@
  *   sentence stands until the next one's first word.
  * - **The hand-over**, at `seconds` on that clock: the wheel, the view and the HUD are the player's, with a hint for `DRIVE_HINT_MS` or until
  *   the first driving input. The car keeps itself going a little (`selfDrive.ts`); a pause is an ordinary one from here.
+ * - **The HUD's fade** (`reveal.ts`): the HUD is given back at nought and comes in over `REVEAL_MS` by the clock of the frames, the car's map
+ *   first and the hint last, by opacity alone, so the same with reduced motion. A pause, a party, or any other way out finishes it at once. The
+ *   map button and the Pause button stand through the drive and are no part of it.
+ * - **The way to the lodging**: the hand-over makes the lodging the map's destination (`mapAsk.to`, as the console's `map to lodging` does; the
+ *   large map is not opened) and puts the watch on (`WATCH_SEEN.on`), whose unit the car's map is. The first time the player is on foot after it
+ *   the watch is put away again, as G would, unless the player has flipped it in the meantime (it was seen off): from then on it is theirs.
  * - **A party**, or a second player in the world, ends it at once, with the hint. The car is let go only to a player at the controls: until
  *   then it stays held, and where a second player is in the world it is brought to rest where it stands.
  * - **The view's keys** (V, C) do nothing until the hand-over, with reduced motion too, where the script is the ordinary view's alone (`ORDINARY_VIEW`).
@@ -31,16 +37,18 @@
  *   then: the player does not drive, so the wheel is theirs in Drive.
  * - **Every way out** gives back the HUD, the view, the car and the sound, and stops the voice. What `inner` is, the side then is.
  *
- * An ordinary frame from the cut on allocates nothing. Before it the music's slices allocate what they work in, and a pause's two ends stop and make
- * the music's nodes.
+ * An ordinary frame from the cut on allocates nothing. Before it the music's slices allocate what they work in, a pause's two ends stop and make
+ * the music's nodes, and the HUD's fade allocates its levels in the frames it runs.
  */
 import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import type { WALK_SIDE, WalkSessionHost } from "../../game.js";
 import { driveRun } from "../../sim/car/driveRun.js";
-import { SEATED, type Car } from "../../sim/car/types.js";
+import { FOOT, SEATED, type Car } from "../../sim/car/types.js";
 import type { WalkWorld, Walker } from "../../sim.js";
 import { CAR_HELD } from "../car/carHeld.js";
 import { setDriving } from "../car/sportMode.js";
+import { WATCH_SEEN, toggleWatch } from "../hand/watchSeen.js";
+import { mapAsk } from "../map/mapCommand.js";
 import type { ViewScript } from "../car/viewKeys.js";
 import { playSound, type PlaySound } from "../playSound.js";
 import { AWAY, resetAway } from "../town/away.js";
@@ -52,6 +60,7 @@ import { driveBed, MUSIC_AFTER_S, MUSIC_OUT_S, MUSIC_STOP_S, type DriveBed, type
 import { driveShots, ORDINARY_VIEW } from "./driveShots.js";
 import { endStart, holdCar, restCar } from "./driveWorld.js";
 import { DRIVE_LINES, lineUrl, loadLines, type Line } from "./lines.js";
+import { REVEAL_MS, revealAt } from "./reveal.js";
 import { CARRY_S, createSelfDrive } from "./selfDrive.js";
 
 /** How long the controls' hint stands, ms. */
@@ -151,6 +160,10 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
   let hintUp = false;
   /** The seconds since the scene was over, until the models are let go on. */
   let since = 0;
+  /** The HUD's fade since the hand-over, ms, or -1 while none is under way. */
+  let revealMs = -1;
+  /** The watch the hand-over put on, owed its putting away when the player is first on foot; dropped once the player flips it. */
+  let watchOwed = false;
 
   // The voice.
   let voices: readonly (AudioBuffer | null)[] = [];
@@ -197,6 +210,13 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     covered = false;
     Object.assign(hud, real);
     if (alive && line !== null) hud.setPrompt(line, press);
+  };
+
+  /** The HUD whole at once, where its fade is under way. */
+  const finishReveal = (): void => {
+    if (revealMs < 0) return;
+    revealMs = -1;
+    hud.setReveal(null);
   };
 
   const hidden = (): boolean => page?.hidden === true;
@@ -248,6 +268,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     cues.end();
     unscript();
     drive.end();
+    finishReveal();
     uncover(alive);
     view.lockKeys(false);
   };
@@ -285,6 +306,12 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     music?.end(MUSIC_AFTER_S, MUSIC_OUT_S);
     cues.end();
     unscript();
+    // The HUD comes back at nought and fades in from here; the car's map is on, with the way to the lodging, and the large map stays shut.
+    hud.setReveal(revealAt(0));
+    revealMs = 0;
+    WATCH_SEEN.on = true;
+    watchOwed = true;
+    mapAsk.to = "lodging";
     uncover(true);
     view.lockKeys(false);
     drive.handOver();
@@ -336,6 +363,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       modelsAhead.stop();
     }
     gone = true;
+    finishReveal();
+    watchOwed = false;
     const was = stage;
     stage = "done";
     page?.removeEventListener("visibilitychange", onVisibility);
@@ -379,6 +408,20 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       if (music !== null && world !== null && (stage === "handed" || stage === "done")) {
         if (!music.live()) music = null;
         else if (inParty(world)) music.end(0, MUSIC_STOP_S);
+      }
+      // The HUD's fade: finished at once by a pause or a party, else on by the frame.
+      if (revealMs >= 0) {
+        if (!played() || (world !== null && inParty(world))) finishReveal();
+        else if ((revealMs += dt * 1000) >= REVEAL_MS) finishReveal();
+        else hud.setReveal(revealAt(revealMs));
+      }
+      // The watch the hand-over put on: left to the player once they flip it, else put away as they are first on foot.
+      if (watchOwed && world !== null && session !== null) {
+        if (!WATCH_SEEN.on) watchOwed = false;
+        else if (world.state.players.get(session.localEntityId)?.ride.phase === FOOT) {
+          watchOwed = false;
+          toggleWatch();
+        }
       }
       if (stage === "done" || world === null) return;
       if (stage === "waiting" || stage === "riding" || stage === "handed") {

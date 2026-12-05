@@ -73,5 +73,8 @@ export const CSS = `
 @keyframes cape-dock-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes cape-dock-out { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .capemap.corner, .capedash, .capemap.corner.leaving, .capedash.leaving { animation: none; } }
+/* The drive-in's hand-over brings the car's map in first, by a fade alone (hud.ts, setReveal): its level is laid as a filter only while the page's root has the class cape-reveal, and the unit's swing up from below is made instant meanwhile (its duration, not its name, so that the swing is not begun again when the class goes). */
+html.cape-reveal .capemap, html.cape-reveal .capedash { filter: opacity(var(--cape-reveal-map, 1)); }
+html.cape-reveal .capemap.corner:not(.leaving), html.cape-reveal .capedash:not(.leaving) { animation-duration: 0s; }
 ${PHONE_CSS}${PARTY_CSS}`;
 

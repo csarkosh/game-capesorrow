@@ -1520,7 +1520,7 @@ one dark veil over them (`VEIL`, `mapCss.ts`), less by night.
 
 ### The car's unit
 
-In a car there is no arm (the hands are on the wheel), and the switch shows the corner tile instead, as a navigation unit stuck to the dash. `minimap.ts` makes the unit's frame once (`div.capedash`, drawn entirely by CSS in `mapCss.ts`, with no lettering, logo or maker's name): a dark moulded bezel round the screen (8 px at the sides and top, 14 px at the bottom, softly rounded, a faint top highlight), the screen inset behind a 1 px dark lip and a thin inner shadow, a dim 3 px green power light and three small flush buttons on the bottom bezel, and a stalk and a foot behind it that reach 28 px under the screen, inside the page's 12 px margin (`cornerRect` puts the screen up to leave room). By night the bezel is nearly black. The rest and active levels dim the canvas alone (`canvas.active`), never the bezel or the mount. The unit slides up from the bottom edge when the switch comes on and back down over a quarter of a second when it goes off. The driver's gauges ("The gauges and the units") stand beside it at the foot of the screen, moved aside by the unit's box while it is up.
+In a car there is no arm (the hands are on the wheel), and the switch shows the corner tile instead, as a navigation unit stuck to the dash. `minimap.ts` makes the unit's frame once (`div.capedash`, drawn entirely by CSS in `mapCss.ts`, with no lettering, logo or maker's name): a dark moulded bezel round the screen (8 px at the sides and top, 14 px at the bottom, softly rounded, a faint top highlight), the screen inset behind a 1 px dark lip and a thin inner shadow, a dim 3 px green power light and three small flush buttons on the bottom bezel, and a stalk and a foot behind it that reach 28 px under the screen, inside the page's 12 px margin (`cornerRect` puts the screen up to leave room). By night the bezel is nearly black. The rest and active levels dim the canvas alone (`canvas.active`), never the bezel or the mount. The unit slides up from the bottom edge when the switch comes on and back down over a quarter of a second when it goes off. The drive in's hand-over puts the switch on, and the unit then comes in by the HUD's fade alone, first of its parts, with the route to the lodging already on it (see "The drive in"). The driver's gauges ("The gauges and the units") stand beside it at the foot of the screen, moved aside by the unit's box while it is up.
 
 ### The phone
 
@@ -2333,6 +2333,23 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
 - **The hand-over** is at `HANDOVER_S` on the cue clock: the wheel, the view and the HUD are the player's, the voice and
   script have ended, and a hint (`DRIVE_HINT`, or `DRIVE_HINT_TOUCH` on a touch device) stands for `DRIVE_HINT_MS` (5 s) or
   until the first driving input. The self-drive then carries on for up to `CARRY_S` as above.
+- **The HUD's fade** (`reveal.ts`, with `hud.ts`'s `setReveal`). The hand-over gives the HUD back at nought and brings it in
+  by opacity alone over `REVEAL_MS` (1.2 s) of the frames' clock, each part on a smoothstep over `REVEAL_FADE_MS` (450 ms)
+  from its own start (`REVEAL_FROM_MS`): the car's map and its unit at 0, the gauges at 250 ms, the horn, Drive and Sport's
+  switch, the lamp's hint (and the touch layer's lamp button) and the door's line at 500 ms, and the controls' hint at
+  750 ms, so no later part is ever ahead of an earlier one. The levels are custom properties on the page's root
+  (`--cape-reveal-map`, `-gauges`, `-buttons`, `-hint`), worn as `filter: opacity(...)` only while the root has the class
+  `cape-reveal` (a filter makes an element a containing block, so none is one outside a fade), and the unit's swing up from
+  the bottom edge is made instant meanwhile (`mapCss.ts`). It is the same with reduced motion: a fade is not motion. A pause
+  or a party during it, and every other way out, makes the HUD whole at once, and a party that ends the scene before the
+  hand-over gives the HUD back with no fade. The map button and the Pause button stand through the drive and are no part of
+  it (the Pause button is a phone player's only way to pause).
+- **The way to the lodging.** The hand-over makes the lodging the map's destination (`mapAsk.to`, as the console's
+  `map to lodging` does, so the route is drawn on the car's map from its first frame) and puts the watch on
+  (`WATCH_SEEN.on`), whose unit the car's map is; the large map is not opened, as it would cover the road just given. The
+  first time the player is on foot after the hand-over the watch is put away again, as G would put it away, unless the
+  player has flipped it in the meantime (G, the map button or the console's `watch`, seen as the switch found off): from
+  then on it is the player's alone. Nothing of either is done before the hand-over or by any other end of the scene.
 - **Waiting for the world** (`handOff.ts`, `game/town/townParts.ts`, `game/town/away.ts`). This session is not ready until the
   town, the highway's cells, the railroad's and the car all stand, and the people's and the parked vehicles' models while
   they load (below), and have for `STANDS_FRAMES` (3) frames. The engine's word that its session is ready is waited for

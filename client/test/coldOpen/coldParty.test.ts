@@ -27,7 +27,7 @@ function fakeHost() {
     seed: 20261121,
     canvas: { clientWidth: 1280, clientHeight: 720 },
     renderer: { setView: rec(), project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
-    hud: { setPrompt: rec(), setMap: rec(), setLampKind: rec(), setSpeech: rec(), setHeard: rec(), setDark: rec(), flash: rec() },
+    hud: { setPrompt: rec(), setMap: rec(), setLampKind: rec(), setReveal: rec(), setSpeech: rec(), setHeard: rec(), setDark: rec(), flash: rec() },
     input: { engaged: true, setSuppressed: rec() },
     ambient: { thud: rec(), car: rec(), indoor: rec(), setHush: rec(), prepareMotif: rec(), motif: rec(), cutMotif: rec() },
   };
