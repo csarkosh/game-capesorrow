@@ -12,6 +12,7 @@
  * - **Depth.** The cells' meshes use the rail's flat material: drawn the town's flat layer's number of depth steps toward the eye of the terrain, as the
  *   rail's far cells and the town's streets are. A step is z * z / (0.05 * 2^24) m at a distance z, so at 600 m the road wins the depth test over terrain
  *   up to about 50 m nearer the eye than it: the road is the surface there, and a crest between it and the eye hides it only by more than that.
+ * - **Every valley's road.** The stream holds the cells of valley 0 (the town's) and of the valleys the camera is nearest in z (the one whose cell holds it and its two neighbours): `inlandWorldOf` makes each from the engine alone, as the camera comes near; a valley the camera has left is let go.
  * - **Counts.** `highwayStats()` gives what stands: cells, vertices, triangles and the bytes the GPU holds for them.
  */
 import { leanMesh } from "./leanMesh.js";
@@ -21,13 +22,14 @@ import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import type { Slices } from "@csarkosh/engine/game/syncJobs";
 import { BUILD_REACH, LOW_BUILD_REACH, LOW_NEAR_REACH, LOW_RELEASE_REACH, MAX_PENDING, NEAR_REACH, RELEASE_REACH, gpuBytes, highwayLodFor } from "./highwayParts.js";
-import { INLAND_CELL, cellOffRoad, inlandCentreZ, inlandCellSlices, inlandWorld, type InlandLod } from "./inlandRoadCells.js";
+import { inlandRoadValley } from "@csarkosh/engine/sim/olympic";
+import { INLAND_CELL, cellOffRoad, inlandCentreZ, inlandCellSlices, inlandWorldOf, type InlandLod, type InlandWorld } from "./inlandRoadCells.js";
 import type { RailDraw } from "./railParts.js";
 import { createPackedMesh, packedBytes } from "./vertexPack.js";
 
 export type InlandStats = { cells: number; vertices: number; triangles: number; bytes: number; pending: number; byLod: [number, number] };
 
-type Cell = { k: number; lod: InlandLod; mesh: Mesh | null; x: number; y: number; z: number; radius: number; shown: boolean; lean: boolean; vertices: number; triangles: number; bytes: number; built: boolean; owner: object | null; want: InlandLod; cx: number; cz: number };
+type Cell = { k: number; valley: number; w: InlandWorld; lod: InlandLod; mesh: Mesh | null; x: number; y: number; z: number; radius: number; shown: boolean; lean: boolean; vertices: number; triangles: number; bytes: number; built: boolean; owner: object | null; want: InlandLod; cx: number; cz: number };
 
 export type InlandStream = {
   /** Each frame, with the view's planes: streams the cells by the camera's place and shows those in view. */
@@ -53,11 +55,12 @@ function boundsOf(positions: Float32Array): { x: number; y: number; z: number; r
 }
 
 export function createInlandStream(host: RenderHost, draw: RailDraw, seed: number, low: boolean): InlandStream {
-  const world = inlandWorld(seed);
   const build = low ? LOW_BUILD_REACH : BUILD_REACH;
   const release = low ? LOW_RELEASE_REACH : RELEASE_REACH;
   const near = low ? LOW_NEAR_REACH : NEAR_REACH;
   const cells = new Map<number, Cell>();
+  /** A cell's key: its valley and its index along x (an index is within 8192 of 0: x to a million metres). */
+  const keyOf = (valley: number, k: number): number => valley * 16384 + k + 8192;
   let disposed = false;
 
   const drop = (cell: Cell): void => {
@@ -72,15 +75,15 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
   };
 
   function* job(cell: Cell, lod: InlandLod): Slices {
-    const arrays = yield* inlandCellSlices(world, cell.k, lod);
-    if (disposed || cells.get(cell.k) !== cell) return;
+    const arrays = yield* inlandCellSlices(cell.w, cell.k, lod);
+    if (disposed || cells.get(keyOf(cell.valley, cell.k)) !== cell) return;
     let made: Mesh | null = null;
     let bounds = { x: 0, y: 0, z: 0, radius: 0 };
     if (arrays !== null) {
       const bytes = packedBytes(arrays.positions.length / 3, arrays.indices.length, arrays.surface.byteLength);
       yield* host.uploads.hold(bytes);
-      if (disposed || cells.get(cell.k) !== cell) return;
-      const mesh = createPackedMesh(draw.engine, `inland_${cell.k}_${lod}`, arrays);
+      if (disposed || cells.get(keyOf(cell.valley, cell.k)) !== cell) return;
+      const mesh = createPackedMesh(draw.engine, `inland_${cell.valley}_${cell.k}_${lod}`, arrays);
       if (draw.textured) mesh.pluginVertexData = packSurface(arrays.surface);
       mesh.material = draw.materials.flat;
       mesh.renderOrder = draw.orders.flat;
@@ -100,39 +103,55 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
     Object.assign(cell, bounds, { shown: true, lean: false, built: true, lod, owner: null, vertices: arrays === null ? 0 : arrays.positions.length / 3, triangles: arrays === null ? 0 : arrays.indices.length / 3, bytes: arrays === null ? 0 : gpuBytes(arrays) });
   }
 
+  /** The valleys the camera's z is near: valley 0's (the town's, always) and the one nearest z with its two neighbours. */
+  function valleysNear(cz: number): number[] {
+    const v = inlandRoadValley(seed, cz);
+    const out = [0];
+    for (let d = -1; d <= 1; d++) if (v + d !== 0) out.push(v + d);
+    return out;
+  }
+
   function stream(cx: number, cz: number): void {
     const k0 = Math.floor((cx - release) / INLAND_CELL);
     const k1 = Math.floor((cx + release) / INLAND_CELL);
     const wanted: Cell[] = [];
-    for (let k = k0; k <= k1; k++) {
-      if (cellOffRoad(world, k)) continue;
-      let cell = cells.get(k);
-      const xc = (k + 0.5) * INLAND_CELL;
-      const zc = cell?.cz ?? inlandCentreZ(seed, xc);
-      const d = Math.sqrt((xc - cx) * (xc - cx) + (zc - cz) * (zc - cz));
-      if (cell === undefined) {
-        if (d > build) continue;
-        cell = { k, lod: 1, mesh: null, x: 0, y: 0, z: 0, radius: 0, shown: true, lean: false, vertices: 0, triangles: 0, bytes: 0, built: false, owner: null, want: highwayLodFor(d, null, near), cx: xc, cz: zc };
-        cells.set(k, cell);
-        wanted.push(cell);
-        continue;
+    const kept = new Map<number, true>();
+    for (const valley of valleysNear(cz)) {
+      const world = inlandWorldOf(seed, valley);
+      if (world === null) continue;
+      for (let k = k0; k <= k1; k++) {
+        if (cellOffRoad(world, k)) continue;
+        const key = keyOf(valley, k);
+        let cell = cells.get(key);
+        const xc = (k + 0.5) * INLAND_CELL;
+        const zc = cell?.cz ?? inlandCentreZ(seed, xc, valley);
+        const d = Math.sqrt((xc - cx) * (xc - cx) + (zc - cz) * (zc - cz));
+        if (cell === undefined) {
+          if (d > build) continue;
+          cell = { k, valley, w: world, lod: 1, mesh: null, x: 0, y: 0, z: 0, radius: 0, shown: true, lean: false, vertices: 0, triangles: 0, bytes: 0, built: false, owner: null, want: highwayLodFor(d, null, near), cx: xc, cz: zc };
+          cells.set(key, cell);
+          kept.set(key, true);
+          wanted.push(cell);
+          continue;
+        }
+        kept.set(key, true);
+        if (d > release) {
+          drop(cell);
+          cells.delete(key);
+          continue;
+        }
+        cell.want = highwayLodFor(d, cell.built ? cell.lod : null, near);
+        if (cell.owner === null && (!cell.built || cell.want !== cell.lod)) wanted.push(cell);
       }
-      if (d > release) {
-        drop(cell);
-        cells.delete(k);
-        continue;
-      }
-      cell.want = highwayLodFor(d, cell.built ? cell.lod : null, near);
-      if (cell.owner === null && (!cell.built || cell.want !== cell.lod)) wanted.push(cell);
     }
-    // Cells let go that the loop's range no longer reaches (the camera moved a long way at once).
-    for (const [k, cell] of cells) {
-      if (k < k0 || k > k1) {
+    // Cells let go that the loop's range no longer reaches (the camera moved a long way at once, or left a valley).
+    for (const [key, cell] of cells) {
+      if (!kept.has(key)) {
         drop(cell);
-        cells.delete(k);
+        cells.delete(key);
       }
     }
-    wanted.sort((a, b) => (a.cx - cx) * (a.cx - cx) + (a.cz - cz) * (a.cz - cz) - ((b.cx - cx) * (b.cx - cx) + (b.cz - cz) * (b.cz - cz)) || a.k - b.k);
+    wanted.sort((a, b) => (a.cx - cx) * (a.cx - cx) + (a.cz - cz) * (a.cz - cz) - ((b.cx - cx) * (b.cx - cx) + (b.cz - cz) * (b.cz - cz)) || a.valley - b.valley || a.k - b.k);
     let pending = 0;
     for (const c of cells.values()) if (c.owner !== null) pending++;
     for (const cell of wanted) {

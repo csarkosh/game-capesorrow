@@ -12,9 +12,10 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max` only, and the cache is only a lookup.
  */
-import { inlandRoadFrameAt, roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { onSpan } from "../town/bridgeDeck.js";
+import { onValleyRoad } from "../town/valleyRoad.js";
 import { onTownSpan } from "../town/townBridgeDeck.js";
 import { deckTopAt } from "../town/decks.js";
 import { worldJetties } from "../town/jettyDeck.js";
@@ -197,10 +198,8 @@ export function surfaceAt(worldSeed: number, x: number, z: number): Surface {
   if (padSurfaceAtU(worldSeed, across, z)) return GRAVEL;
   // A gas station's lot and the aprons of its mouths are asphalt, and drive as paved (`CAR_SURFACE_RULE` 3).
   if (stationSurfaceAtU(worldSeed, across, z)) return PAVED;
-  // The road inland's bed, in the town and out (the engine's road, which the game paves: `inlandRoadCells.ts`). That is the town's valley's (valley 0): the roads inland of the coast's other valleys are the
-  // engine's ground and nothing draws them, so they are not paved to the car.
-  const inland = inlandRoadFrameAt(worldSeed, x, z);
-  if (inland !== null && inland.k === 0 && abs(inland.u) <= ROAD_BED_HALF) return PAVED;
+  // The road inland's bed, in the town and out, of every valley (the engine's road, which the game paves: `inlandRoadCells.ts`): within `ROAD_BED_HALF` of its centre; valley `k`'s starts at its bridge's end (`CAR_SURFACE_RULE` 4).
+  if (onValleyRoad(worldSeed, x, z)) return PAVED;
   // The highway bridge's sidewalks, beside the bed (`bridgeDeck.ts`).
   if (onSpan(worldSeed, x, z)) return PAVED;
   // The town bridge's deck (`townBridgeDeck.ts`).

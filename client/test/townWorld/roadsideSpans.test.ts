@@ -227,24 +227,24 @@ describe("the road's surface at each valley", () => {
     }
   });
 
-  it("calls a road inland paved only where something draws it (valley 0's), not the roads inland of the other valleys", () => {
+  it("calls the road inland of every valley paved on its bed (`CAR_SURFACE_RULE` 4: the streamed cells draw each valley's)", () => {
     for (const seed of SEEDS) {
       let drawn = 0;
       for (const k of [-2, -1, 1, 2]) {
         const b = bridgeOfValley(seed, k) as Bridge;
         let found = 0;
-        // March inland of the span's far end, along the road inland's own centre line: where the engine has one, the car's surface is not paved.
+        // March inland of the span's far end, along the road inland's own centre line: where the engine has one, the car's surface is paved on its bed.
         for (let x = roadCenterX(seed, b.zB) + 12; x < roadCenterX(seed, b.zB) + 1500; x += 25) {
           for (let z = b.zA - 400; z <= b.zB + 400; z += 5) {
             const f = inlandRoadFrameAt(seed, x, z);
             if (f === null || f.k !== k || Math.abs(f.u) > ROAD_BED_HALF - 0.5) continue;
-            expect(surfaceAt(seed, x, z), `seed ${seed}: the road inland of valley ${k} at ${x.toFixed(0)}, ${z.toFixed(0)}`).not.toBe(PAVED);
+            expect(surfaceAt(seed, x, z), `seed ${seed}: the road inland of valley ${k} at ${x.toFixed(0)}, ${z.toFixed(0)}`).toBe(PAVED);
             found++;
           }
         }
         expect(found, `seed ${seed} valley ${k}: a road inland to look at`).toBeGreaterThan(20);
       }
-      // Valley 0's is drawn (by the plan and the streamed cells) and stays paved.
+      // Valley 0's is drawn by the plan and the streamed cells and stays paved.
       const b0 = bridgeOfValley(seed, 0) as Bridge;
       for (let x = roadCenterX(seed, b0.zB) + 60; x < roadCenterX(seed, b0.zB) + 700; x += 25) {
         for (let z = b0.zA - 800; z <= b0.zB + 800; z += 4) {

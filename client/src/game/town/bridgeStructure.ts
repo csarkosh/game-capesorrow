@@ -136,8 +136,8 @@ export function spanStations(supports: readonly number[], z0: number, z1: number
   return out;
 }
 
-/** Whether a bridge is swept span by span (every bridge but the town's: see `spanStations`). */
-const bySpan = (b: Bridge): boolean => b.mouth === undefined;
+/** Whether a bridge is swept span by span (every bridge but the town's with its mouth: see `spanStations`). */
+const bySpan = (b: Bridge): boolean => b.mouth === undefined || b.town !== true;
 
 /** The runs of the bridge by what carries the deck: [zA..lo] and [hi..zB] concrete, [lo..hi] the bascule, or one concrete run where there is none. */
 export type Run = { readonly z0: number; readonly z1: number; readonly kind: "concrete" | "bascule" };

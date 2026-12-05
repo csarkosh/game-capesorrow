@@ -30,7 +30,7 @@ import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { bridgeSpanFor, estuaryProfileAt, inlandRoadValley, roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { HULL_RADIUS } from "./hull.js";
-import { mouthOf, type Mouth } from "./bridgeMouth.js";
+import { mouthOf, valleyMouthOf, type Mouth } from "./bridgeMouth.js";
 import { regs, type R3 } from "./regs.js";
 import { siteFor } from "./siteFor.js";
 
@@ -77,6 +77,8 @@ export type Bridge = {
   readonly channelHalf: number;
   /** Where the road inland leaves the highway, at the end of the span the road's side of the deck is open for (`bridgeMouth.ts`): none for a bridge laid by hand. */
   readonly mouth?: Mouth;
+  /** Set on the town's bridge (valley 0's): the drawing sweeps it as it always did. */
+  readonly town?: true;
 };
 
 /**
@@ -106,7 +108,7 @@ function townBridge(seed: number): Bridge | undefined {
   const zB = site.anchor.z + e.bridge.zB;
   const centreX = (z: number): number => roadCenterX(seed, z);
   const mouth = mouthOf(seed, zA, zB, centreX);
-  return { zA, zB, centreX, gradeAt: (z) => roadGradeAt(seed, z).h, axisZ: site.anchor.z + e.axisZ, channelHalf: e.channel.half, ...(mouth === undefined ? {} : { mouth }) };
+  return { zA, zB, centreX, gradeAt: (z) => roadGradeAt(seed, z).h, axisZ: site.anchor.z + e.axisZ, channelHalf: e.channel.half, ...(mouth === undefined ? {} : { mouth }), town: true };
 }
 
 /** The bridge over valley `k` of a world: the engine's span on its highway, with the deck the grade line gives it. Valley 0's is the town's (`townBridge`). */
@@ -122,7 +124,9 @@ function makeBridge(seed: number, k: number): Bridge | null {
   // The channel's axis where the highway crosses it: the estuary's record at the span's middle, or the span's middle where it names none inside the span.
   const e = estuaryProfileAt(seed, k, roadCenterX(seed, middle));
   const axisZ = e !== null && e.axisZ > s.zA && e.axisZ < s.zB ? e.axisZ : middle;
-  return { zA: s.zA, zB: s.zB, centreX, gradeAt: (z) => roadGradeAt(seed, z).h, axisZ, channelHalf: s.channelHalf };
+  // The road inland of this valley leaves the highway at one end of the span (the engine's), and the deck's side toward it is open there: the car turns off the highway on to it and back (`bridgeMouth.ts`).
+  const mouth = k === 0 ? undefined : valleyMouthOf(seed, k, s.zA, s.zB, centreX);
+  return { zA: s.zA, zB: s.zB, centreX, gradeAt: (z) => roadGradeAt(seed, z).h, axisZ, channelHalf: s.channelHalf, ...(mouth === undefined ? {} : { mouth }) };
 }
 
 /** The bridge over valley `k` of a world seed: made on first asking and kept; null on a coast with no valleys. */
