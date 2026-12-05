@@ -272,7 +272,7 @@ describe("the three states", () => {
     expect(nozzle, "two nozzles").toBeGreaterThanOrEqual(16);
   });
 
-  it("has the canopy's soffit a light painted face, and its panels pale faces that glow round the clock (the always code, glow 0.9) and its soffit a small constant glow (0.2) where the station is open round the clock: dull and unlit where it is shut, every other one and dull where it is dead", () => {
+  it("has the canopy's soffit a light painted face, and its panels pale faces that glow round the clock (the always code, glow 0.9) and its soffit a small glow by day only (the 6 to 18 day code, 0.2) where the station is open round the clock: dull and unlit where it is shut, every other one and dull where it is dead", () => {
     const st = large();
     for (const state of STATES) {
       const { a, at } = vertices(st, state, table);
@@ -286,10 +286,10 @@ describe("the three states", () => {
       }
       expect(soffits.length, `the soffit, state ${state}`).toBeGreaterThanOrEqual(4);
       if (state === STATE_OPEN_ROUND_THE_CLOCK) {
-        // An open station's soffit carries a small constant glow under the always code: a light ceiling by day, a dim one by night, well under the panels' 0.9.
+        // An open station's soffit carries a small glow by day only, under the town's day code for 6 to 18 (163): a light ceiling by day, a plain unlit face by night, well under the panels' 0.9.
         for (const v of soffits) {
           expect(v.glow, "the soffit's glow is small").toBeCloseTo(0.2, 5);
-          expect(v.hours, "under the always code").toBe(600);
+          expect(v.hours, "under the day code, 6 to 18").toBe(163);
         }
       } else {
         for (const v of soffits) expect(v.glow, "a shut or dead soffit is dark").toBe(0);

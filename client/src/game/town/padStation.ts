@@ -26,7 +26,7 @@ import { withTownScratchAside } from "./padScratch.js";
 import { heightMemo } from "./townGeometry.js";
 import { GRAVEL_LIFT, apronQuadAt, corner, lotPiecesAt, shape, type Plane } from "./padGeometry.js";
 import { hoursNightCode } from "./fixtures.js";
-import { ALWAYS_CODE } from "./hours.js";
+import { ALWAYS_CODE, hoursCode } from "./hours.js";
 import { withMat } from "./materials.js";
 import { CURB, GRAVEL, SIGN_WHITE, WALK_CONCRETE, YARD_ASPHALT } from "./palette.js";
 import { LAMP_COLOUR, LENS_GLOW } from "./props/lamps.js";
@@ -122,8 +122,12 @@ const FASCIA_DROP = 0.1;
 const FASCIA_THICK = 0.1;
 /** The panels' glow: below 1, so that by day a panel is its own pale colour and is lit only at night by its code (a glow of 1 and over is a lens, dull by day). The name on the fascia glows less. */
 const PANEL_GLOW = 0.9;
-/** An open station's soffit glow: small and constant (always code), clearly under the panels'. */
+/**
+ * An open station's soffit glows by day only: the town's own hours code for 6 to 18 (163), a glow of 0.2, clearly under the panels'. Full from ten past six to ten to six, half at 6:00 and 18:00 (the sun's
+ * own dawn and dusk are 5:52 and 18:08), a ramp of ten minutes either side (`FADE_HOURS`); at night it is a plain unlit face.
+ */
 const SOFFIT_GLOW = 0.2;
+const SOFFIT_DAY_CODE = hoursCode({ open: 6, close: 18 });
 const FASCIA_NAME_GLOW = 0.6;
 const SIGN_THICK = 0.15;
 const SIGN_HALF = 1.5;
@@ -262,7 +266,7 @@ function canopy(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, g
     m.box(x, z, yMid + y0, tan[0], tan[1], ha, hb, height, side, top, true, bottom);
   };
   const fascia: Rgb = dead ? RUST_FASCIA : colour;
-  // An open station's soffit is its own lit face: a small constant glow under the always code, so a light painted ceiling by day and a dim one by night (well under the panels' glow; below a lens's 1, so it keeps its own colour).
+  // An open station's soffit is its own lit face: a small glow by day only (the day code), so a light painted ceiling by day and a plain unlit face by night (well under the panels' glow; below a lens's 1, so it keeps its own colour).
   const litSoffit = (ha: number, hb: number): void => {
     const y = yMid + CANOPY_UNDER;
     const corner = (da: number, db: number): Vec3 => {
@@ -270,7 +274,7 @@ function canopy(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, g
       return [x, y, z];
     };
     const pts: Vec3[] = [corner(-ha, -hb), corner(ha, -hb), corner(ha, hb), corner(-ha, hb)];
-    withMat("painted", () => m.withHours(ALWAYS_CODE, () => m.withGlow(SOFFIT_GLOW, () => m.poly(pts, [0, -1, 0], SOFFIT))));
+    withMat("painted", () => m.withHours(SOFFIT_DAY_CODE, () => m.withGlow(SOFFIT_GLOW, () => m.poly(pts, [0, -1, 0], SOFFIT))));
   };
   if (lod === 1) {
     withMat("painted", () => frameBox(0, 0, hz, hu, CANOPY_UNDER - FASCIA_DROP, FASCIA_DEEP, fascia, ROOF_TOP, lit ? null : SOFFIT));
